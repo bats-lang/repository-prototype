@@ -780,6 +780,34 @@ fn test_quire_check_before_smoke_probes_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
+fn test_quire_comment_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-comment-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "old-form", "deploy.yml", "templates/deploy-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _fill(dir, "old-form", "mutation.yml", "templates/mutation-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire-before-comments.yml", "::error") end
+
+(* Quire's relock caller before quire#728 and the form after it both pass, each by its own template's name *)
+fn test_quire_relock_comment_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-comment-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "relock.yml", "templates/relock-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
+
 (* Bats's check.yml (repository-prototype#667) is a template, not an allowlisted hash: the relock moves its check-aggregate pin, so its bytes change at every move. It passes with two different sets of pins *)
 fn test_bats_check_passes_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/bats-check"
