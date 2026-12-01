@@ -110,7 +110,14 @@ fn _is_comment {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), comment: r
   val @(ms, me) = comment
 in ms < me && class_end(a, me, ms, Class_printable()) = me end
 
-(* NAME#TICKET at at: whether it is one (a name of letters, digits and . _ -, a hash, one to nine digits), the name, the ticket, and where the next starts *)
+(* Whether the bytes of a[i, e) are all dots: `.` and `..` name a directory, never a repository (#610) *)
+fun _all_dots {l:agz}{n:pos}{e:nat | e <= n}{i:nat | i <= e} .<e - i>.
+  (a: !$A.borrow(byte, l, n), e: int e, i: int i): bool =
+  if i >= e then true
+  else if byte2int0($A.read<byte>(a, i)) = 46 then _all_dots(a, e, i + 1)
+  else false
+
+(* NAME#TICKET at at: whether it is one (a name of letters, digits and . _ -, not only dots, a hash, one to nine digits), the name, the ticket, and where the next starts *)
 fn _entry {l:agz}{n:pos | n <= 4096}{len:nat | len <= n}{at:nat | at <= len}
   (a: !$A.borrow(byte, l, n), len: int len, at: int at)
   : @(bool, range(n), range(n), [next:nat | next <= len; at >= len || at < next] int next) = let
@@ -121,6 +128,7 @@ in
   if hash >= stop then @(false, @(0, 0), @(0, 0), next)
   else if hash <= at then @(false, @(0, 0), @(0, 0), next)
   else if class_end(a, hash, at, Class_name()) != hash then @(false, @(0, 0), @(0, 0), next)
+  else if _all_dots(a, hash, at) then @(false, @(0, 0), @(0, 0), next)
   else let
     val digits_end = class_end(a, stop, hash + 1, Class_digit())
   in
@@ -130,6 +138,19 @@ in
     else @(true, @(at, hash), @(hash + 1, stop), next)
   end
 end
+
+(* The name of the first entry from at that is only dots (#610), or the empty range at 0 when there is none *)
+fun _find_dotted {l:agz}{n:pos | n <= 4096}{len:nat | len <= n}{at:nat | at <= len} .<len - at>.
+  (a: !$A.borrow(byte, l, n), len: int len, at: int at): range(n) =
+  if at >= len then @(0, 0)
+  else let
+    val stop = _arg_stop(a, len, at)
+    val next = _arg_next(a, len, at)
+    val hash = find_byte(a, stop, at, 35)
+    val dotted = (hash < stop && hash > at && class_end(a, hash, at, Class_name()) = hash && _all_dots(a, hash, at)): bool
+  in
+    if dotted then @(at, hash) else _find_dotted(a, len, next)
+  end
 
 (* Whether two ranges of the arguments are the same text *)
 fn _same {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), left: range(n), right: range(n)): bool = let
@@ -681,6 +702,13 @@ implement adopt_run () = let
   val usable = only_ok && (~has_as || target_ok) && template_ok && commit_ok && comment_ok && kind_ok && _is_commit(view, commit) && _is_comment(view, comment) && surveyed > 0: bool
   val status =
     (if ~usable then let
+       val @(dotted_start, dotted_stop) = _find_dotted(view, len, after_comment)
+       val () =
+         if dotted_start < dotted_stop then let
+           val () = print! ("adopt: the name ")
+           val () = print_range(view, dotted_start, dotted_stop)
+         in println! (" is made only of dots, which names a directory, not a repository") end
+         else ()
        val () = println! ("usage: adopt [--only NAME] [--as FILE] TEMPLATE COMMIT COMMENT NAME#TICKET...")
        val () = println! ("  TEMPLATE a file of tools/pin-audit/templates (or ISSUE_TEMPLATE/<file>), COMMIT 40 lowercase hex digits, COMMENT the pin's version comment,")
        val () = println! ("  each NAME#TICKET a repository of bats-lang and the ticket that asks it to adopt the template; --only NAME must be one of them;")
