@@ -865,10 +865,19 @@ end
 fn test_gated_workflow_without_a_scratch_run_is_refused (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-modified-gated.diff", 1,
     "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
-  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-renamed-gated.diff", 1,
     "PR body: .github/workflows/check-new-name.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+
+(* #819: a new workflow file (no copy on the base) that only the default branch runs has no run
+   before it merges, so it needs no scratch-run: the pull request's own runs of its other files are
+   the evidence. An existing gated file changed beside it still needs one, and so does a rename of
+   one (above), whose old copy is on the base *)
+fn test_new_gated_workflow_needs_no_scratch_run (): bool =
+  _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 0, "")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated-and-modified-gated.diff", 1,
+    "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _event_full("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 0, "",
+    "{\"state\":\"success\",\"context\":\"text-lint\",\"description\":\"the PR body is in form\",\"target_url\":\"https://github.com/o/r/actions/runs/1\"}\n")
 
 (* a job URL of relock-scratch in the body is the whole row; a run URL alone and a job of
    another repository are not *)
@@ -906,67 +915,68 @@ fn test_one_finding_for_each_gated_file (): bool =
     "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
 (* #509, item 2 as written: every event of GitHub's table that runs the default branch's file is
-   a trigger that gates, in the key form under on: *)
+   a trigger that gates, in the key form under on: (these fixtures change grown.yml, which the
+   base has: a new file is not gated, #819) *)
 fn test_every_default_branch_event_gates (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-branch_protection_rule.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger branch_protection_rule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger branch_protection_rule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-check_run.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger check_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger check_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-check_suite.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger check_suite: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger check_suite: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-delete.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger delete: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger delete: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-discussion.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger discussion: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger discussion: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-discussion_comment.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger discussion_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger discussion_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-fork.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-gollum.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger gollum: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger gollum: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-image_version.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger image_version: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger image_version: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-issue_comment.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issue_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issue_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-issues.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-label.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-milestone.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger milestone: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger milestone: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-page_build.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger page_build: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger page_build: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-public.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger public: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger public: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-pull_request_target.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-repository_dispatch.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger repository_dispatch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger repository_dispatch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-schedule.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-status.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-watch.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-workflow_run.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
 (* the other forms of on:, a reusable workflow that names its callers' event, and the base copy *)
 fn test_forms_of_on_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-single.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-flow.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-flow-multiline.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-list.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-quoted-on.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-mapping-options.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-called-on.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-on-block.diff", 1,
     "PR body: .github/workflows/check-hunk.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-gated-list.diff", 1,
@@ -1003,6 +1013,6 @@ fn test_only_gated_triggers_are_still_refused (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-schedule-words-step.diff", 1,
     "PR body: .github/workflows/check-schedule-words.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-schedule-and-target.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
 end
