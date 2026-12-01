@@ -234,9 +234,7 @@ jobs:
           echo "PWA verification passed"
 
       - name: Make the book to share
-        run: >-
-          node -e "import('./e2e/create-epub.js').then(m => require('fs').writeFileSync('dist/android/smoke-share.epub',
-          m.createEpub({ title: 'Shared With Quire', author: 'Smoke Test', chapters: 2, storeChapters: true })))"
+        run: node e2e/make-smoke-share.js dist/android/smoke-share.epub
 
       - name: Upload Android project
         id: upload-android
