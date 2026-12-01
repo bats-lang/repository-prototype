@@ -41,6 +41,10 @@ Quire's `check.yml`, `deploy.yml` and `mutation.yml` are bespoke, and the daily 
 
 `check-quire.yml`, `deploy-quire.yml`, `mutation-quire.yml` and `relock-quire.yml` are quire's four files as they stand in quire#728 (the comments of the workflow files stripped to a few one-line ones; the rules are quire's `.claude/rules/ci.md`, "Workflow files"), and `check-quire-before-comments.yml`, `deploy-quire-before-comments.yml`, `mutation-quire-before-comments.yml` and `relock-quire-before-comments.yml` are the four as they stand on quire's main before it, kept for one cycle by the overlap rule so that quire's main passes the audit until quire#728 merges; they are removed by the p2 ticket filed with this change. The same change lists the next hash of quire's four allowlisted files (`guidelines-lint.yml`, `supersede.yml`, `sync-identity.yml`, `sync-providers.yml`), whose old hash the same ticket drops.
 
+## check-aggregate-test.yml (bats-lang/repository-prototype#796)
+
+This repository's `check-aggregate-test.yml` (the test of the `check-aggregate` action) was an allowlisted hash, and its four `actions/checkout@<commit> # <version>` pins are moved by the relock, so a hash cannot hold it. The template is the file on this repository's main byte for byte, with `@@COMMIT@@` and `@@COMMENT@@` for each of those `uses:` lines; the comments of the file are part of the template, so a change of the file is a change of this template in the same pull request. Its allowlist entry is removed, since a file both listed and templated fails the audit.
+
 ## input-overlap.yml (bats-lang/repository-prototype#544)
 
 `input-overlap.yml` is the caller of `input-overlap-check.yml`, which fails a pull request that removes an input of an action or a reusable workflow before the default branch marked it deprecated a relock cycle earlier. It has the holes `@@COMMIT@@` (twice, the same commit) and `@@COMMENT@@`. It is not in `required.txt`: each repository adopts it in a ticket of its own.

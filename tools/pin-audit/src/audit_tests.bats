@@ -609,6 +609,29 @@ fn test_quire_pinned_workflows_pass_with_any_pins (): bool = let
   val () = _names(dir, "after\nbefore\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", "::error") end
 
+(* This repository's check-aggregate-test.yml (repository-prototype#796) is a template, not an allowlisted hash: its four checkout pins move. It passes with two different sets of pins *)
+fn test_check_aggregate_test_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/check-aggregate-test"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "0123456789abcdef0123456789abcdef01234567", "v4.5.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/check-aggregate-test.yml: pass, equal to the template check-aggregate-test.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: check-aggregate-test.yml with one byte of a non-pin line changed (offset 10 of the template, inside the header comment) is not canonical *)
+fn test_check_aggregate_test_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/check-aggregate-test-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check-aggregate-test.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, inside `check`) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
@@ -1438,7 +1461,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 37 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 38 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
