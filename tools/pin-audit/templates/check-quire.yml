@@ -40,6 +40,8 @@ jobs:
       run_id: ${{ steps.number.outputs.id }}
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
       - name: Did the merge queue pass this commit
         id: queue
         uses: bats-lang/pwa/.github/actions/queue-passed@@@COMMIT@@ # @@COMMENT@@
@@ -459,6 +461,8 @@ jobs:
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         if: env.GROUP_RUN == 'yes'
+        with:
+          fetch-depth: 2
 
       - name: Set up bats
         if: env.GROUP_RUN == 'yes'
@@ -633,6 +637,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
 
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
