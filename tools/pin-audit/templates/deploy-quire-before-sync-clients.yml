@@ -1,0 +1,58 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 0
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the app and the PWA generator
+        run: bats build
+
+      - name: Generate PWA
+        run: ./dist/debug/gen-pwa
+
+      - name: Sync clients
+        run: scripts/sync-clients.sh dist/pwa
+
+      # beside the app at homepage/, not the app's (#216)
+      - name: Add the home page
+        run: cp -R homepage dist/pwa/homepage
+
+      - name: Setup Pages
+        uses: actions/configure-pages@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: dist/pwa
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@@@COMMIT@@ # @@COMMENT@@
