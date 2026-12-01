@@ -711,6 +711,42 @@ fn test_quire_check_before_job_clock_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new forms of quire's check.yml and deploy.yml (quire#923: the sync clients command is built and run) and the old forms kept beside them for one cycle both pass, each by its own template's name *)
+fn test_quire_sync_clients_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-clients-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "new-form", "deploy.yml", "templates/deploy-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "old-form", "deploy.yml", "templates/deploy-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "comments-new-form")
+  val () = _fill(dir, "comments-new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "comments-new-form", "deploy.yml", "templates/deploy-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "comments-old-form")
+  val () = _fill(dir, "comments-old-form", "check.yml", "templates/check-quire-before-comments-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "comments-old-form", "deploy.yml", "templates/deploy-quire-before-comments-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "shell-clock-form")
+  val () = _fill(dir, "shell-clock-form", "check.yml", "templates/check-quire-before-comments-sync-clients-before-job-clock.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _commit(dir, "comments-new-form")
+  val () = _commit(dir, "comments-old-form")
+  val () = _commit(dir, "shell-clock-form")
+  val () = _names(dir, "new-form\nold-form\ncomments-new-form\ncomments-old-form\nshell-clock-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-sync-clients-before-job-clock.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire-before-comments-before-sync-clients.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before the sync clients command: one byte changed inside `deploy` is not canonical *)
+fn test_quire_deploy_before_sync_clients_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-deploy-sync-clients-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "deploy.yml", "templates/deploy-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/deploy.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of quire's check.yml (quire#1113: the job checked, the memo transfer) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_quire_check_memo_transfer_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-memo-forms"
@@ -1559,7 +1595,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 44 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 49 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
