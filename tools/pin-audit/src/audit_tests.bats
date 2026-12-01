@@ -1461,7 +1461,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 38 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 39 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
@@ -1631,6 +1631,27 @@ fn test_check_canonical_files_caller_passes (): bool = let
   val () = _changes(dir, ".github/workflows/canonical-files.yml\n")
 in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
      ".github/workflows/canonical-files.yml: pass, equal to the template canonical-files.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* A fixture's scratch caller of text-lint-check.yml (bats-lang/repository-prototype#805, keyword: text-lint scratch):
+   relock-scratch#64's scratch-803-text-lint.yml, byte for byte, passes by the template text-lint-scratch.yml *)
+fn test_check_text_lint_scratch_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 0,
+     ".github/workflows/scratch-803-text-lint.yml: pass, equal to the template text-lint-scratch.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* ... and with a fifth comment line it is refused: the four comment lines are part of the template *)
+fn test_check_text_lint_scratch_fifth_comment_line_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch-five"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file\n# one more line (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::relock-scratch: .github/workflows/scratch-803-text-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* Only the changed files are judged: a file of the head that is not canonical and not in the list is not read *)
 fn test_check_unchanged_file_is_not_judged (): bool = let

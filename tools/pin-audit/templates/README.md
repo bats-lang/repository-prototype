@@ -47,6 +47,10 @@ Quire's `check.yml`, `deploy.yml` and `mutation.yml` are bespoke, and the daily 
 
 `input-overlap.yml` is the caller of `input-overlap-check.yml`, which fails a pull request that removes an input of an action or a reusable workflow before the default branch marked it deprecated a relock cycle earlier. It has the holes `@@COMMIT@@` (twice, the same commit) and `@@COMMENT@@`. It is not in `required.txt`: each repository adopts it in a ticket of its own.
 
+## text-lint-scratch.yml (bats-lang/repository-prototype#805, keyword: text-lint scratch)
+
+A change to `text-lint-check.yml` is shown running in the fixture repository bats-lang/relock-scratch before it merges (#509, keyword: text-lint gated): a scratch caller of it at the commit under test is put on the fixture's default branch by a pull request there, and that pull request runs `canonical-files` (the fixture calls `canonical-files-check.yml`, #669). The weekly audit skips the fixture (`skipped.txt`, #430), the check does not, so the scratch caller is this template: `text-lint.yml`'s jobs with four comment lines and the name as holes (`# @@COMMENT@@` and `name: @@COMMENT@@`; `@@COMMENT@@` is one line of printable ASCII wherever it stands) and `@@COMMIT@@` for the pin and `tools-ref`. The comment lines and the name change nothing the caller does, so the file behaves as `text-lint.yml` filled at a commit, which any repository may already commit. A scratch file that is no caller of a shared workflow (a copy of a bespoke workflow under test) has no template: it is listed by hash in `allowlist.txt` with the ticket that removes the entry, by a pull request here that merges before the fixture's pull request.
+
 ## ISSUE_TEMPLATE
 
 `ISSUE_TEMPLATE/ticket.md` is the canonical ticket template (bats-lang/repository-prototype#406),
