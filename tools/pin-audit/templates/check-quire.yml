@@ -302,8 +302,6 @@ jobs:
 
       - name: Set up Node.js and Playwright
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
-        with:
-          playwright-minimum: "1.58"
 
       - name: Run WASM smoke tests
         run: npm test
@@ -495,12 +493,11 @@ jobs:
         if: env.GROUP_RUN == 'yes'
         run: cp -R homepage dist/pwa/homepage
 
-      # 1.58 is the least Playwright whose fake clock the suite needs (keyword: the fake clock)
+      # The least Playwright the suite may run on (1.58, its fake clock) is gen-pwa test's own floor (keyword: the fake clock)
       - name: Set up Node.js and Playwright
         if: env.GROUP_RUN == 'yes'
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
         with:
-          playwright-minimum: "1.58"
           stall-tools: "true"
           japanese-font: "true"
 
