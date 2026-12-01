@@ -477,6 +477,16 @@ jobs:
           stall-tools: "true"
           japanese-font: "true"
 
+      - name: Set up bats
+        if: env.GROUP_RUN == 'yes'
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      # the evidence check is a bats program (quire#1193, bats-lang/repository-prototype#753)
+      - name: Build the evidence check
+        if: env.GROUP_RUN == 'yes'
+        working-directory: tools/evidence-check
+        run: bats build
+
       - name: Run e2e tests
         id: tests
         if: env.GROUP_RUN == 'yes'
@@ -493,7 +503,7 @@ jobs:
       # STOPGAP with the evidence tooling: moves to gen-pwa test with pwa#260 (#575, #1008)
       - name: Evidence check
         if: always() && env.GROUP_RUN == 'yes'
-        run: node e2e/evidence-check.js "$RUNNER_TEMP/e2e-timings" --results test-results --require-report --require-capture --group "${{ matrix.group }}" --summary "e2e-screenshots-${{ matrix.group }},e2e-report-${{ matrix.group }},e2e-stall-captures-${{ matrix.group }}"
+        run: tools/evidence-check/dist/debug/evidence_check "$RUNNER_TEMP/e2e-timings" --results test-results --require-report --require-capture --group "${{ matrix.group }}" --summary "e2e-screenshots-${{ matrix.group }},e2e-report-${{ matrix.group }},e2e-stall-captures-${{ matrix.group }}"
 
       # STOPGAP until pwa's e2e-setup has it (pwa#132); its disk and time limits are #1049's
       - name: Download Chromium's AddressSanitizer build
@@ -530,13 +540,13 @@ jobs:
 
       - name: Sanitizer reports
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
-        run: node e2e/evidence-check.js --sanitizer "$QUIRE_SANITIZER_LOGS"
+        run: tools/evidence-check/dist/debug/evidence_check --sanitizer "$QUIRE_SANITIZER_LOGS"
         env:
           QUIRE_SANITIZER_LOGS: ${{ runner.temp }}/sanitizer-reports
 
       - name: Evidence check of the sanitizer run
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
-        run: node e2e/evidence-check.js "$RUNNER_TEMP/sanitizer-timings" --results test-results-sanitizer --require-report
+        run: tools/evidence-check/dist/debug/evidence_check "$RUNNER_TEMP/sanitizer-timings" --results test-results-sanitizer --require-report
 
       - name: Upload sanitizer reports
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
