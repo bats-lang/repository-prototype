@@ -27,8 +27,10 @@
 # pinned commit may be older than that merge. The default branch is data here (checked out, read, never
 # run); the program is the one built from tools-ref.
 #
-# Non-bats code of ours, one `run:` step: the list of changed paths. The avenue exhausted: bats has no
-# HTTP client, and this is GitHub's API (`gh api`, a third-party tool used as it is).
+# Non-bats code of ours, one `run:` step: the list of changed paths, one `git` call (a third-party tool
+# used as it is; bats has no git). It is `git diff --name-only --no-renames BASE...HEAD` of the head's
+# history (#803, keyword: changed paths): the pull request files API failed with HTTP 500 under load. A
+# rename lists its old name too, which the audit skips as not in the head; no blob is read, only trees.
 #
 # Safe on pull_request: the pull request's files are checked out as data and read, never run, with a
 # read-only token and no secret; a fork's run has the same rights.
@@ -77,11 +79,14 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
 
+      # with its history, commits and trees (keyword: changed paths), so the merge base is there
       - name: Check out the head as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: head
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # The allowlist and the templates of the default branch, as data (see the header).
@@ -95,9 +100,9 @@ jobs:
 
       - name: List the paths the pull request changes
         env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[].filename' > "$RUNNER_TEMP/changes.txt"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git -C head diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changes.txt"
 
       - name: Refuse a changed file that is not canonical
         env:

@@ -19,9 +19,11 @@
 # text-lint's does with GITHUB_TOKEN. The status has the check run's own name, so the pull request shows it
 # beside the old red run, and its state is the one of the newest result.
 #
-# Non-bats code of ours: three `gh api` calls with a `--jq` filter (the pull requests, the failed check runs of
-# a head, the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client, and these
-# are GitHub's API (`gh api`, a third-party tool used as it is).
+# Non-bats code of ours: four `gh api` calls with a `--jq` filter (the pull requests, the head and the base of
+# one, the failed check runs of a head, the status) and the list of changed paths. The avenue exhausted: bats has
+# no HTTP client, and these are GitHub's API (`gh api`, a third-party tool used as it is). The changed paths are
+# one `git` call, `git diff --name-only --no-renames BASE...HEAD` of the head's history, as
+# canonical-files-check.yml has them (#803, keyword: changed paths): the files API failed with HTTP 500 under load.
 #
 # The pull requests are the open ones of the first search page (100): more than that fails the step (the jq
 # `error`), never a silent cut. A matrix has at most 256 entries, so that is the bound too.
@@ -107,7 +109,7 @@ jobs:
         env:
           REPOSITORY: ${{ matrix.pull.repository }}
           PULL_REQUEST: ${{ matrix.pull.number }}
-        run: gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq '"sha=" + .head.sha' >> "$GITHUB_OUTPUT"
+        run: gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq '"sha=" + .head.sha + "\nbase=" + .base.sha' >> "$GITHUB_OUTPUT"
 
       # `check_name` is the caller's job and the called job, as the pull request shows the check.
       - name: Count the failed runs of canonical-files on the head
@@ -146,6 +148,8 @@ jobs:
           repository: ${{ matrix.pull.repository }}
           ref: ${{ steps.head.outputs.sha }}
           path: head
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # The allowlist and the templates, as data (canonical-files-check.yml has the reason).
@@ -161,9 +165,9 @@ jobs:
       - name: List the paths the pull request changes
         if: steps.red.outputs.failed != '0'
         env:
-          REPOSITORY: ${{ matrix.pull.repository }}
-          PULL_REQUEST: ${{ matrix.pull.number }}
-        run: gh api --paginate "repos/$REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[].filename' > "$RUNNER_TEMP/changes.txt"
+          BASE_SHA: ${{ steps.head.outputs.base }}
+          HEAD_SHA: ${{ steps.head.outputs.sha }}
+        run: git -C head diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changes.txt"
 
       - name: Check the changed files again
         if: steps.red.outputs.failed != '0'
