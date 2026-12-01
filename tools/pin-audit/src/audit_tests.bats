@@ -688,7 +688,7 @@ fn test_quire_check_before_review_churn_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The new form of quire's check.yml (quire#1195: the job clock is the bats program job-clock) and the old form kept beside it for one cycle both pass; the old form's bytes are those of check-quire-before-check-ready.yml and check-quire-before-comments-before-e2e-tool-built.yml (quire's main form, which #738 and quire#1152 kept too), and the audit names the first of them *)
+(* The new form of quire's check.yml (quire#1195: the job clock is the bats program job-clock) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_quire_check_job_clock_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-job-clock-forms"
   val () = _fresh(dir)
@@ -699,7 +699,7 @@ fn test_quire_check_job_clock_both_forms_pass (): bool = let
   val () = _commit(dir, "new-form")
   val () = _commit(dir, "old-form")
   val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-check-ready.yml", "0 not canonical", "::error") end
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-job-clock.yml", "0 not canonical", "::error") end
 
 (* The nearest refused input for the form before the job-clock program: one byte changed inside `check` is not canonical *)
 fn test_quire_check_before_job_clock_one_byte_changed_fails (): bool = let

@@ -368,8 +368,6 @@ jobs:
       # are restored from the cache here
       - name: Set up Node.js and Playwright
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
-        with:
-          playwright-minimum: "1.58"
 
       - name: Run WASM smoke tests
         run: npm test
@@ -599,12 +597,11 @@ jobs:
 
       # Node's packages, retried and cached, and the Playwright browsers in
       # one directory (PLAYWRIGHT_BROWSERS_PATH): pwa's action (quire#637).
-      # 1.58 is the least Playwright the suite may run on: its fake clock needs it (keyword: the fake clock)
+      # The least Playwright the suite may run on (1.58, its fake clock) is gen-pwa test's own floor (keyword: the fake clock)
       - name: Set up Node.js and Playwright
         if: env.GROUP_RUN == 'yes'
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
         with:
-          playwright-minimum: "1.58"
           stall-tools: "true"
           # A font with Japanese characters, from pwa's cache: the vertical book's
           # shots are empty boxes without one (quire#359, #932; vertical.spec.js checks it)
@@ -836,6 +833,37 @@ jobs:
         with:
           jobs: plan queue checked build static e2e
           results: ${{ toJSON(needs) }}
+
+      - name: How long the job took
+        if: always()
+        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+
+  # A ready pull request, and each merge-group entry, is red until pitboss has
+  # checked its current Plan (quire#1232, keyword: plan gate): pitboss's own
+  # parser, run with its CI state ignored, says whether the PR is past the plan
+  # check. A job of its own, so `check` says only what CI found and pitboss
+  # leaves this context out of a failure to fix; a draft is exempt (the owner:
+  # "red or draft"), and a destroyed group's run ends it like every job here
+  check-ready:
+    if: (github.event_name == 'merge_group' && github.event.action != 'destroyed') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    # pitboss reads the pull request, its comments, its tickets and the head's
+    # tree, files and branch rules
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+    steps:
+      - name: Start the job's clock
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: The pull request is past pitboss's plan check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" pitboss check-ready bats-lang/quire "$PULL"
 
       - name: How long the job took
         if: always()
