@@ -14,6 +14,7 @@
 #
 bats/.github/workflows/relock.yml 0a9694b116fb154564aa7a91c673a5d5b96e941f18413112210e152cf540e4f9 9b014601af94b87f7994cd3be7dbd7dd8c53727321bf4db9f7ee62c746f5bb5a # bats#499
 quire/.github/workflows/guidelines-lint.yml bfff683e2c435aeacaf9c9e6ad5670ec282eaae48f67da811e3a68042f5ef238 1b256d35ac7fdeab77d9d5036a69a4ef73cc28ce92c132c4e636c7bf872ab8dd # quire#815
+quire/.github/workflows/plan-gate.yml 73083d40596a1b753fff9c0054197de4978f32ae9281f0c7d7cc874aa00e24cf # repository-prototype#742
 quire/.github/workflows/supersede.yml 48099ff84eaf66cae1cbe4945ee8576954471bb2acc31e78d3e8e8504ee4f430 9eda72c26edc5df7ff6a036814d250a33814d33f9f68de2e5ebd32f499be6c0c # quire#815
 quire/.github/workflows/sync-identity.yml 0e51a5f4ee3381162755e321dcc69abcc90ede52e692ae7f32c79673183e307f af6fab833234e7df5637678af6151debf9c0e680e4b79f221b5eeacd3a9d7b92 # quire#815
 quire/.github/workflows/sync-providers.yml b3b257a65cac9bcfdb7db0f0c453f82f48bee26fd0be6a4aa4b88096d93eadb6 0869e2649688706c7100ee64d6f86279b6de30de9a92f18e99639e4ec72caa19 # quire#815
@@ -37,3 +38,5 @@ repository-prototype/.github/workflows/text-lint-check.yml 6e7a1bb6d843f7d9e52b5
 repository-prototype/.github/workflows/tools-test.yml 620fe9a416cd32c61f05bb733c95cf3a29bd1187e9a528ac3cd83b5940a93266 d3fac5840900f8677fb178b2654af0c3164f9aaacaae626ab2d2f6ae659455a2 # repository-prototype#397
 repository-prototype/.github/workflows/verify.yml 1a5c9600d9d3c6d6a5beaeefd3f386154eed17665b9caf3a921f25ca58c35290 390a50b193c2133685e4623bd25cd1d8a84e67944922f8873d681cb03ca73957 # repository-prototype#397
 repository-prototype/.github/workflows/pin-audit.yml 1804851257659f6dad3bb9f0b4029d3c39775a8614305c8c7e01e3b96a915ec6 9282feda73ca437712d5f3533a74ac2ee9dd05af2ef744b5a2320446fe2fc9a5 # repository-prototype#397
+relock-scratch/.github/workflows/scratch-1232-check.yml 355236bcee8ef416cd091c5ee96a7e5a851ceed6729fbaad8a6c925ae94d3c16 # repository-prototype#807 the fixture copy of quire#1232's check-ready job (#509 scratch run)
+relock-scratch/.github/workflows/scratch-1232-plan-gate.yml 7ced5b705a51ff087fc12ee4a9497bc493752968e696a5872d9d7b64f9f65f6e # repository-prototype#807 the fixture copy of quire#1232's plan-gate.yml (#509 scratch run)
