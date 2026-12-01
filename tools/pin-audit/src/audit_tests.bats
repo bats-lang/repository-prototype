@@ -806,6 +806,32 @@ fn test_quire_check_before_e2e_tool_built_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml with comments: the new form (check-ready, no playwright-minimum), quire#1152 before quire#1232 (no check-ready, no playwright-minimum) and quire's main before both (no check-ready, playwright-minimum) all pass, each by its own template's name *)
+fn test_quire_check_e2e_tool_built_before_check_ready_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-check-ready-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "e2e-first")
+  val () = _fill(dir, "e2e-first", "check.yml", "templates/check-quire-e2e-tool-built-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "before-both")
+  val () = _fill(dir, "before-both", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "e2e-first")
+  val () = _commit(dir, "before-both")
+  val () = _names(dir, "new-form\ne2e-first\nbefore-both\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-e2e-tool-built-before-check-ready.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-check-ready.yml", "::error") end
+
+(* The nearest refused input for quire#1152 before quire#1232: one byte changed inside `check` is not canonical *)
+fn test_quire_check_e2e_tool_built_before_check_ready_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-before-check-ready-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-e2e-tool-built-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
@@ -833,6 +859,29 @@ fn test_quire_relock_comment_forms_pass (): bool = let
   val () = _commit(dir, "old-form")
   val () = _names(dir, "new-form\nold-form\n")
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
+
+(* The form of quire's check.yml with the check-ready job (quire#1232) and the form before it, kept beside it for one cycle, both pass, each by its own template's name *)
+fn test_quire_check_ready_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-check-ready.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before check-ready: one byte changed inside `check` is not canonical *)
+fn test_quire_check_before_check_ready_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* Bats's check.yml (repository-prototype#667) is a template, not an allowlisted hash: the relock moves its check-aggregate pin, so its bytes change at every move. It passes with two different sets of pins *)
 fn test_bats_check_passes_with_any_pins (): bool = let
@@ -1464,7 +1513,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 39 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 41 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
