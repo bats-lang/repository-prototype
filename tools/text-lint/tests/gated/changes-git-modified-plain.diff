@@ -1,0 +1,10 @@
+diff --git a/.github/workflows/check-plain.yml b/.github/workflows/check-plain.yml
+index bddaa58..4fc9bd0 100644
+--- a/.github/workflows/check-plain.yml
++++ b/.github/workflows/check-plain.yml
+@@ -8,4 +8,4 @@ jobs:
+   build:
+     runs-on: ubuntu-24.04
+     steps:
+-      - run: echo one
++      - run: echo two

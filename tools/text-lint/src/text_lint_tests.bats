@@ -1005,4 +1005,20 @@ fn test_only_gated_triggers_are_still_refused (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-schedule-and-target.diff", 1,
     "PR body: .github/workflows/new.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
+
+(* #803: the changes are git's diff of the checkout (git diff --find-renames --text BASE...HEAD), not the
+   files API's patches; git's header lines (index, ---, +++, new and deleted file mode, a rename, a mode
+   change) give the findings of the API's form above. The fixtures are git's output for the base of
+   tests/gated/base and one change each. *)
+fn test_git_diff_of_the_checkout_gates_as_the_api_patch (): bool =
+  _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-modified-gated.diff", 1,
+    "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-added-gated.diff", 1,
+    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-renamed-gated.diff", 1,
+    "PR body: .github/workflows/check-new-name.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-deleted-gated.diff", 0, "")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-modified-plain.diff", 0, "")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-git-mode-plain.diff", 0, "")
+
 end

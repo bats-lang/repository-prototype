@@ -1,0 +1,10 @@
+diff --git a/.github/workflows/check-gated.yml b/.github/workflows/check-gated.yml
+index d90eea5..5da7e06 100644
+--- a/.github/workflows/check-gated.yml
++++ b/.github/workflows/check-gated.yml
+@@ -8,4 +8,4 @@ jobs:
+   lint:
+     runs-on: ubuntu-24.04
+     steps:
+-      - run: echo one
++      - run: echo two

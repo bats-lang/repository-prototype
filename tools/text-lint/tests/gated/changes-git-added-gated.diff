@@ -1,0 +1,11 @@
+diff --git a/.github/workflows/new.yml b/.github/workflows/new.yml
+new file mode 100644
+index 0000000..dfe0464
+--- /dev/null
++++ b/.github/workflows/new.yml
+@@ -0,0 +1,5 @@
++name: new
++on:
++  pull_request_target:
++    types: [opened]
++jobs: {}
