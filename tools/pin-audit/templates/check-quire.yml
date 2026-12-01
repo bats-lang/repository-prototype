@@ -310,6 +310,11 @@ jobs:
         working-directory: tools/review-churn
         run: bats test --repository $BATS_REPOSITORY
 
+      - name: Record generator tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/record-gen
+        run: bats test --repository $BATS_REPOSITORY
+
       - name: Layout cap tests
         run: node tests/layout-cap/check.mjs
 
