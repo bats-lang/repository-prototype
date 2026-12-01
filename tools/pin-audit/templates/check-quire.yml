@@ -39,14 +39,21 @@ jobs:
       reason: ${{ steps.queue.outputs.reason }}
       run_id: ${{ steps.number.outputs.id }}
     steps:
-      # Job clock (keyword: job clock, #1113)
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
       - name: Did the merge queue pass this commit
         id: queue
         uses: bats-lang/pwa/.github/actions/queue-passed@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Set up bats
+        if: steps.queue.outputs.skip != 'true'
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        if: steps.queue.outputs.skip != 'true'
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: The queue run's number
         id: number
@@ -56,8 +63,8 @@ jobs:
         run: echo "id=${RUN_URL##*/}" >> "$GITHUB_OUTPUT"
 
       - name: How long the job took
-        if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        if: always() && steps.queue.outputs.skip != 'true'
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   plan:
     if: github.event.action != 'destroyed'
@@ -68,12 +75,16 @@ jobs:
       e2e_run: ${{ steps.scope.outputs.e2e_run }}
       static_run: ${{ steps.scope.outputs.static_run }}
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         with:
           fetch-depth: 2
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
+
       - name: Every test in exactly one group
         id: groups
         run: scripts/ci-groups.py matrix
@@ -92,7 +103,7 @@ jobs:
 
       - name: How long the job took
         if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   checked:
     if: github.event.action != 'destroyed'
@@ -100,15 +111,16 @@ jobs:
     outputs:
       app: ${{ steps.app.outcome }}
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         with:
           fetch-depth: 0
 
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: Restore the checked app's cache
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -160,7 +172,7 @@ jobs:
 
       - name: How long the job took
         if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   build:
     if: github.event.action != 'destroyed'
@@ -168,9 +180,6 @@ jobs:
     outputs:
       play_signing_sha1: ${{ steps.clients.outputs.play_signing_sha1 }}
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         with:
           fetch-depth: 0
@@ -188,6 +197,10 @@ jobs:
 
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: Restore the compiler cache
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -308,6 +321,11 @@ jobs:
         working-directory: tools/review-churn
         run: bats test --repository $BATS_REPOSITORY
 
+      - name: Job clock tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/job-clock
+        run: bats test --repository $BATS_REPOSITORY
+
       - name: Layout cap tests
         run: node tests/layout-cap/check.mjs
 
@@ -321,7 +339,7 @@ jobs:
 
       - name: How long the job took
         if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   static:
     needs: [plan, queue, checked]
@@ -340,9 +358,6 @@ jobs:
       GROUP_MEMBERS: ${{ needs.queue.outputs.skip != 'true' && fromJSON(needs.plan.outputs.static_run)[matrix.group].members || '' }}
       GROUP_BATS: ${{ needs.queue.outputs.skip != 'true' && fromJSON(needs.plan.outputs.static_run)[matrix.group].bats && 'yes' || 'no' }}
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - name: The plan names this group
         if: toJSON(fromJSON(needs.plan.outputs.static_run)[matrix.group]) == 'null'
         env:
@@ -369,6 +384,11 @@ jobs:
       - name: Set up bats
         if: env.GROUP_BATS == 'yes'
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        if: env.GROUP_BATS == 'yes'
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: Download the checked app
         if: env.GROUP_BATS == 'yes'
@@ -423,8 +443,8 @@ jobs:
           path: ${{ runner.temp }}/quire-static/memo
 
       - name: How long the job took
-        if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        if: always() && env.GROUP_BATS == 'yes'
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   e2e:
     needs: [plan, build, checked, queue]
@@ -438,11 +458,19 @@ jobs:
     env:
       GROUP_RUN: ${{ needs.queue.outputs.skip == 'true' && 'no' || toJSON(fromJSON(needs.plan.outputs.e2e_run)[matrix.group]) == 'false' && 'no' || 'yes' }}
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         if: env.GROUP_RUN == 'yes'
+        with:
+          fetch-depth: 2
+
+      - name: Set up bats
+        if: env.GROUP_RUN == 'yes'
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        if: env.GROUP_RUN == 'yes'
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: Download the PWA
         if: env.GROUP_RUN == 'yes'
@@ -598,16 +626,24 @@ jobs:
           retention-days: 14
 
       - name: How long the job took
-        if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        if: always() && env.GROUP_RUN == 'yes'
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   check:
     if: always() && github.event.action != 'destroyed'
     needs: [plan, queue, checked, build, static, e2e]
     runs-on: ubuntu-24.04
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: What the plan selected
         env:
@@ -657,7 +693,7 @@ jobs:
 
       - name: How long the job took
         if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   # Red until pitboss has checked the current Plan; a draft is exempt (quire#1232, keyword: plan gate)
   check-ready:
