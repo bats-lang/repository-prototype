@@ -913,6 +913,19 @@ fn test_regenerating_relock_check_aggregate_line_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of the compiler's relock caller (repository-prototype#785: regenerate calls `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name *)
+fn test_regenerating_relock_bootstrap_command_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/regenerate-bootstrap-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "relock.yml", "templates/relock-regenerate.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "41", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-regenerate-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "41", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-regenerate.yml", ".github/workflows/relock.yml: pass, equal to the template relock-regenerate-before-bootstrap-command.yml", "0 not canonical", "::error") end
+
 (* A canonical file with one byte changed fails *)
 fn test_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/one-byte"
@@ -1438,7 +1451,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 37 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 38 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
