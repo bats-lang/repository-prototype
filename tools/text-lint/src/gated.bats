@@ -18,7 +18,9 @@
    whose GITHUB_SHA is the default branch's, one name on each line) is a trigger of it, in its patch
    or in its base copy. A trigger is a key or a list item of the block of on:, a word of a flow
    list or of a single event after on:, or a word after "Called on:" in a comment (a reusable
-   workflow names the event of its callers so); the same word as a permission (issues: write under
+   workflow names the event of its callers so); workflow_call is one too (#538): a reusable
+   workflow without a "Called on:" comment naming pull_request or push is gated, its callers'
+   event being unknown (the reason is in gated-triggers.txt); the same word as a permission (issues: write under
    permissions:), as an option of a trigger or in a step is not one. In a patch the block is read
    from the lines it shows: a hunk header ends it and git's text after the second @@ (the last
    line that starts a section, here on:) opens it again. A file with no base copy is new: only its
