@@ -48,12 +48,17 @@ jobs:
         id: queue
         uses: bats-lang/pwa/.github/actions/queue-passed@@@COMMIT@@ # @@COMMENT@@
 
+      - name: Build the run id command
+        if: steps.queue.outputs.skip == 'true'
+        working-directory: tools/run-id
+        run: bats build
+
       - name: The queue run's number
         id: number
         if: steps.queue.outputs.skip == 'true'
         env:
           RUN_URL: ${{ steps.queue.outputs.run-url }}
-        run: echo "id=${RUN_URL##*/}" >> "$GITHUB_OUTPUT"
+        run: tools/run-id/dist/debug/run_id "$RUN_URL" >> "$GITHUB_OUTPUT"
 
       - name: How long the job took
         if: always()
@@ -308,6 +313,11 @@ jobs:
       - name: Review churn tests
         if: steps.app.outcome == 'success'
         working-directory: tools/review-churn
+        run: bats test --repository $BATS_REPOSITORY
+
+      - name: Run id tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/run-id
         run: bats test --repository $BATS_REPOSITORY
 
       - name: Layout cap tests
