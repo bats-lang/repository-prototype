@@ -25,7 +25,6 @@ capacitor-plugins/.github/workflows/check.yml 531e86da0148f6913c091bc32aca7a4e30
 capacitor-plugins/.github/workflows/demo-apk.yml 6f8a09e4496d3aea999de3aeceb46b8ffea3d1701b53eed59a402624ff8edf0e b617f35bd1ca8ff4a327a1f65af2dd4ea8c265b200fc54e5cc88f1d22a988699 # capacitor-plugins#47
 repository-prototype/.github/workflows/check-aggregate-test.yml e27174f32c44395d688e5eefa4f56e78523ad82a4265dcbaef75336198d078fd # repository-prototype#397
 repository-prototype/.github/workflows/package-check.yml 631e507487c1f4b6673cbf33b5b518ca0d8843ebe112c1d981a29a9035b99b57 b4a573d71a1b86609718b5ceb46c9bf8271eb5998763d4485950630f7219dd3d # repository-prototype#397
-repository-prototype/.github/workflows/publish.yml 20e386590ad1e88d0416166c59045d5724b2df30ef2b5529e87ff3e06d71ec01 # repository-prototype#397
 repository-prototype/.github/workflows/relock-pins.yml 6b3f3dba4d43bdaacc9754900c0153c022fcde6e207244209c61e0fdd17cf037 # repository-prototype#439
 repository-prototype/.github/workflows/relock-pins-test.yml a7b608308acf11ce189be38621ddce7be908cfa26318ba1e7a736ff36e5b6989 # repository-prototype#397
 repository-prototype/.github/workflows/input-overlap.yml 5eca92b3875edd5c7ea3cc810ae5c121fa5f37884c77295450245c495fe9fa4e # repository-prototype#544
