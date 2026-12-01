@@ -18,16 +18,17 @@ on:
 # `check` and `setup-action` use always(), which would run them after a skipped
 # `affected`, so they repeat the condition themselves.
 jobs:
-  # The cheap job: what every change runs. It asks `bats affected` whether the
+  # The cheap job: what every change runs. Its paths filter asks whether the
   # change touches nothing the later jobs build or test (only *.md files outside
-  # tests/ and bootstrap/), and runs `bats check-pins`; the later jobs need it and
+  # tests/ and bootstrap/), and it runs `bats check-pins`; the later jobs need it and
   # are skipped on its answer, a skipped job counting as passed where the branch
-  # rules require `check` (bats#481, .claude/rules/affected.md)
+  # rules require `check` (bats#481, bats#597, .claude/rules/affected.md)
   affected:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     outputs:
-      inert: ${{ steps.rule.outputs.inert }}
+      # inert: some path changed and none is outside the inert ones (keyword: affected rule)
+      inert: ${{ steps.rule.outputs.changed == 'true' && steps.rule.outputs.not_inert == 'false' }}
     steps:
       # two commits deep: a pull request's checkout is a merge, and HEAD^1 is the
       # base it is merged into
@@ -35,16 +36,9 @@ jobs:
         with:
           fetch-depth: 2
 
-      # a push is judged from the commit it replaced
-      - name: Fetch the commit the push replaced
-        if: github.event_name == 'push'
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: git fetch -q --depth 1 origin "$BEFORE" || true
-
       # The seed binary of this exact bootstrap/c, found by the content hash of its
-      # files; a miss builds it (in seconds) and the job saves it. Only `affected` and
-      # `check-pins` run on it here; the check job builds its own seed, and the
+      # files; a miss builds it (in seconds) and the job saves it. Only `check-pins`
+      # runs on it here; the check job builds its own seed, and the
       # fixpoint step judges the compiler, never this key (.claude/rules/affected.md)
       - name: Seed compiler of this bootstrap/c, if one was kept
         id: seed
@@ -66,15 +60,24 @@ jobs:
       - name: Every CI input is pinned
         run: ~/bats-bin/bats check-pins .github/workflows/*.yml .github/actions/*/action.yml src/ats2.bats
 
-      # a pull request: the change the merge brings (HEAD^1 to HEAD); a push: the
-      # commits it brought; a dispatch: nothing changed, so everything runs
+      # The affected rule (bats#597): a git diff from the base commit the pull request
+      # event names, from the commit a push replaced (the action fetches it), or, for a
+      # dispatch, from HEAD itself, so nothing changed and everything runs. An empty
+      # token makes the action diff with git, never list the files by the API
       - name: Which jobs this change needs
         id: rule
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || github.sha }}
-        run: |
-          ~/bats-bin/bats affected "$BASE" HEAD >> "$GITHUB_OUTPUT"
-          cat "$GITHUB_OUTPUT"
+        uses: dorny/paths-filter@@@COMMIT@@ # @@COMMENT@@
+        with:
+          token: ''
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || github.sha }}
+          ref: ${{ github.event_name != 'pull_request' && github.sha || '' }}
+          filters: |
+            changed:
+              - '**'
+            not_inert:
+              - '!**/*.md'
+              - 'tests/**'
+              - 'bootstrap/**'
 
   # The groups of fixture tests (tests/<group>/check.sh) run in the `fixtures` jobs below, one
   # job for each shard `plan` lists (bats#619, keyword: fixture-shards); this job builds the
