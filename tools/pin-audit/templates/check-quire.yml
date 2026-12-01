@@ -216,8 +216,12 @@ jobs:
       - name: Generate PWA
         run: ./dist/debug/gen-pwa
 
+      - name: Build the sync clients command
+        working-directory: tools/sync-clients
+        run: bats build
+
       - name: Sync clients
-        run: scripts/sync-clients.sh dist/pwa
+        run: tools/sync-clients/dist/debug/sync_clients dist/pwa
 
       # keyword: android lock, #735
       - name: Put the committed lock beside the Android project
@@ -319,6 +323,11 @@ jobs:
       - name: Review churn tests
         if: steps.app.outcome == 'success'
         working-directory: tools/review-churn
+        run: bats test --repository $BATS_REPOSITORY
+
+      - name: Sync clients tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/sync-clients
         run: bats test --repository $BATS_REPOSITORY
 
       - name: Job clock tests
