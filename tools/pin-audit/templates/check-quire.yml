@@ -290,8 +290,6 @@ jobs:
 
       - name: Set up Node.js and Playwright
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
-        with:
-          playwright-minimum: "1.58"
 
       - name: Run WASM smoke tests
         run: npm test
@@ -473,12 +471,11 @@ jobs:
         if: env.GROUP_RUN == 'yes'
         run: cp -R homepage dist/pwa/homepage
 
-      # 1.58 is the least Playwright whose fake clock the suite needs (keyword: the fake clock)
+      # The least Playwright the suite may run on (1.58, its fake clock) is gen-pwa test's own floor (keyword: the fake clock)
       - name: Set up Node.js and Playwright
         if: env.GROUP_RUN == 'yes'
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
         with:
-          playwright-minimum: "1.58"
           stall-tools: "true"
           japanese-font: "true"
 
@@ -662,6 +659,30 @@ jobs:
         with:
           jobs: plan queue checked build static e2e
           results: ${{ toJSON(needs) }}
+
+      - name: How long the job took
+        if: always()
+        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+
+  # Red until pitboss has checked the current Plan; a draft is exempt (quire#1232, keyword: plan gate)
+  check-ready:
+    if: (github.event_name == 'merge_group' && github.event.action != 'destroyed') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+    steps:
+      - name: Start the job's clock
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: The pull request is past pitboss's plan check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" pitboss check-ready bats-lang/quire "$PULL"
 
       - name: How long the job took
         if: always()

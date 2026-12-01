@@ -1,0 +1,19 @@
+# @@COMMENT@@
+# @@COMMENT@@
+# @@COMMENT@@
+# @@COMMENT@@
+name: @@COMMENT@@
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  text-lint:
+    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@@@COMMIT@@ # @@COMMENT@@
+    with:
+      tools-ref: @@COMMIT@@
