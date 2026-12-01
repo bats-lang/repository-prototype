@@ -88,6 +88,7 @@ jobs:
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
       - name: Build the job clock command
+        if: steps.queue.outputs.skip != 'true'
         working-directory: tools/job-clock
         run: bats build
 
@@ -100,7 +101,7 @@ jobs:
         run: echo "id=${RUN_URL##*/}" >> "$GITHUB_OUTPUT"
 
       - name: How long the job took
-        if: always()
+        if: always() && steps.queue.outputs.skip != 'true'
         run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   # The groups the tests run in, side by side (tests/groups.json): every
