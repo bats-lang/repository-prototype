@@ -6,6 +6,16 @@
 # the block of on:, a word of a flow list or of a single event after on:, or a word after
 # "Called on:" in a comment (a reusable workflow names the event of its callers so). The same
 # word as a permission (issues: write under permissions:) or inside a trigger's options is not one.
+#
+# workflow_call is the 22nd name, not one of GitHub's table (#538, keyword: text-lint gated): a
+# reusable workflow runs on the event of its caller and its file does not say which, and a caller
+# pinned by commit (#269) runs the file of an older commit than the pull request's head, so no run
+# of the pull request shows the change either; a changed reusable workflow therefore always needs a
+# scratch run, unless its "Called on:" comment names pull_request or push (the callers run it on the
+# pull request's own head, as for #597). What comparable setups do: GitHub documents that a called
+# workflow's github context is the caller's (the event name is the caller's), so the file alone
+# cannot be classified; the old reading, a reusable workflow gated only by a "Called on:" comment,
+# left one without it gated by nothing.
 branch_protection_rule
 check_run
 check_suite
@@ -27,3 +37,4 @@ schedule
 status
 watch
 workflow_run
+workflow_call
