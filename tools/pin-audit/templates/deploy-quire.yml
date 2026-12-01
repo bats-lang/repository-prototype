@@ -31,8 +31,12 @@ jobs:
       - name: Generate PWA
         run: ./dist/debug/gen-pwa
 
+      - name: Build the sync clients command
+        working-directory: tools/sync-clients
+        run: bats build
+
       - name: Sync clients
-        run: scripts/sync-clients.sh dist/pwa
+        run: tools/sync-clients/dist/debug/sync_clients dist/pwa
 
       # beside the app at homepage/, not the app's (#216)
       - name: Add the home page
