@@ -1061,6 +1061,32 @@ fn test_quire_check_smoke_share_script_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml whose step `Verify PWA output` is gone, its checks made by gen-pwa (quire#1198, quire#1252) on quire#1251's form: it, quire#1251's form and quire#1249's form all pass, each by its own template's name *)
+fn test_quire_check_gen_pwa_check_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _commit(dir, "evidence")
+  val () = _names(dir, "gen-pwa\nsmoke\nevidence\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1252: one byte of the comment that now follows `Check the version` changed (offset 13123, `A book`) is not canonical *)
+fn test_quire_check_gen_pwa_check_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13123)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
