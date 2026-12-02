@@ -1113,21 +1113,106 @@ fn test_quire_check_run_id_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* Quire's check.yml whose build job runs the record generator's tests (quire#920, quire#1269) on quire#1268's form: it, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+(* Quire's check.yml whose two steps of a base commit call ci-groups by the event's name (quire#1196, quire#1254) on quire#1253's form: it, quire#1252's form and quire#1251's form all pass, each by its own template's name *)
+fn test_quire_check_ci_groups_base_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "ci-groups-base")
+  val () = _fill(dir, "ci-groups-base", "check.yml", "templates/check-quire-ci-groups-base-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "ci-groups-base")
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _names(dir, "ci-groups-base\ngen-pwa\nsmoke\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-base-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1254: one byte of the new call changed (offset 6988, the `p` of `plan-event`) is not canonical *)
+fn test_quire_check_ci_groups_base_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-ci-groups-base-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 6988)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose job clock is the bats program job-clock (quire#1195, quire#1262) on quire#1254's form: it, quire#1252's form and quire#1251's form all pass, each by its own template's name *)
+fn test_quire_check_job_clock_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "job-clock")
+  val () = _fill(dir, "job-clock", "check.yml", "templates/check-quire-job-clock-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "job-clock")
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _names(dir, "job-clock\ngen-pwa\nsmoke\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-job-clock-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1262: one byte of the new call changed (offset 5636, the `j` of the first `job_clock` call) is not canonical *)
+fn test_quire_check_job_clock_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-job-clock-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5636)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose sync clients step is the bats program sync-clients (quire#923, quire#1268) on quire#1262's form: it, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+fn test_quire_check_sync_clients_command_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "sync-clients")
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _names(dir, "sync-clients\nrun-id\ngen-pwa\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1268: one byte of the new call changed (offset 13169, the `s` of the `sync_clients` call) is not canonical *)
+fn test_quire_check_sync_clients_command_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13169)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose build job runs the record generator's tests (quire#920, quire#1269) on quire#1268's form: it, quire#1268's form, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
 fn test_quire_check_record_generator_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-record-generator-e2e-forms"
   val () = _fresh(dir)
   val () = _plant(dir, "record-gen")
   val () = _fill(dir, "record-gen", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _plant(dir, "run-id")
   val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _plant(dir, "gen-pwa")
   val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _commit(dir, "record-gen")
+  val () = _commit(dir, "sync-clients")
   val () = _commit(dir, "run-id")
   val () = _commit(dir, "gen-pwa")
-  val () = _names(dir, "record-gen\nrun-id\ngen-pwa\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "::error") end
+  val () = _names(dir, "record-gen\nsync-clients\nrun-id\ngen-pwa\n")
+  val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", "::error")
+  (* A second run of the audit clones again, so the first run's clones go *)
+  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
+in newest && oldest end
 
 (* The nearest refused input for quire#1269: one byte of the new step changed (offset 19225, the `r` of `tools/record-gen`) is not canonical *)
 fn test_quire_check_record_generator_one_byte_changed_fails (): bool = let
