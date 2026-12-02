@@ -677,6 +677,12 @@ fn test_missing_repository_fails (): bool = let
   val () = _fresh(dir)
 in _judge(dir, _standard("canonical-files.yml", args1(arg_text("absent#7"))), 1, "absent: - - failed: git clone (status 128)", "", "", "draft") end
 
+(* The nearest input the dots refusal must still accept: a name with a dot between letters is an entry (it is cloned, and the clone fails) *)
+fn test_dotted_name_is_accepted (): bool = let
+  val dir = "build/adopt-tests/dotted"
+  val () = _fresh(dir)
+in _judge(dir, _standard("canonical-files.yml", args1(arg_text("a.b#7"))), 1, "a.b: - - failed: git clone", "", "", "usage: adopt") end
+
 (* Arguments adopt does not take: status 2 and the usage, nothing cloned *)
 fn test_arguments_are_refused (): bool = let
   val dir = "build/adopt-tests/arguments"
@@ -697,6 +703,8 @@ fn test_arguments_are_refused (): bool = let
   val path_template = _judge(dir, _standard("../x.yml", args1(arg_text("alpha#7"))), 2, "usage: adopt", "", "", "failed")
   val unlisted = _judge(dir, $L.list_vt_cons(arg_text("--only"), $L.list_vt_cons(arg_text("zeta"), _standard("canonical-files.yml", args1(arg_text("alpha#7"))))), 2, "usage: adopt", "", "", "failed")
   val only_alone = _judge(dir, args1(arg_text("--only")), 2, "usage: adopt", "", "", "failed")
-in none && as_alone && as_path && short_commit && upper_commit && empty_comment && no_ticket && empty_ticket && letter_ticket && slash_name && path_template && unlisted && only_alone end
+  val dot_name = _judge(dir, _standard("canonical-files.yml", args1(arg_text(".#7"))), 2, "adopt: the name . is made only of dots", "usage: adopt", "", "failed")
+  val dots_name = _judge(dir, _standard("canonical-files.yml", args2(arg_text("alpha#7"), arg_text("..#8"))), 2, "adopt: the name .. is made only of dots", "usage: adopt", "", "failed")
+in none && as_alone && as_path && short_commit && upper_commit && empty_comment && no_ticket && empty_ticket && letter_ticket && slash_name && path_template && unlisted && only_alone && dot_name && dots_name end
 
 end
