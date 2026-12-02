@@ -619,6 +619,29 @@ fn test_quire_check_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* pwa's check.yml (repository-prototype#793) is a template, not an allowlisted hash: the relock and Dependabot move its pins. It passes with two different sets of pins, by its template's name *)
+fn test_pwa_check_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "check.yml", "templates/check-pwa.yml", "0123456789abcdef0123456789abcdef01234567", "bats 0123456 (#287)", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", "2 passed by a template", "0 not canonical", "::error") end
+
+(* The nearest refused input: pwa's check.yml with one byte of a non-pin line changed (offset 5 of the template, inside `check`) is not canonical *)
+fn test_pwa_check_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of quire's check.yml (repository-prototype#653: the step that puts the smoke probes beside the Android project) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_quire_check_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-forms"
@@ -1595,7 +1618,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 49 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 50 read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
