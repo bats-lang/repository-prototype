@@ -264,6 +264,19 @@ jobs:
       smoke-share-text: BATS PWA
       emulator-extra-options: ${{ inputs.emulator-options || '' }}
 
+  # The e2e-setup action as an app's e2e job calls it (bats-lang/pwa#354): after a checkout of
+  # the default depth, one commit, with no bats set up before it, on every event
+  e2e-setup-shallow:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Set up the e2e tests from a one-commit checkout
+        uses: ./.github/actions/e2e-setup
+        with:
+          working-directory: example
+
   # The queue-passed action itself (bats-lang/pwa#215), called as an app calls
   # it, from a fixture of the API's answer in place of the API: a push of a sha
   # the queue passed skips and names the queue run, and any other event never does

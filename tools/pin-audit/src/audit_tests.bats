@@ -662,6 +662,29 @@ fn test_pwa_check_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of pwa's check.yml (bats-lang/pwa#354: the job e2e-setup-shallow) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_pwa_check_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", ".github/workflows/check.yml: pass, equal to the template check-pwa-before-e2e-setup-shallow.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for pwa's old form: one byte changed inside `check` is not canonical *)
+fn test_pwa_check_old_form_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of quire's check.yml (repository-prototype#653: the step that puts the smoke probes beside the Android project) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_quire_check_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-forms"
