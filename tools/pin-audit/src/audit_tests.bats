@@ -1165,6 +1165,32 @@ fn test_quire_check_job_clock_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml whose sync clients step is the bats program sync-clients (quire#923, quire#1268) on quire#1262's form: it, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+fn test_quire_check_sync_clients_command_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "sync-clients")
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _names(dir, "sync-clients\nrun-id\ngen-pwa\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1268: one byte of the new call changed (offset 13169, the `s` of the `sync_clients` call) is not canonical *)
+fn test_quire_check_sync_clients_command_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13169)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
