@@ -1,0 +1,114 @@
+# Real screen readers, NVDA on Windows and VoiceOver on macOS, driving an app's pages through
+# Guidepup (bats-lang/pwa#229, for bats-lang/quire#692; area keyword: screen-readers).
+#
+# Call it from a `schedule` or `workflow_dispatch` workflow, by commit, after nothing: it checks
+# the caller's repository out itself.
+#
+#   screen-readers:
+#     uses: bats-lang/pwa/.github/workflows/screen-readers.yml@<sha>
+#     with:
+#       playwright-config: e2e-screen-readers/playwright.config.js
+#       serve-command: npx serve dist/pwa -l 3738 --no-clipboard
+#       working-directory: .
+#
+# Two jobs run, `NVDA (windows-2025)` and `VoiceOver (macos-15)`, each: setup-node, `npm ci`
+# (exactly the caller's package-lock.json, which names @playwright/test, @guidepup/playwright and
+# @guidepup/guidepup and the app's server), Playwright's browsers (chromium for NVDA, webkit
+# for VoiceOver), `@guidepup/setup` at an exact version (a portable NVDA on Windows; the
+# TCC.db update and VoiceOver on macOS), then `playwright test` with the config. The config's
+# `webServer.command` is `process.env.SCREEN_READER_SERVE_COMMAND`, which is serve-command (the
+# way the app is served is the caller's; Playwright starts and stops it, so this step is one call),
+# and the spoken phrases are written by the specs to `process.env.SCREEN_READER_LOG_DIR`, which is
+# uploaded as the artifact `screen-reader-logs-<screen reader>` and, when the run passes, put in the
+# run summary. Playwright's `github` reporter (the config's) puts each failed test in the summary as
+# an annotation. The image names are exact (no `-latest`): a runner image that moves is a change
+# nobody reviewed. Report-only: the jobs fail when a test fails, and the caller decides whether
+# that stops anything (runners are scarce and slow, quire#692).
+name: screen-readers
+
+on:
+  workflow_call:
+    inputs:
+      playwright-config:
+        description: The Playwright config file, relative to working-directory
+        required: true
+        type: string
+      serve-command:
+        description: >-
+          The command that serves the app, given to the config as SCREEN_READER_SERVE_COMMAND
+          (its webServer.command), run in working-directory
+        required: true
+        type: string
+      working-directory:
+        description: The directory of package.json, package-lock.json and the config
+        required: false
+        type: string
+        default: "."
+      node-version-file:
+        description: The file holding Node.js's version, relative to working-directory (.nvmrc)
+        required: false
+        type: string
+        default: ".nvmrc"
+      log-directory:
+        description: The directory the specs write the spoken phrases to, relative to working-directory
+        required: false
+        type: string
+        default: "screen-reader-logs"
+
+permissions:
+  contents: read
+
+jobs:
+  screen-reader:
+    name: ${{ matrix.reader }} (${{ matrix.image }})
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - reader: NVDA
+            image: windows-2025
+            browser: chromium
+          - reader: VoiceOver
+            image: macos-15
+            browser: webkit
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      SCREEN_READER_SERVE_COMMAND: ${{ inputs.serve-command }}
+      SCREEN_READER_LOG_DIR: ${{ inputs.log-directory }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      - uses: actions/setup-node@@@COMMIT@@ # @@COMMENT@@
+        with:
+          node-version-file: ${{ inputs.working-directory }}/${{ inputs.node-version-file }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: Install the packages
+        run: npm ci --fetch-retries=5
+
+      - name: Install the browser
+        run: npm exec -- playwright install ${{ matrix.browser }}
+
+      # Guidepup's own CLI (the setup action is deprecated): at an exact version, --ci so that
+      # nothing waits for a person
+      - name: Set up the screen reader
+        run: npx --yes @guidepup/setup@0.29.3 setup --ci
+
+      - name: Run the screen reader tests
+        run: npm exec -- playwright test --config ${{ inputs.playwright-config }}
+
+      - name: Put the spoken phrases in the summary
+        run: cat ${{ inputs.log-directory }}/*.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the spoken phrases
+        if: always()
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: screen-reader-logs-${{ matrix.reader }}
+          path: ${{ inputs.working-directory }}/${{ inputs.log-directory }}
+          if-no-files-found: warn
