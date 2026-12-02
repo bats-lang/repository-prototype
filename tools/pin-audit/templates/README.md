@@ -57,6 +57,10 @@ In `check-quire-before-comments.yml` and `check-quire.yml` the jobs `queue`, `pl
 
 A change to `text-lint-check.yml` is shown running in the fixture repository bats-lang/relock-scratch before it merges (#509, keyword: text-lint gated): a scratch caller of it at the commit under test is put on the fixture's default branch by a pull request there, and that pull request runs `canonical-files` (the fixture calls `canonical-files-check.yml`, #669). The weekly audit skips the fixture (`skipped.txt`, #430), the check does not, so the scratch caller is this template: `text-lint.yml`'s jobs with four comment lines and the name as holes (`# @@COMMENT@@` and `name: @@COMMENT@@`; `@@COMMENT@@` is one line of printable ASCII wherever it stands) and `@@COMMIT@@` for the pin and `tools-ref`. The comment lines and the name change nothing the caller does, so the file behaves as `text-lint.yml` filled at a commit, which any repository may already commit. A scratch file that is no caller of a shared workflow (a copy of a bespoke workflow under test) has no template: it is listed by hash in `allowlist.txt` with the ticket that removes the entry, by a pull request here that merges before the fixture's pull request.
 
+## hunt.yml (bats-lang/repository-prototype#827, keyword: hunt)
+
+`hunt.yml` is pwa's `.github/workflows/hunt.yml` (bats-lang/pwa#345, pwa#235), a reusable workflow that runs a command in fresh jobs and counts the hangs, byte for byte as pwa#345's head f9ea5eea5333527d66638d1091451a02b3704e36 has it except `@@COMMIT@@` and `@@COMMENT@@` for each pinned `uses:` line (checkout, upload-artifact and download-artifact, and the bats setup action; the local `./pwa/.github/actions/e2e-setup` has none). Its comments are part of the template, so a change of the workflow in pwa is a change of this file first, and an allowlist entry cannot hold it since the daily relock and Dependabot move its pins.
+
 ## ISSUE_TEMPLATE
 
 `ISSUE_TEMPLATE/ticket.md` is the canonical ticket template (bats-lang/repository-prototype#406),
