@@ -1035,6 +1035,32 @@ fn test_quire_check_evidence_check_bats_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml whose book to share is made by a script of quire (quire#1199, quire#1251) on quire#1249's form: it, quire#1249's form and quire#1245's form all pass, each by its own template's name *)
+fn test_quire_check_smoke_share_script_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-shell")
+  val () = _fill(dir, "no-shell", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "smoke")
+  val () = _commit(dir, "evidence")
+  val () = _commit(dir, "no-shell")
+  val () = _names(dir, "smoke\nevidence\nno-shell\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-job-no-shell-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1251: one byte of the script's path changed (offset 13862, `e2e/make-smoke-share.js`) is not canonical *)
+fn test_quire_check_smoke_share_script_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13862)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
