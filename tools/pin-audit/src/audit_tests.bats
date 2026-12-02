@@ -1113,6 +1113,32 @@ fn test_quire_check_run_id_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml whose build job runs the record generator's tests (quire#920, quire#1269) on quire#1268's form: it, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+fn test_quire_check_record_generator_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-record-generator-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "record-gen")
+  val () = _fill(dir, "record-gen", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "record-gen")
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _names(dir, "record-gen\nrun-id\ngen-pwa\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1269: one byte of the new step changed (offset 19225, the `r` of `tools/record-gen`) is not canonical *)
+fn test_quire_check_record_generator_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-record-generator-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 19225)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
