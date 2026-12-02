@@ -619,6 +619,26 @@ fn test_quire_check_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* pwa's hunt.yml (repository-prototype#827) passes at any pins, equal to its template *)
+fn test_hunt_workflow_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/hunt-pinned"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "hunt.yml", "templates/hunt.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _names(dir, "before\n")
+in _judge(dir, 0, ".github/workflows/hunt.yml: pass, equal to the template hunt.yml", "1 passed by a template, 0 not canonical", "0 over the bound, 0 unreadable", "::error") end
+
+(* The nearest refused input: hunt.yml with one byte of a non-pin line changed (offset 5, inside `Hunts`) is not canonical *)
+fn test_hunt_workflow_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/hunt-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "hunt.yml", "templates/hunt.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/hunt.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* pwa's check.yml (repository-prototype#793) is a template, not an allowlisted hash: the relock and Dependabot move its pins. It passes with two different sets of pins, by its template's name *)
 fn test_pwa_check_passes_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/pwa-check"
