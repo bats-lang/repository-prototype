@@ -441,9 +441,17 @@ in
   else _uses_before(bytes, token, first)
 end
 
+(* Whether `uses:` appears in bytes[i, limit), the cautious test of a quoted `uses:` too *)
+fun _uses_within {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i): bool =
+  if i + 5 > limit then false
+  else if span_is(bytes, i, i + 5, "uses:") then true
+  else _uses_within(bytes, limit, i + 1)
+
 (* Whether the token bytes[token, at) of a pin is the repository of a pip git spec,
    `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>`, with the `git+https:` just
-   before it and not as the value of `uses:` (a git spec is no action reference): a tool
+   before it and no `uses:` earlier in the line (a git spec is no action reference, quoted or
+   not): a tool
    pin (keyword: repin git spec). The line is not an action. *)
 fn _git_spec_before {l:agz}{n:pos}{at:nat | at <= n}{start:nat | start <= at}
   {token:nat | start <= token; token <= at}
@@ -454,7 +462,7 @@ fn _git_spec_before {l:agz}{n:pos}{at:nat | at <= n}{start:nat | start <= at}
   else if ~span_is(bytes, token, token + 13, "//github.com/") then false
   else if find_byte(bytes, at, token + 13, 47) >= at then false
   else if ~_segments_ok(bytes, token + 13, at, token + 13) then false
-  else ~_plain_before(bytes, start, token - 10)
+  else ~_uses_within(bytes, token - 10, start)
 
 (* How a line was dealt with: copied, rewritten, or refused *)
 datatype line_end =

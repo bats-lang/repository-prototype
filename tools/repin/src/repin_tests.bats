@@ -1061,6 +1061,12 @@ fn test_refused_git_spec_other_places (): bool =
       - uses: git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d # v1.0.0\n")
   && _refused_two(
     "jobs:\n\
+      - uses: \"git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\"\n")
+  && _refused_two(
+    "jobs:\n\
+      - uses: 'git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d'\n")
+  && _refused_two(
+    "jobs:\n\
         run: pipx run --spec \"git+http://github.com/dev-skill-up/pitboss@\
 7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
   && _refused_two(
