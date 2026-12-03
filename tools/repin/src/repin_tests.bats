@@ -917,6 +917,21 @@ fn test_actions_bats_lang_pin_is_left_alone (): bool =
       - uses: \"bats-lang/bats@11d5960a326750d5838078e36cf38b85af677262\"\n",
     "", false)
 
+(* A pip git spec of a tool is left alone, whatever its owner, with no record (#885), also when
+   its repository has releases in the text; the lines around it are dealt with as always *)
+fn test_actions_git_spec_is_left_alone (): bool =
+  _rewrite_is(
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss plan-gate\n\
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.4.0\n",
+    "dev-skill-up/pitboss v9.9.9 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 1790208000\n\
+actions/checkout v4.4.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1791763200\n",
+    _now(),
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss plan-gate\n\
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.4.0\n",
+    "action\tactions/checkout\tv4.4.0\tv4.4.0\t12\tcurrent\n", false)
+
 (* A release whose tag is annotated: the releases text holds the commit, and the pin takes it *)
 fn test_actions_annotated_tag_uses_the_commit_of_the_releases_text (): bool =
   _rewrite_is(
@@ -1017,6 +1032,51 @@ fn test_actions_repository_with_no_release_is_current (): bool =
 fn _refused_two {text_len:nat | text_len < 4096} (text: string text_len): bool =
   _refused_line(text,
     "actions/checkout v4.4.0 11d5960a326750d5838078e36cf38b85af677262 1790208000\n") = 2
+
+(* Other spellings of a git spec are no git spec: another scheme, another host, no owner and
+   repository, and a `uses:` of a git spec are refused as any pin *)
+fn test_refused_git_spec_spellings (): bool =
+  _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+ssh://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://example.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com//pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+
+(* A git spec as the value of `uses:`, another scheme (git+http:), another case, and a second pin
+   after a git spec (whose own spelling is another) are refused *)
+fn test_refused_git_spec_other_places (): bool =
+  _refused_two(
+    "jobs:\n\
+      - uses: git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d # v1.0.0\n")
+  && _refused_two(
+    "jobs:\n\
+      - uses: \"git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\"\n")
+  && _refused_two(
+    "jobs:\n\
+      - uses: 'git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d'\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+http://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"GIT+HTTPS://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com/a/b@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" \
+--spec \"git+ssh://github.com/c/d@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
 
 (* A line whose ground before the token is not `[spaces][- ]uses: `: refused by the
    prefix alone. Spellings: commented out, another key before `uses:`, no space after the dash. *)

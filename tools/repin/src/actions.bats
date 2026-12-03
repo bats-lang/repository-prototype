@@ -21,6 +21,16 @@
    with a refused line is not rewritten. The lines between the markers `pin-rewrite begin`
    and `pin-rewrite end` are copied as they are. A pin of bats-lang is left alone (its
    pins move by the workflow pins and the setup action's rule: CLAUDE.md, "CI Pattern").
+   A pip git spec, `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>` (quire runs
+   pitboss as `pipx run --spec "git+https://github.com/dev-skill-up/pitboss@<commit>"`), is
+   a pin of a tool, not of an action: such a repository has no release to move to (pitboss
+   has no release and no tag), so the line is copied as it is, with no record, whatever
+   the owner, and the spec is moved by the pull request that moves the tool (keyword:
+   repin git spec, bats-lang/repository-prototype#885). Only that spelling is a git spec:
+   `git+ssh:`, `git+http:`, another host, another case or a `uses:` of one is a pin in
+   another spelling and is refused as before, and so is a line with a second pin after a
+   git spec. A `git+https://github.com/...` with no 40 hex digits after it is no pin at all
+   and the line is copied, as any line with no pin.
 
    What becomes of a pin is decided by the version tags of its repository's releases:
    the target is the highest version of the pin's major version that is a candidate
@@ -431,6 +441,29 @@ in
   else _uses_before(bytes, token, first)
 end
 
+(* Whether `uses:` appears in bytes[i, limit), the cautious test of a quoted `uses:` too *)
+fun _uses_within {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i): bool =
+  if i + 5 > limit then false
+  else if span_is(bytes, i, i + 5, "uses:") then true
+  else _uses_within(bytes, limit, i + 1)
+
+(* Whether the token bytes[token, at) of a pin is the repository of a pip git spec,
+   `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>`, with the `git+https:` just
+   before it and no `uses:` earlier in the line (a git spec is no action reference, quoted or
+   not): a tool
+   pin (keyword: repin git spec). The line is not an action. *)
+fn _git_spec_before {l:agz}{n:pos}{at:nat | at <= n}{start:nat | start <= at}
+  {token:nat | start <= token; token <= at}
+  (bytes: !$A.borrow(byte, l, n), start: int start, token: int token, at: int at): bool =
+  if token < start + 10 then false
+  else if at < token + 13 then false
+  else if ~span_is(bytes, token - 10, token, "git+https:") then false
+  else if ~span_is(bytes, token, token + 13, "//github.com/") then false
+  else if find_byte(bytes, at, token + 13, 47) >= at then false
+  else if ~_segments_ok(bytes, token + 13, at, token + 13) then false
+  else ~_uses_within(bytes, token - 10, start)
+
 (* How a line was dealt with: copied, rewritten, or refused *)
 datatype line_end =
   | Line_copied
@@ -487,6 +520,12 @@ in
   if at - token >= 10 && span_is(text, token, token + 10, "bats-lang/") then let
     val () = _copy_span(text, start, stop, out)
   in Line_copied() end
+  else if _git_spec_before(text, start, token, at) then
+    (if at + 41 > stop then Line_refused()
+     else if _find_pin(text, start, stop, at + 41) < stop then Line_refused()
+     else let
+       val () = _copy_span(text, start, stop, out)
+     in Line_copied() end)
   else if ~_plain_before(text, start, token) then Line_refused()
   else if ~_segments_ok(text, token, at, token) then Line_refused()
   else if at + 41 > stop then Line_refused()
