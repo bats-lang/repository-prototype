@@ -21,6 +21,13 @@
    with a refused line is not rewritten. The lines between the markers `pin-rewrite begin`
    and `pin-rewrite end` are copied as they are. A pin of bats-lang is left alone (its
    pins move by the workflow pins and the setup action's rule: CLAUDE.md, "CI Pattern").
+   A pip git spec, `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>` (quire runs
+   pitboss as `pipx run --spec "git+https://github.com/dev-skill-up/pitboss@<commit>"`), is
+   a pin of a tool, not of an action: such a repository has no release to move to (pitboss
+   has no release and no tag), so the line is copied as it is, with no record, whatever
+   the owner, and the spec is moved by the pull request that moves the tool (keyword:
+   repin git spec, bats-lang/repository-prototype#885). Any other spelling of that spec
+   (a `git+ssh:` or another host, no 40 hex digits) is not this and is refused as before.
 
    What becomes of a pin is decided by the version tags of its repository's releases:
    the target is the highest version of the pin's major version that is a candidate
@@ -431,6 +438,19 @@ in
   else _uses_before(bytes, token, first)
 end
 
+(* Whether the token bytes[token, at) of a pin is the repository of a pip git spec,
+   `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>`, with the `git+https:` just
+   before it: a tool pin (keyword: repin git spec). The line is not an action. *)
+fn _git_spec_before {l:agz}{n:pos}{at:nat | at <= n}{start:nat | start <= at}
+  {token:nat | start <= token; token <= at}
+  (bytes: !$A.borrow(byte, l, n), start: int start, token: int token, at: int at): bool =
+  if token < start + 10 then false
+  else if at < token + 13 then false
+  else if ~span_is(bytes, token - 10, token, "git+https:") then false
+  else if ~span_is(bytes, token, token + 13, "//github.com/") then false
+  else if find_byte(bytes, at, token + 13, 47) >= at then false
+  else _segments_ok(bytes, token + 13, at, token + 13)
+
 (* How a line was dealt with: copied, rewritten, or refused *)
 datatype line_end =
   | Line_copied
@@ -485,6 +505,9 @@ fn _pin_line {text_loc,releases_loc:agz}{text_size:pos}
   val [token_pos:int] token = _token_start(text, start, at)
 in
   if at - token >= 10 && span_is(text, token, token + 10, "bats-lang/") then let
+    val () = _copy_span(text, start, stop, out)
+  in Line_copied() end
+  else if _git_spec_before(text, start, token, at) then let
     val () = _copy_span(text, start, stop, out)
   in Line_copied() end
   else if ~_plain_before(text, start, token) then Line_refused()
