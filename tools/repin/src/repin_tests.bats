@@ -1053,6 +1053,25 @@ fn test_refused_git_spec_spellings (): bool =
         run: pipx run --spec \"git+https://github.com//pitboss@\
 7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
 
+(* A git spec as the value of `uses:`, another scheme (git+http:), another case, and a second pin
+   after a git spec (whose own spelling is another) are refused *)
+fn test_refused_git_spec_other_places (): bool =
+  _refused_two(
+    "jobs:\n\
+      - uses: git+https://github.com/o/r@7aee0c0cbb6c5cc58415f41344b8d49586625a4d # v1.0.0\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+http://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"GIT+HTTPS://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+  && _refused_two(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com/a/b@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" \
+--spec \"git+ssh://github.com/c/d@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
+
 (* A line whose ground before the token is not `[spaces][- ]uses: `: refused by the
    prefix alone. Spellings: commented out, another key before `uses:`, no space after the dash. *)
 fn test_refused_prefix_spellings (): bool =
