@@ -1087,6 +1087,32 @@ fn test_quire_check_smoke_share_script_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml of quire#1251 on quire#1249's depth-2 e2e checkout (repository-prototype#868): it, its depth-1 form and the earlier depth-2 form all pass, each by its own template's name *)
+fn test_quire_check_smoke_share_script_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "shallow")
+  val () = _fill(dir, "shallow", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "earlier")
+  val () = _fill(dir, "earlier", "check.yml", "templates/check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "shallow")
+  val () = _commit(dir, "earlier")
+  val () = _names(dir, "depth\nshallow\nearlier\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#868: the e2e checkout's depth changed (offset 25598, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_smoke_share_script_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25598)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml whose step `Verify PWA output` is gone, its checks made by gen-pwa (quire#1198, quire#1252) on quire#1251's form: it, quire#1251's form and quire#1249's form all pass, each by its own template's name *)
 fn test_quire_check_gen_pwa_check_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-forms"
