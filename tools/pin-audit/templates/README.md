@@ -108,3 +108,5 @@ the text of that ticket's "The canonical template" byte for byte. It has no hole
 `.github/ISSUE_TEMPLATE/` of a repository passes when its bytes equal a `*.md` file of this
 directory, or when it is listed by hash with a ticket comment in `allowlist.txt` as the workflow
 files are, and never both. Nothing is parsed: not YAML, not Markdown.
+
+`check-quire-memo-mark-before-e2e-tool-built.yml` is quire#1289 (quire#1274) once quire#1269 is on quire's main: `check-quire-record-generator-before-e2e-tool-built.yml` whose step `Keep the memo for main` has `include-hidden-files: true` (and the comment above it), because the memo's mark `.bats-fixtures-memo` is a hidden file that an artifact upload leaves out, and bats serves no entry of a memo without it; it adds no pin line. It is removed by an entry of the collector bats-lang/repository-prototype#770 (p2), which is not started while quire's `check.yml` still equals it. `test_quire_check_memo_mark_forms_pass` plants it, quire#1269's form, quire#1268's form and quire#1253's form (keyword: memo mark, quire#1274).
