@@ -53,7 +53,9 @@
 # requires its package.json and lock to move semver within ^7 (the patch holds
 # those two files only), uuid's newer major not to move, and the `### npm` section
 # to list the move with its release age; `npm-current` relocks a fixture whose
-# dependencies are all current (changed is no); every other call gives
+# dependencies are all current (changed is no); `npm-lock` (#771) relocks
+# tests/relock-pins/npm/npm-project, a package-lock.json directory, and
+# `npm-lock-check` requires the same move in package.json and package-lock.json; every other call gives
 # `npm-ignore`, so the fixtures are left alone.
 # The Gradle wrapper (#416, area: repin gradle): `gradle` relocks the fixture
 # tests/relock-pins/gradle/project (wrapper 8.5, JDK 17 by its .java-version) at
@@ -1078,7 +1080,9 @@ jobs:
       workflows-directory: tests/relock-pins/workflows
       npm-now: '1792800000'
       npm-node-version-file: tests/relock-pins/npm/project/.nvmrc
-      npm-ignore: tests/relock-pins/npm/current
+      npm-ignore: |
+        tests/relock-pins/npm/current
+        tests/relock-pins/npm/npm-project
       gradle-ignore: tests/relock-pins/gradle
       publish: 'false'
       branch-prefix: relock-test-npm/
@@ -1096,7 +1100,9 @@ jobs:
       workflows-directory: tests/relock-pins/workflows
       npm-now: '1792800000'
       npm-node-version-file: tests/relock-pins/npm/current/.nvmrc
-      npm-ignore: tests/relock-pins/npm/project
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/npm-project
       gradle-ignore: tests/relock-pins/gradle
       publish: 'false'
       branch-prefix: relock-test-npm-current/
@@ -1214,6 +1220,55 @@ jobs:
             echo "::error::an npm section where no npm project is looked at"; exit 1
           fi
           echo "no npm section"
+
+  # A directory with a package-lock.json (#771, area: repin npm): npm's lock,
+  # no pnpm. At `npm-now` semver moves to 7.8.5 in package.json and the lock,
+  # and uuid's newer major does not move.
+  npm-lock:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-now: '1792800000'
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/current
+      gradle-ignore: tests/relock-pins/gradle
+      publish: 'false'
+      branch-prefix: relock-test-npm-lock/
+
+  npm-lock-check:
+    needs: npm-lock
+    runs-on: ubuntu-24.04
+    env:
+      LOCK_CHANGED: ${{ needs.npm-lock.outputs.changed }}
+      LOCK_PATCH: ${{ needs.npm-lock.outputs.patch }}
+      LOCK_BODY: ${{ needs.npm-lock.outputs.body }}
+    steps:
+      - name: The in-range dependency moved in package.json and package-lock.json, the major did not
+        run: |
+          set -eu
+          [ "$LOCK_CHANGED" = yes ] || { echo "::error::the in-range dependency did not move (changed=$LOCK_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/n"
+          printf '%s' "$LOCK_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/n/moves.patch"
+          printf '%s' "$LOCK_BODY" | base64 -d > "$RUNNER_TEMP/n/moves.md"
+          cat "$RUNNER_TEMP/n/moves.patch" "$RUNNER_TEMP/n/moves.md"
+          files=$(grep '^diff --git' "$RUNNER_TEMP/n/moves.patch" | sort | tr '\n' ' ')
+          [ "$files" = "diff --git a/tests/relock-pins/npm/npm-project/package-lock.json b/tests/relock-pins/npm/npm-project/package-lock.json diff --git a/tests/relock-pins/npm/npm-project/package.json b/tests/relock-pins/npm/npm-project/package.json " ] \
+            || { echo "::error::the patch holds other files: $files"; exit 1; }
+          grep -Fxq -- '+    "semver": "^7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          grep -Fxq -- '+      "version": "7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          if grep -q '^[-+].*uuid' "$RUNNER_TEMP/n/moves.patch"; then
+            echo "::error::uuid changed in the patch"; exit 1
+          fi
+          grep -Fxq -- '| npm | semver | 7.0.0 | 7.8.5 | 126 days | moved |' "$RUNNER_TEMP/n/moves.md"
+          grep -E -- '^\| npm \| uuid \| 8\.3\.2 \| .*major, not moved' "$RUNNER_TEMP/n/moves.md"
 
   # The Gradle wrapper (#416, area: repin gradle): the fixture project holds
   # Gradle 8.5 under a JDK 17 (its .java-version); at the fixed time
