@@ -1013,15 +1013,31 @@ jobs:
       # repository-prototype#899), with the commit and the comment the file has, so a template
       # change reaches every caller; the pins move after it, and a file that is the current
       # form, has no successor or equals no template is left as it is. The work is
-      # tools/pin-audit's `pin_audit --refresh`, from the package repository the setup step
-      # cloned (its templates and tools/pin-audit/templates/successors.txt)
+      # tools/pin-audit's `pin_audit --refresh`. Where it is built from: in the hosting
+      # repository (this one, relocking itself, and the fixtures of relock-pins-test.yml) the
+      # checkout's own tools/pin-audit, which is the tool of the commit under relock; in
+      # a caller the package repository the setup step cloned, rp's newest main, which has
+      # --refresh once the change that added it is on main (the clone is never the commit of this
+      # workflow, which a reusable workflow cannot read, so before that merge a caller's relock
+      # runs the workflow text of its own pin, which has no such step). It reads the templates
+      # and tools/pin-audit/templates/successors.txt of the directory it runs in. The files
+      # listed are those of the workflows directory when it is a `.github/workflows` (the only
+      # path the audit judges), as paths under it
       - name: Bring the workflow files back to the templates
         run: |
           set -eu
           mkdir -p ~/relock
-          (cd "$BATS_REPOSITORY/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
-          git ls-files -- "$WORKFLOWS_DIRECTORY" > ~/relock/refresh-files.txt
-          (cd "$BATS_REPOSITORY" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE" ~/relock/refresh-files.txt)
+          tools=$BATS_REPOSITORY
+          if [ "$GITHUB_REPOSITORY" = "$HOSTING_REPOSITORY" ]; then tools=$GITHUB_WORKSPACE; fi
+          (cd "$tools/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
+          case "$WORKFLOWS_DIRECTORY" in
+            .github/workflows) root=. ;;
+            */.github/workflows) root=${WORKFLOWS_DIRECTORY%/.github/workflows} ;;
+            *) root='' ;;
+          esac
+          : > ~/relock/refresh-files.txt
+          if [ -n "$root" ]; then (cd "$root" && git ls-files -- .github/workflows > ~/relock/refresh-files.txt); fi
+          (cd "$tools" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE/$root" ~/relock/refresh-files.txt)
 
       - name: Relock and move the pins
         env:
