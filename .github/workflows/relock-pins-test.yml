@@ -1108,6 +1108,46 @@ jobs:
   # holds the outdated fixtures (npm/project, gradle/project), so a patch that
   # names one of their files is the defect. `npm` and `gradle` above are the
   # other side: a foreign caller with the same paths moves them.
+  # The caller's workflow files brought back to the templates (#899, area: relock refresh): the fixture
+  # tests/relock-pins/refresh holds a text-lint.yml in the old form of its template (on
+  # pull_request_target) and a bespoke own.yml; the relock must hand on the patch that rewrites the first
+  # to the current template with the file's own commit and comment, and leave the second alone. In the
+  # hosting repository the tool is the checkout's own tools/pin-audit, which the pull request changes;
+  # in a caller's it is the package repository's newest
+  refresh:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/refresh/.github/workflows
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      publish: 'false'
+      branch-prefix: relock-test-refresh/
+
+  refresh-check:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    env:
+      REFRESH_CHANGED: ${{ needs.refresh.outputs.changed }}
+      REFRESH_PATCH: ${{ needs.refresh.outputs.patch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The patch is the expected one
+        run: |
+          set -eu
+          [ "$REFRESH_CHANGED" = yes ] || { echo "::error::the old form was not rewritten (changed=$REFRESH_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/r"
+          printf '%s' "$REFRESH_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/refresh.patch"
+          cat "$RUNNER_TEMP/r/refresh.patch"
+          cmp "$RUNNER_TEMP/r/refresh.patch" tests/relock-pins/refresh/expected.patch \
+            || { echo "::error::the patch is not the expected one"; diff tests/relock-pins/refresh/expected.patch "$RUNNER_TEMP/r/refresh.patch" || true; exit 1; }
+          echo "the old form is rewritten to the template and the bespoke file is left alone"
+
   fixtures-own:
     if: inputs.refusal == ''
     uses: ./.github/workflows/relock-pins.yml
