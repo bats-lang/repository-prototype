@@ -1420,6 +1420,29 @@ fn test_quire_check_sync_clients_check_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml whose static and e2e matrices have only the groups with something to run (quire#1274) on the form of quire#1197: it and quire#1197's form pass, each by its own template's name *)
+fn test_quire_check_matrix_jobs_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "clients-check")
+  val () = _fill(dir, "clients-check", "check.yml", "templates/check-quire-sync-clients-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "matrix-jobs")
+  val () = _commit(dir, "clients-check")
+  val () = _names(dir, "matrix-jobs\nclients-check\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-check-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1274: one byte of the new matrix output changed (offset 6511, the `j` of `static_jobs`) is not canonical *)
+fn test_quire_check_matrix_jobs_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 6511)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
