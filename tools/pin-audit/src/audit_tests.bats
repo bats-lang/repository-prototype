@@ -675,6 +675,19 @@ fn test_pwa_check_both_forms_pass (): bool = let
   val () = _names(dir, "new-form\nold-form\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", ".github/workflows/check.yml: pass, equal to the template check-pwa-before-e2e-setup-shallow.yml", "0 not canonical", "::error") end
 
+(* The new form of pwa's check.yml (bats-lang/pwa#361: the step gen-pwa e2e-waits, after gen-pwa pages) and the old form kept beside it for one cycle both pass, each by its own template's name (keyword: e2e waits) *)
+fn test_pwa_check_e2e_waits_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-e2e-waits-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", ".github/workflows/check.yml: pass, equal to the template check-pwa-before-e2e-waits.yml", "0 not canonical", "::error") end
+
 (* The nearest refused input for pwa's old form: one byte changed inside `check` is not canonical *)
 fn test_pwa_check_old_form_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/pwa-check-old-changed"
