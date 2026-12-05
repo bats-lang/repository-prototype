@@ -1008,6 +1008,21 @@ jobs:
           done < "$work/wrappers"
           echo "looked at $count Gradle wrappers; $(wc -l < ~/relock/gradle-records) records"
 
+      # The caller's workflow files that equal an old form of a pin-audit template are
+      # brought to the template that replaced it (area: relock refresh,
+      # repository-prototype#899), with the commit and the comment the file has, so a template
+      # change reaches every caller; the pins move after it, and a file that is the current
+      # form, has no successor or equals no template is left as it is. The work is
+      # tools/pin-audit's `pin_audit --refresh`, from the package repository the setup step
+      # cloned (its templates and tools/pin-audit/templates/successors.txt)
+      - name: Bring the workflow files back to the templates
+        run: |
+          set -eu
+          mkdir -p ~/relock
+          (cd "$BATS_REPOSITORY/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
+          git ls-files -- "$WORKFLOWS_DIRECTORY" > ~/relock/refresh-files.txt
+          (cd "$BATS_REPOSITORY" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE" ~/relock/refresh-files.txt)
+
       - name: Relock and move the pins
         env:
           COMPILER_NEWEST: ${{ steps.newest.outputs.compiler }}
