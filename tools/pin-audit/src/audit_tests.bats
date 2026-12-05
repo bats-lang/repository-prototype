@@ -2418,6 +2418,41 @@ fn test_check_text_lint_scratch_fifth_comment_line_is_refused (): bool = let
 in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::relock-scratch: .github/workflows/scratch-803-text-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* ============================================================
+   the relock brings a caller's file back to the template: pin_audit --refresh (bats-lang/repository-prototype#899)
+   ============================================================ *)
+
+(* `--refresh <repository> <head directory> changes.txt`: the same arguments as --check, and the files it names are rewritten *)
+fn _refresh_options {repository_len,head_len:nat | repository_len < 100; head_len < 100} (repository: string repository_len, head: string head_len): $L.listv($P.arg_entry) =
+  $L.list_vt_cons(arg_text("--refresh"), $L.list_vt_cons(arg_text(repository), args2(arg_text(head), arg_text("changes.txt"))))
+
+(* A file that equals an old form of a template is rewritten to the template that replaced it, with the holes the caller's own values:
+   the commit and the comment stay, the trigger and the comment lines are the new form's; the next --check passes it by the new template *)
+fn test_refresh_rewrites_an_old_form_to_the_template (): bool = let
+  val dir = "build/pin-audit-tests/refresh-old-form"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-pull-request.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in refreshed && checked end
+
+(* A file that is already the current template is left as it is, and so is a file that equals no template (a bespoke one) *)
+fn test_refresh_leaves_the_current_form_and_a_bespoke_file (): bool = let
+  val dir = "build/pin-audit-tests/refresh-current"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _workflow(dir, "caller", "own.yml", "name: own\non: push\n")
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n.github/workflows/own.yml\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+     ".github/workflows/text-lint.yml: unchanged, equal to the template text-lint.yml", ".github/workflows/own.yml: left alone, equal to no template",
+     "2 files: 0 rewritten, 1 unchanged, 1 left alone", "::error") end
+
 (* Only the changed files are judged: a file of the head that is not canonical and not in the list is not read *)
 fn test_check_unchanged_file_is_not_judged (): bool = let
   val dir = "build/pin-audit-tests/check-unchanged"
