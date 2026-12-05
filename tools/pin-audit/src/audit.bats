@@ -869,12 +869,12 @@ in _failures(counts) end
 
 (* The check of the arguments args[0, args_len) from at: `--check <repository> <head directory> <changes file>`, the three
    values each non-empty, nothing after them; where each is *)
-fn _check_arguments {l:agz}{n:pos}{args_len:nat | args_len <= n}{at:nat | at <= args_len}
-  (args: !$A.borrow(byte, l, n), args_len: int args_len, at: int at)
+fn _check_arguments {l:agz}{n:pos}{args_len:nat | args_len <= n}{at:nat | at <= args_len}{flag_len:nat}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len, at: int at, flag: string flag_len)
   : [a,b,c,d,e,f:nat | a <= b; b <= args_len; c <= d; d <= args_len; e <= f; f <= args_len] @(bool, int a, int b, int c, int d, int e, int f) = let
   val s0 = find_byte(args, args_len, at, 0)
 in
-  if ~line_is(args, at, s0, "--check") then @(false, 0, 0, 0, 0, 0, 0)
+  if ~line_is(args, at, s0, flag) then @(false, 0, 0, 0, 0, 0, 0)
   else if s0 >= args_len then @(false, 0, 0, 0, 0, 0, 0)
   else let
     val a = s0 + 1
@@ -974,6 +974,344 @@ fn _run_check {arguments_loc:agz}{arguments_len,repository_start,repository_stop
   val () = $A.drop<byte>(allow_fz, allow_bv)
   val () = $A.free<byte>($A.thaw<byte>(allow_fz))
 in if failures > 0 || bad_entries > 0 || bad_templates > 0 || templates = 0 then 1 else 0 end
+
+(* ============================================================
+   pin_audit --refresh (bats-lang/repository-prototype#899, keyword: pin-audit refresh)
+
+   `--refresh <repository> <head directory> <workflows directory>`: each workflow file of the workflows directory (a path
+   under the head directory that is `.github/workflows` or ends in `/.github/workflows`; the files are listed here, one level
+   down, `.yml` and `.yaml`, and the part before `.github/workflows` is the root they are judged under) that equals an old
+   form of a template, and whose old form has a successor in tools/pin-audit/templates/successors.txt (a line of
+   two file names, the old form and the template that replaced it), is rewritten to the successor with the holes
+   the file has, by order (the nth hole of the successor takes the value of the nth hole of the old form). A file
+   that is the current form, or has no successor, or equals no template is left as it is, and so is a file whose
+   old form and successor have not the same kinds of hole in the same order. A name of successors.txt that is
+   not a template file fails the run before any file is changed.
+   ============================================================ *)
+
+(* The path of the template whose file name is name_view[start, stop) (at most 255 bytes), in the templates directory *)
+fn _named_template_path {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n; stop - start <= 255}
+  (name_view: !$A.borrow(byte, name_loc, name_n), start: int start, stop: int stop): path_text = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "tools/pin-audit/templates/")
+  val () = put_range(name_view, start, stop, path)
+  val @(path_array, path_len) = $B.to_arr(path)
+in @(path_array, path_len) end
+
+(* The template at the path, read whole: its bytes and length, and whether it was *)
+fn _load_template (path: path_text): [text_loc:agz][text_len:nat | text_len <= 524288] @($A.arr(byte, text_loc, 524288), int text_len, bool) = let
+  val @(path_array, path_len) = path
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  var content : $B.builder(0) = $B.create()
+  val @(ended, _) = read_file(path_view, path_len, content)
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+  val @(content_array, content_len) = $B.to_arr(content)
+in
+  case+ ended of
+  | Read_whole() => @(content_array, content_len, true)
+  | Read_too_long() => @(content_array, content_len, false)
+  | Read_failed() => @(content_array, content_len, false)
+end
+
+(* The line of the text succ_text[0, succ_len) from i whose first word is name_view[0, name_len): the range of its
+   second word, else ~1 and ~1 *)
+fun _successor {succ_loc,name_loc:agz}{succ_len:nat | succ_len <= 524288}{name_len:nat | name_len <= 255}{i:nat | i <= succ_len} .<succ_len - i>.
+  (succ_text: !$A.borrow(byte, succ_loc, 524288), succ_len: int succ_len, i: int i,
+   name_view: !$A.borrow(byte, name_loc, 256), name_len: int name_len)
+  : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= succ_len)] @(int s, int e) = let
+  val stop = line_end(succ_text, succ_len, i)
+  val space = find_byte(succ_text, stop, i, 32)
+  val @(rest_start, rest_stop) =
+    (if stop >= succ_len then @(~1, ~1) else _successor(succ_text, succ_len, stop + 1, name_view, name_len))
+    : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= succ_len)] @(int s, int e)
+in
+  if space - i = name_len then
+    (if space < stop then
+       (if range_eq(succ_text, i, space, name_view, 0) then @(space + 1, stop) else @(rest_start, rest_stop))
+     else @(rest_start, rest_stop))
+  else @(rest_start, rest_stop)
+end
+
+(* One file of the head, path_text[path_start, path_end): the counts are rewritten, unchanged, left alone and failed *)
+fn _refresh_file {head_loc,path_loc,succ_loc:agz}{head_len,path_start,path_end,succ_len:nat | head_len < 400; path_start <= path_end; path_end - path_start <= 255; path_end <= 524288; succ_len <= 524288}
+  (head_text: !$A.borrow(byte, head_loc, 524288), head_len: int head_len,
+   path_text: !$A.borrow(byte, path_loc, 524288), path_start: int path_start, path_end: int path_end,
+   succ_text: !$A.borrow(byte, succ_loc, 524288), succ_len: int succ_len,
+   counts: @(int, int, int, int)): @(int, int, int, int) = let
+  val @(rewritten, unchanged, left, failed) = counts
+  var full : $B.builder(0) = $B.create()
+  val () = put_range(head_text, 0, head_len, full)
+  val () = put_range(path_text, path_start, path_end, full)
+  val @(full_array, full_len) = $B.to_arr(full)
+  val @(full_frozen, full_view) = $A.freeze<byte>(full_array)
+  var content : $B.builder(0) = $B.create()
+  val @(ended, why) = read_file(full_view, full_len, content)
+  val @(content_array, content_len) = $B.to_arr(content)
+  val @(content_frozen, content_view) = $A.freeze<byte>(content_array)
+  val after =
+    (case+ ended of
+     | Read_too_long() => let
+         val () = print_range(path_text, path_start, path_end)
+         val () = println! (": failed, the file is longer than the 524288 bytes the audit reads")
+       in @(rewritten, unchanged, left, failed + 1) end
+     | Read_failed() => let
+         val () = print_range(path_text, path_start, path_end)
+         val () = println! (": failed, the file of the workflows directory could not be read: ", why)
+       in @(rewritten, unchanged, left, failed + 1) end
+     | Read_whole() => let
+         val name_out = $A.alloc<byte>(256)
+         val found = _template_of(content_view, content_len, false, name_out)
+         val @(name_frozen, name_view) = $A.freeze<byte>(name_out)
+         val result =
+           (if found <= 0 then let
+              val () = print_range(path_text, path_start, path_end)
+              val () = println! (": left alone, equal to no template")
+            in @(rewritten, unchanged, left + 1, failed) end
+            else let
+              val @(successor_start, successor_stop) = _successor(succ_text, succ_len, 0, name_view, found)
+            in
+              if successor_start < 0 then let
+                val () = print_range(path_text, path_start, path_end)
+                val () = print! (": unchanged, equal to the template ")
+                val () = print_range(name_view, 0, found)
+                val () = println!()
+              in @(rewritten, unchanged + 1, left, failed) end
+              else if successor_stop - successor_start > 255 then let
+                val () = print_range(path_text, path_start, path_end)
+                val () = println! (": left alone, the name of its successor is longer than 255 bytes")
+              in @(rewritten, unchanged, left + 1, failed) end
+              else let
+                val old_path = _named_template_path(name_view, 0, found)
+                val new_path = _named_template_path(succ_text, successor_start, successor_stop)
+                val @(old_array, old_len, old_whole) = _load_template(old_path)
+                val @(new_array, new_len, new_whole) = _load_template(new_path)
+                val @(old_frozen, old_view) = $A.freeze<byte>(old_array)
+                val @(new_frozen, new_view) = $A.freeze<byte>(new_array)
+                val outcome =
+                  (if ~(old_whole && new_whole) then let
+                     val () = print_range(path_text, path_start, path_end)
+                     val () = println! (": failed, a template of the refresh could not be read whole")
+                   in @(rewritten, unchanged, left, failed + 1) end
+                   else let
+                     val out = $B.sized_rope_create()
+                     val filled = template_fill_by_order(new_view, new_len, old_view, old_len, content_view, content_len, out)
+                   in
+                       if ~filled then let
+                         val () = $B.rope_sized_list_free($B.sized_rope_chunks(out))
+                         val () = print_range(path_text, path_start, path_end)
+                         val () = println! (": left alone, its form and its successor have not the same holes (kinds or number) in the same order")
+                       in @(rewritten, unchanged, left + 1, failed) end
+                       else let
+                         var target : $B.builder(0) = $B.create()
+                         val () = put_range(head_text, 0, head_len, target)
+                         val () = put_range(path_text, path_start, path_end, target)
+                         val @(target_array, target_len) = $B.to_arr(target)
+                         val written = write_rope(@(target_array, target_len), out)
+                         val () = print_range(path_text, path_start, path_end)
+                       in
+                         if written then let
+                           val () = print! (": rewritten, from the template ")
+                           val () = print_range(name_view, 0, found)
+                           val () = print! (" to the template ")
+                           val () = print_range(succ_text, successor_start, successor_stop)
+                           val () = println!()
+                         in @(rewritten + 1, unchanged, left, failed) end
+                         else let
+                           val () = println! (": failed, the file could not be written")
+                         in @(rewritten, unchanged, left, failed + 1) end
+                       end
+                   end): @(int, int, int, int)
+                val () = $A.drop<byte>(new_frozen, new_view)
+                val () = $A.free<byte>($A.thaw<byte>(new_frozen))
+                val () = $A.drop<byte>(old_frozen, old_view)
+                val () = $A.free<byte>($A.thaw<byte>(old_frozen))
+              in outcome end
+            end): @(int, int, int, int)
+         val () = $A.drop<byte>(name_frozen, name_view)
+         val () = $A.free<byte>($A.thaw<byte>(name_frozen))
+       in result end): @(int, int, int, int)
+  val () = $A.drop<byte>(content_frozen, content_view)
+  val () = $A.free<byte>($A.thaw<byte>(content_frozen))
+  val () = $A.drop<byte>(full_frozen, full_view)
+  val () = $A.free<byte>($A.thaw<byte>(full_frozen))
+in after end
+
+(* Every line of the list of changed paths changes_text[0, changes_len) from i: a path the audit judges is refreshed *)
+fun _refresh_lines {head_loc,changes_loc,succ_loc:agz}{head_len,changes_len,succ_len:nat | head_len < 400; changes_len <= 524288; succ_len <= 524288}{i:nat | i <= changes_len} .<changes_len - i>.
+  (head_text: !$A.borrow(byte, head_loc, 524288), head_len: int head_len,
+   changes_text: !$A.borrow(byte, changes_loc, 524288), changes_len: int changes_len, i: int i,
+   succ_text: !$A.borrow(byte, succ_loc, 524288), succ_len: int succ_len,
+   counts: @(int, int, int, int)): @(int, int, int, int) = let
+  val j = line_end(changes_text, changes_len, i)
+  val counts_after =
+    (if j <= i then counts
+     else if ~_judged_path(changes_text, i, j) then counts
+     else if j - i > 255 then let
+       val () = println! ("::error title=pin audit::a changed path of ", j - i, " bytes is longer than the 255 the audit will put in a path")
+       val @(rewritten, unchanged, left, failed) = counts
+     in @(rewritten, unchanged, left, failed + 1) end
+     else _refresh_file(head_text, head_len, changes_text, i, j, succ_text, succ_len, counts)): @(int, int, int, int)
+in
+  if j >= changes_len then counts_after
+  else _refresh_lines(head_text, head_len, changes_text, changes_len, j + 1, succ_text, succ_len, counts_after)
+end
+
+(* Whether the template named name_view[start, stop) is a file of the templates directory that is read whole *)
+fn _template_readable {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n; stop - start <= 255}
+  (name_view: !$A.borrow(byte, name_loc, name_n), start: int start, stop: int stop): bool = let
+  val @(array, _, whole) = _load_template(_named_template_path(name_view, start, stop))
+  val () = $A.free<byte>(array)
+in whole end
+
+(* One name of successors.txt: 0 when it is a template file, else 1 and the error said *)
+fn _successor_name_bad {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n}
+  (name_view: !$A.borrow(byte, name_loc, name_n), start: int start, stop: int stop): int =
+  if stop - start > 255 then let
+    val () = println! ("::error title=pin audit::successors.txt: a name longer than 255 bytes")
+  in 1 end
+  else if _template_readable(name_view, start, stop) then 0
+  else let
+    val () = print! ("::error title=pin audit::successors.txt: ")
+    val () = print_range(name_view, start, stop)
+    val () = println! (" is not a template file of tools/pin-audit/templates (or is not read whole)")
+  in 1 end
+
+(* The names of successors.txt[0, succ_len) from i that are not a template file of the templates directory: how many (every line has two names) *)
+fun _successor_names_bad {succ_loc:agz}{succ_len:nat | succ_len <= 524288}{i:nat | i <= succ_len} .<succ_len - i>.
+  (succ_text: !$A.borrow(byte, succ_loc, 524288), succ_len: int succ_len, i: int i): int = let
+  val stop = line_end(succ_text, succ_len, i)
+  val space = find_byte(succ_text, stop, i, 32)
+  val here =
+    (if stop <= i then 0
+     else if space >= stop then let
+       val () = println! ("::error title=pin audit::successors.txt: a line that is not two names")
+     in 1 end
+     else _successor_name_bad(succ_text, i, space) + _successor_name_bad(succ_text, space + 1, stop)): int
+in
+  if stop >= succ_len then here
+  else here + _successor_names_bad(succ_text, succ_len, stop + 1)
+end
+
+(* One entry name of the workflows directory, name_view[0, name_len): a file whose name ends in .yml or .yaml is appended to out as
+   the line `.github/workflows/<name>`; 0, or 1 when the name is too long or the list has no room for it (said) *)
+fn _list_one {m:nat | m <= 524288}{l:agz}{k:nat | k <= 1024}
+  (out: !$B.builder(m) >> $B.builder_v, name_view: !$A.borrow(byte, l, 1024), name_len: int k): int = let
+  val yml =
+    (if name_len >= 5 then (if lit_step(name_view, name_len, name_len - 4, ".yml") >= 0 then true
+                            else if name_len >= 6 then lit_step(name_view, name_len, name_len - 5, ".yaml") >= 0 else false)
+     else false): bool
+in
+  if ~yml then 0
+  else if name_len > 255 then let
+    val () = println! ("::error title=pin audit::a workflow file name of ", name_len, " bytes is longer than the 255 the audit will put in a path")
+  in 1 end
+  else if $B.length(out) + 19 + name_len > 524288 then let
+    val () = println! ("::error title=pin audit::the workflow files are more than the 524288 bytes the audit lists")
+  in 1 end
+  else let
+    val () = $B.bput(out, ".github/workflows/")
+    val () = put_range(name_view, 0, name_len, out)
+    val () = $B.put_newline(out)
+  in 0 end
+end
+
+(* The names of the entries i and after of the workflows directory, listed into out: how many were not listed *)
+fun _list_entries {n:nat}{i:nat | i <= n}{m:nat | m <= 524288} .<n - i>.
+  (entries: !$F.entries(n), n: int n, i: int i, out: !$B.builder(m) >> $B.builder_v): int =
+  if i >= n then 0
+  else let
+    val name_buffer = $A.alloc<byte>(1024)
+    val name_len = $F.entries_name(entries, i, name_buffer, 1024)
+    val @(name_frozen, name_view) = $A.freeze<byte>(name_buffer)
+    val here = _list_one(out, name_view, name_len)
+    val () = $A.drop<byte>(name_frozen, name_view)
+    val () = $A.free<byte>($A.thaw<byte>(name_frozen))
+  in here + _list_entries(entries, n, i + 1, out) end
+
+(* The workflows directory at path_view[0, path_len) listed into out as `.github/workflows/<name>` lines: how many entries
+   were not listed, or 1 and the error said when the directory could not be read *)
+fn _list_workflows {l:agz}{n:pos}{m:nat | m <= n; m < 524288}
+  (path_view: !$A.borrow(byte, l, n), path_len: int m, out: !$B.builder(0) >> $B.builder_v): int =
+  case+ dir_entries(path_view, path_len) of
+  | ~$R.err(failure) => let
+      val () = println! ("::error title=pin audit::the workflows directory could not be read: ", $F.io_error_text(failure))
+    in 1 end
+  | ~$R.ok(entries) => let
+      val skipped = _list_entries(entries, $F.entries_count(entries), 0, out)
+      val () = $F.entries_free(entries)
+    in skipped end
+
+(* The workflows directory listed when it is one (rooted), else nothing: how many were not listed *)
+fn _list_if {l:agz}{n:pos}{m:nat | m <= n}
+  (rooted: bool, path_view: !$A.borrow(byte, l, n), path_len: int m, out: !$B.builder(0) >> $B.builder_v): int =
+  if ~rooted then 0
+  else if path_len >= 524288 then 1
+  else _list_workflows(path_view, path_len, out)
+
+(* The refresh: the successors of the working directory (the default branch of repository-prototype in the workflow), the
+   workflows directory listed, every workflow file of it refreshed under its root: the status, 0 when none failed. A
+   successors.txt that cannot be read whole fails the run (an empty list would say "unchanged" of every file) *)
+fn _run_refresh {arguments_loc:agz}{arguments_len,repository_start,repository_stop,head_start,head_stop,directory_start,directory_stop:nat | repository_start <= repository_stop; repository_stop <= arguments_len; head_start <= head_stop; head_stop <= arguments_len; directory_start <= directory_stop; directory_stop <= arguments_len; arguments_len <= 4096}
+  (arguments_view: !$A.borrow(byte, arguments_loc, 4096), arguments_len: int arguments_len,
+   repository_start: int repository_start, repository_stop: int repository_stop,
+   head_start: int head_start, head_stop: int head_stop, directory_start: int directory_start, directory_stop: int directory_stop): int = let
+  var succ : $B.builder(0) = $B.create()
+  val @(succ_end, succ_why) = read_constant("tools/pin-audit/templates/successors.txt", succ)
+  val @(succ_arr, succ_read_len) = $B.to_arr(succ)
+  val succ_whole = (case+ succ_end of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
+  val succ_len = (if succ_whole then succ_read_len else 0): [n:nat | n <= 524288] int n
+  val @(succ_fz, succ_bv) = $A.freeze<byte>(succ_arr)
+  (* the root: what is before `.github/workflows` of the directory (with its slash), the head directory's own when the
+     directory is `.github/workflows`; none when the directory is not one *)
+  val tail = (if directory_stop - directory_start >= 17 then lit_step(arguments_view, directory_stop, directory_stop - 17, ".github/workflows") >= 0 else false): bool
+  val rooted = (if ~tail then false else if directory_stop - directory_start = 17 then true
+    else if directory_stop - directory_start >= 18 then lit_step(arguments_view, directory_stop - 17, directory_stop - 18, "/") >= 0 else false): bool
+  val root_stop = (if directory_stop - directory_start >= 17 then (if rooted then directory_stop - 17 else directory_start) else directory_start): [r:nat | directory_start <= r; r <= directory_stop] int r
+  var head_dir : $B.builder(0) = $B.create()
+  val () = put_range(arguments_view, head_start, head_stop, head_dir)
+  val () = $B.bput(head_dir, "/")
+  val () = put_range(arguments_view, directory_start, root_stop, head_dir)
+  val @(head_array, head_len) = $B.to_arr(head_dir)
+  val @(head_fz, head_bv) = $A.freeze<byte>(head_array)
+  var list_path : $B.builder(0) = $B.create()
+  val () = put_range(arguments_view, head_start, head_stop, list_path)
+  val () = $B.bput(list_path, "/")
+  val () = put_range(arguments_view, directory_start, directory_stop, list_path)
+  val @(list_array, list_len) = $B.to_arr(list_path)
+  val @(list_fz, list_bv) = $A.freeze<byte>(list_array)
+  var changes : $B.builder(0) = $B.create()
+  val not_listed = _list_if(rooted, list_bv, list_len, changes)
+  val @(changes_arr, changes_len) = $B.to_arr(changes)
+  val @(changes_fz, changes_bv) = $A.freeze<byte>(changes_arr)
+  val failures =
+    (if ~succ_whole then let
+       val () = println! ("::error title=pin audit::tools/pin-audit/templates/successors.txt could not be read whole, so no file is refreshed: ", succ_why)
+     in 1 end
+     else if _successor_names_bad(succ_bv, succ_len, 0) > 0 then 1
+     else if head_len >= 400 then let
+       val () = println! ("::error title=pin audit::the head directory's name is longer than the 399 bytes the refresh will put in a path")
+     in 1 end
+     else if ~rooted then let
+       val () = print! ("== refresh ")
+       val () = print_range(arguments_view, repository_start, repository_stop)
+       val () = println! (": the workflows directory is not a .github/workflows, nothing is refreshed")
+     in 0 end
+     else let
+       val @(rewritten, unchanged, left, failed) = _refresh_lines(head_bv, head_len, changes_bv, changes_len, 0, succ_bv, succ_len, @(0, 0, 0, 0))
+       val () = print! ("== refresh ")
+       val () = print_range(arguments_view, repository_start, repository_stop)
+       val () = println! (": ", rewritten + unchanged + left + failed, " files: ", rewritten, " rewritten, ", unchanged, " unchanged, ", left, " left alone, ", failed + not_listed, " failed")
+     in failed + not_listed end): int
+  val () = $A.drop<byte>(changes_fz, changes_bv)
+  val () = $A.free<byte>($A.thaw<byte>(changes_fz))
+  val () = $A.drop<byte>(list_fz, list_bv)
+  val () = $A.free<byte>($A.thaw<byte>(list_fz))
+  val () = $A.drop<byte>(head_fz, head_bv)
+  val () = $A.free<byte>($A.thaw<byte>(head_fz))
+  val () = $A.drop<byte>(succ_fz, succ_bv)
+  val () = $A.free<byte>($A.thaw<byte>(succ_fz))
+in if failures > 0 then 1 else 0 end
 
 (* ============================================================
    The command line
@@ -1123,11 +1461,19 @@ implement pin_audit_run () = let
   val first_stop = find_byte(arguments_view, arguments_len, first, 0)
   val result =
     (if line_is(arguments_view, first, first_stop, "--check") then let
-       val @(check_ok, repository_start, repository_stop, head_start, head_stop, changes_start, changes_stop) = _check_arguments(arguments_view, arguments_len, first)
+       val @(check_ok, repository_start, repository_stop, head_start, head_stop, changes_start, changes_stop) = _check_arguments(arguments_view, arguments_len, first, "--check")
      in
        if check_ok then _run_check(arguments_view, arguments_len, repository_start, repository_stop, head_start, head_stop, changes_start, changes_stop)
        else let
          val () = println! ("usage: pin_audit --check <repository> <head directory> <changes file>")
+       in 2 end
+     end
+     else if line_is(arguments_view, first, first_stop, "--refresh") then let
+       val @(refresh_ok, repository_start, repository_stop, head_start, head_stop, directory_start, directory_stop) = _check_arguments(arguments_view, arguments_len, first, "--refresh")
+     in
+       if refresh_ok then _run_refresh(arguments_view, arguments_len, repository_start, repository_stop, head_start, head_stop, directory_start, directory_stop)
+       else let
+         val () = println! ("usage: pin_audit --refresh <repository> <head directory> <workflows directory>")
        in 2 end
      end
      else if ~arguments_ok then let
