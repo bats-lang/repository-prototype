@@ -2440,9 +2440,14 @@ in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"
    the relock brings a caller's file back to the template: pin_audit --refresh (bats-lang/repository-prototype#899)
    ============================================================ *)
 
-(* `--refresh <repository> <head directory> changes.txt`: the same arguments as --check, and the files it names are rewritten *)
+(* `--refresh <repository> <head directory> <workflows directory>`: the files of the workflows directory are listed by the tool and
+   rewritten *)
+fn _refresh_options_in {repository_len,head_len,directory_len:nat | repository_len < 100; head_len < 100; directory_len < 100}
+  (repository: string repository_len, head: string head_len, directory: string directory_len): $L.listv($P.arg_entry) =
+  $L.list_vt_cons(arg_text("--refresh"), $L.list_vt_cons(arg_text(repository), args2(arg_text(head), arg_text(directory))))
+
 fn _refresh_options {repository_len,head_len:nat | repository_len < 100; head_len < 100} (repository: string repository_len, head: string head_len): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("--refresh"), $L.list_vt_cons(arg_text(repository), args2(arg_text(head), arg_text("changes.txt"))))
+  _refresh_options_in(repository, head, ".github/workflows")
 
 (* A file that equals an old form of a template is rewritten to the template that replaced it, with the holes the caller's own values:
    the commit and the comment stay, the trigger and the comment lines are the new form's; the next --check passes it by the new template *)
@@ -2466,7 +2471,6 @@ fn test_refresh_leaves_the_current_form_and_a_bespoke_file (): bool = let
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
   val () = _workflow(dir, "caller", "own.yml", "name: own\non: push\n")
-  val () = _changes(dir, ".github/workflows/text-lint.yml\n.github/workflows/own.yml\n")
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
      ".github/workflows/text-lint.yml: unchanged, equal to the template text-lint.yml", ".github/workflows/own.yml: left alone, equal to no template",
      "2 files: 0 rewritten, 1 unchanged, 1 left alone", "::error") end
@@ -2494,7 +2498,6 @@ fn test_refresh_keeps_distinct_values_by_order (): bool = let
   val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
   val () = _plant(dir, "expected")
   val () = _fill(dir, "expected", "check.yml", "templates/check-pwa.yml", "x", "x", "7", ~2)
-  val () = _changes(dir, ".github/workflows/check.yml\n")
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/check.yml: rewritten, from the template check-pwa-before-e2e-waits.yml to the template check-pwa.yml",
     "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
@@ -2511,7 +2514,6 @@ fn test_refresh_leaves_a_form_with_fewer_holes (): bool = let
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "x", "x", "7", ~2)
   val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "check-pwa-before-e2e-setup-shallow.yml check-pwa.yml\n")
-  val () = _changes(dir, ".github/workflows/check.yml\n")
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
      ".github/workflows/check.yml: left alone, its form and its successor have not the same holes (kinds or number) in the same order",
      "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
@@ -2524,9 +2526,47 @@ fn test_refresh_fails_for_a_successor_that_is_no_template (): bool = let
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
   val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "text-lint-before-pull-request.yml text-lint-nowhere.yml\n")
-  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::successors.txt: text-lint-nowhere.yml is not a template file", "", "", "rewritten, from") end
+
+
+(* successors.txt that cannot be read fails the run, said: an empty list would call every file "unchanged" (the review of #900) *)
+fn test_refresh_fails_for_a_missing_successors_list (): bool = let
+  val dir = "build/pin-audit-tests/refresh-no-successors"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val _ = run_program("rm", args2(arg_text("-f"), join_text2(dir, "/tools/pin-audit/templates/successors.txt")))
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::tools/pin-audit/templates/successors.txt could not be read whole, so no file is refreshed", "", "", "unchanged, equal") end
+
+(* A file of the workflows directory that cannot be read is a failure, said, not a deleted file (the files are listed from the directory) *)
+fn test_refresh_fails_for_a_listed_file_that_cannot_be_read (): bool = let
+  val dir = "build/pin-audit-tests/refresh-unreadable"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", ".github/workflows/broken.yml/", "inner.txt", "a directory named like a workflow\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     ".github/workflows/broken.yml: failed, the file of the workflows directory could not be read", "1 files: 0 rewritten, 0 unchanged, 0 left alone, 1 failed", "", "not in the head") end
+
+(* The root is chosen by the tool: a workflows directory under a path is judged under that path, and the workflow files above it are not read *)
+fn test_refresh_judges_a_workflows_directory_under_a_path (): bool = let
+  val dir = "build/pin-audit-tests/refresh-root"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", "sub/.github/workflows/", "own.yml", "name: own\non: push\n")
+  val () = _workflow(dir, "caller", "top.yml", "name: top\non: push\n")
+in _judge_run(dir, _refresh_options_in("caller", "planted/caller.git", "sub/.github/workflows"), "GH_TOKEN=", 0,
+     ".github/workflows/own.yml: left alone, equal to no template", "1 files: 0 rewritten, 0 unchanged, 1 left alone, 0 failed", "", "top.yml") end
+
+(* A directory that is not a .github/workflows is not refreshed, said *)
+fn test_refresh_says_a_directory_that_is_no_workflows_directory (): bool = let
+  val dir = "build/pin-audit-tests/refresh-not-workflows"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", "elsewhere/", "text-lint.yml", "name: x\n")
+in _judge_run(dir, _refresh_options_in("caller", "planted/caller.git", "elsewhere"), "GH_TOKEN=", 0,
+     "the workflows directory is not a .github/workflows, nothing is refreshed", "", "", "::error") end
 
 (* Only the changed files are judged: a file of the head that is not canonical and not in the list is not read *)
 fn test_check_unchanged_file_is_not_judged (): bool = let

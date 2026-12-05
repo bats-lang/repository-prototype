@@ -1012,24 +1012,24 @@ jobs:
       # brought to the template that replaced it (area: relock refresh,
       # repository-prototype#899), with the commit and the comment the file has, so a template
       # change reaches every caller; the pins move after it, and a file that is the current
-      # form, has no successor or equals no template is left as it is. The work is
-      # tools/pin-audit's `pin_audit --refresh`. Where it is built from: in the package
-      # repository itself (this repository's own relock, and the fixtures of
-      # relock-pins-test.yml, which are called from it) the commit the run is of
-      # (GITHUB_SHA: the pull request's merge commit, or the branch head), fetched into a worktree
-      # of the clone and not the checkout, since a fixture's `base` can be an old commit
-      # (`bare` relocks one) whose tools/pin-audit has no --refresh and whose gh audit
-      # would run; in any other repository the package repository the setup step cloned,
-      # rp's newest main, which has --refresh once the change that added it is on main (the
-      # clone is never the commit of this workflow, which a reusable workflow cannot read,
-      # so before that merge a caller's relock runs the workflow text of its own pin, which has
-      # no such step). It reads the templates and tools/pin-audit/templates/successors.txt of
-      # the directory it runs in. The files listed are those of the workflows directory when
-      # it is a `.github/workflows` (the only path the audit judges), as paths under it
+      # form, has no successor or equals no template is left as it is. The work, the choice of
+      # the root the files are judged under and the listing of the files, is tools/pin-audit's
+      # `pin_audit --refresh <repository> <workspace> <workflows directory>`; this step builds
+      # it and calls it. Where it is built from: in the package repository itself (this
+      # repository's own relock, and the fixtures of relock-pins-test.yml, which are called from
+      # it) the commit the run is of (GITHUB_SHA: the pull request's merge commit, or the branch
+      # head), fetched into a worktree of the clone and not the checkout, since a fixture's
+      # `base` can be an old commit (`bare` relocks one) whose tools/pin-audit has no --refresh
+      # and whose gh audit would run; in any other repository the package repository the setup
+      # step cloned, rp's newest main, which has --refresh once the change that added it is on
+      # main (the clone is never the commit of this workflow, which a reusable workflow cannot
+      # read, so before that merge a caller's relock runs the workflow text of its own pin,
+      # which has no such step). The two git lines of the worktree stay shell: no action puts a
+      # commit of the clone in a worktree outside the checkout, and `actions/checkout` would put
+      # it inside the workspace the patch is made from.
       - name: Bring the workflow files back to the templates
         run: |
           set -eu
-          mkdir -p ~/relock
           tools=$BATS_REPOSITORY
           if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then
             git -C "$BATS_REPOSITORY" fetch -q --depth 1 origin "$GITHUB_SHA"
@@ -1037,14 +1037,7 @@ jobs:
             tools=$RUNNER_TEMP/refresh-tools
           fi
           (cd "$tools/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
-          case "$WORKFLOWS_DIRECTORY" in
-            .github/workflows) root=. ;;
-            */.github/workflows) root=${WORKFLOWS_DIRECTORY%/.github/workflows} ;;
-            *) root='' ;;
-          esac
-          : > ~/relock/refresh-files.txt
-          if [ -n "$root" ]; then (cd "$root" && git ls-files -- .github/workflows > ~/relock/refresh-files.txt); fi
-          (cd "$tools" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE/$root" ~/relock/refresh-files.txt)
+          (cd "$tools" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE" "$WORKFLOWS_DIRECTORY")
 
       - name: Relock and move the pins
         env:
