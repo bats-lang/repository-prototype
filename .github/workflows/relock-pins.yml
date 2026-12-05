@@ -1027,6 +1027,7 @@ jobs:
       # the directory it runs in. The files listed are those of the workflows directory when
       # it is a `.github/workflows` (the only path the audit judges), as paths under it
       - name: Bring the workflow files back to the templates
+        if: false # RED DEMONSTRATION of the refresh-check fixture (removed by the next commit)
         run: |
           set -eu
           mkdir -p ~/relock
