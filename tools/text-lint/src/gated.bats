@@ -7,11 +7,12 @@
    locally as its only evidence and failed on every pull request (#504). The row scratch-run
    refuses such a pull request body unless it cites a run of the change in bats-lang/relock-scratch:
    the run URL and the job URL (.../actions/runs/N/job/M). Two files are read, both made by the
-   workflow with the GitHub API and git alone:
+   workflow with git alone (#803: the files API's patch failed with GitHub's HTTP 500 under load):
 
-     the changes   for each file of the pull request under .github/workflows/, a line
-                   "diff --git a/OLD b/NEW" and then the file's patch (an added file's patch is
-                   all of it)
+     the changes   git's diff of the pull request's files under .github/workflows/ (git diff
+                   --find-renames --text BASE...HEAD of a checkout): for each file a line
+                   "diff --git a/OLD b/NEW", git's header lines and then the file's patch (an
+                   added file's patch is all of it)
      the base      a checkout of the base commit; the copy of OLD there is the file that runs
 
    A changed file is gated when one of the events of gated-triggers.txt (the 21 of GitHub's table

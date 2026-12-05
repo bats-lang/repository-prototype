@@ -25,8 +25,11 @@
 # key GitHub's runner turns into a warning for the callers that set the input).
 #
 # Non-bats code of ours, two `run:` steps: the commit of one cycle ago and the list of changed paths.
-# The avenue exhausted: bats has no clock and no HTTP client, and these are GitHub's API
-# (`gh api`, a third-party tool used as it is) and `date`.
+# The avenue exhausted: bats has no clock, no HTTP client and no git, and these are GitHub's API
+# (`gh api`, a third-party tool used as it is), `date` and `git`. The changed paths are
+# `git diff --name-only --no-renames BASE...HEAD` of the head's history (#803, keyword: changed paths):
+# the pull request files API failed with HTTP 500 under load; a rename lists both names, as the API's
+# previous_filename and filename did, and no blob is read, only trees.
 #
 # Safe on pull_request: the pull request's files are checked out as data and read, never run, with
 # a read-only token and no secret; a fork's run has the same rights.
@@ -70,11 +73,14 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
 
+      # with its history, commits and trees (keyword: changed paths), so the merge base is there
       - name: Check out the head as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: head
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Check out the base as data
@@ -107,9 +113,9 @@ jobs:
       # A renamed file lists both names: the old one is a removal.
       - name: List the paths the pull request changes
         env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[] | (.previous_filename // empty), .filename' > "$RUNNER_TEMP/changes.txt"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git -C head diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changes.txt"
 
       - name: Refuse an input removed before its cycle
         run: mkdir -p old && tools/input-overlap/dist/debug/input_overlap check base head old "$RUNNER_TEMP/changes.txt"

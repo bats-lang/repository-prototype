@@ -1,0 +1,4 @@
+diff --git a/.github/workflows/check-old-name.yml b/.github/workflows/check-new-name.yml
+similarity index 100%
+rename from .github/workflows/check-old-name.yml
+rename to .github/workflows/check-new-name.yml

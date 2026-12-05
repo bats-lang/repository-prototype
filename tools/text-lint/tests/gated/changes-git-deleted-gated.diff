@@ -1,0 +1,17 @@
+diff --git a/.github/workflows/check-removed.yml b/.github/workflows/check-removed.yml
+deleted file mode 100644
+index 1db614b..0000000
+--- a/.github/workflows/check-removed.yml
++++ /dev/null
+@@ -1,11 +0,0 @@
+-name: check-removed
+-
+-on:
+-  schedule:
+-    - cron: '7 4 * * *'
+-
+-jobs:
+-  go:
+-    runs-on: ubuntu-24.04
+-    steps:
+-      - run: echo one
