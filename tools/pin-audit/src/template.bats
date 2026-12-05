@@ -124,7 +124,7 @@ implement template_first (template_text, template_len, file_text, file_len, kind
 
 (* Whether the file[a, b) is the same bytes as the range s..e of the file; a kind without a hole (s < 0) has nothing to equal *)
 fn _same_range {file_loc:agz}{file_len:nat | file_len <= 524288}{a,b:nat | a <= b; b <= file_len}{s,e:int | s < 0 || (0 <= s && s <= e && e <= file_len)}
-  (file_text: !$A.borrow(byte, file_loc, 524288), a: int a, b: int b, s: int s, e: int e): bool =
+  (file_text: !$A.borrow(byte, file_loc, 524288), file_len: int file_len, a: int a, b: int b, s: int s, e: int e): bool =
   if s < 0 then true
   else if e - s = b - a then range_eq_in(file_text, a, b, s)
   else false
@@ -143,7 +143,7 @@ fun _same {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
       val hex_end = hex_step(file_text, file_len, file_at, 40)
     in
       if hex_end >= 0 then
-        (if _same_range(file_text, file_at, hex_end, cs, ce) then _same(template_text, template_len, commit, file_text, file_len, hex_end, cs, ce, ms, me, ns, ne)
+        (if _same_range(file_text, file_len, file_at, hex_end, cs, ce) then _same(template_text, template_len, commit, file_text, file_len, hex_end, cs, ce, ms, me, ns, ne)
          else false)
       else false
     end
@@ -154,7 +154,7 @@ fun _same {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
         val comment_end = class_end(file_text, file_len, file_at, Class_printable())
       in
         if comment_end > file_at then
-          (if _same_range(file_text, file_at, comment_end, ms, me) then _same(template_text, template_len, comment, file_text, file_len, comment_end, cs, ce, ms, me, ns, ne)
+          (if _same_range(file_text, file_len, file_at, comment_end, ms, me) then _same(template_text, template_len, comment, file_text, file_len, comment_end, cs, ce, ms, me, ns, ne)
            else false)
         else false
       end
@@ -165,7 +165,7 @@ fun _same {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
           val digit_count = digits_upto_two(file_text, file_len, file_at)
         in
           if digit_count >= 1 then
-            (if _same_range(file_text, file_at, file_at + digit_count, ns, ne) then _same(template_text, template_len, minute, file_text, file_len, file_at + digit_count, cs, ce, ms, me, ns, ne)
+            (if _same_range(file_text, file_len, file_at, file_at + digit_count, ns, ne) then _same(template_text, template_len, minute, file_text, file_len, file_at + digit_count, cs, ce, ms, me, ns, ne)
              else false)
           else false
         end
@@ -192,7 +192,7 @@ implement template_same (template_text, template_len, file_text, file_len, cs, c
 fun _fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <= 524288; file_len <= 524288}{template_at:nat | template_at <= template_len}
   {cs,ce,ms,me,ns,ne:int | (cs < 0 || (0 <= cs && cs <= ce && ce <= file_len)) && (ms < 0 || (0 <= ms && ms <= me && me <= file_len)) && (ns < 0 || (0 <= ns && ns <= ne && ne <= file_len))} .<template_len - template_at>.
   (template_text: !$A.borrow(byte, template_loc, 524288), template_len: int template_len, template_at: int template_at,
-   file_text: !$A.borrow(byte, file_loc, 524288), cs: int cs, ce: int ce, ms: int ms, me: int me, ns: int ns, ne: int ne,
+   file_text: !$A.borrow(byte, file_loc, 524288), file_len: int file_len, cs: int cs, ce: int ce, ms: int ms, me: int me, ns: int ns, ne: int ne,
    out: !$B.sized_rope): bool =
   if template_at >= template_len then true
   else let
@@ -201,7 +201,7 @@ fun _fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
     if commit >= 0 then
       (if cs >= 0 then let
          val () = $B.sized_rope_copy(out, file_text, cs, ce)
-       in _fill(template_text, template_len, commit, file_text, cs, ce, ms, me, ns, ne, out) end
+       in _fill(template_text, template_len, commit, file_text, file_len, cs, ce, ms, me, ns, ne, out) end
        else false)
     else let
       val comment = lit_step(template_text, template_len, template_at, "@@COMMENT@@")
@@ -209,7 +209,7 @@ fun _fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
       if comment >= 0 then
         (if ms >= 0 then let
            val () = $B.sized_rope_copy(out, file_text, ms, me)
-         in _fill(template_text, template_len, comment, file_text, cs, ce, ms, me, ns, ne, out) end
+         in _fill(template_text, template_len, comment, file_text, file_len, cs, ce, ms, me, ns, ne, out) end
          else false)
       else let
         val minute = lit_step(template_text, template_len, template_at, "@@MINUTE@@")
@@ -217,11 +217,11 @@ fun _fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
         if minute >= 0 then
           (if ns >= 0 then let
              val () = $B.sized_rope_copy(out, file_text, ns, ne)
-           in _fill(template_text, template_len, minute, file_text, cs, ce, ms, me, ns, ne, out) end
+           in _fill(template_text, template_len, minute, file_text, file_len, cs, ce, ms, me, ns, ne, out) end
            else false)
         else let
           val () = $B.sized_rope_put(out, $AR.low_byte(byte2int0($A.read<byte>(template_text, template_at))))
-        in _fill(template_text, template_len, template_at + 1, file_text, cs, ce, ms, me, ns, ne, out) end
+        in _fill(template_text, template_len, template_at + 1, file_text, file_len, cs, ce, ms, me, ns, ne, out) end
       end
     end
   end
@@ -230,8 +230,8 @@ fun _fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <
 #pub fn template_fill {template_loc,file_loc:agz}{template_len,file_len:nat | template_len <= 524288; file_len <= 524288}
   {cs,ce,ms,me,ns,ne:int | (cs < 0 || (0 <= cs && cs <= ce && ce <= file_len)) && (ms < 0 || (0 <= ms && ms <= me && me <= file_len)) && (ns < 0 || (0 <= ns && ns <= ne && ne <= file_len))}
   (template_text: !$A.borrow(byte, template_loc, 524288), template_len: int template_len,
-   file_text: !$A.borrow(byte, file_loc, 524288),
+   file_text: !$A.borrow(byte, file_loc, 524288), file_len: int file_len,
    cs: int cs, ce: int ce, ms: int ms, me: int me, ns: int ns, ne: int ne, out: !$B.sized_rope): bool
 
-implement template_fill (template_text, template_len, file_text, cs, ce, ms, me, ns, ne, out) =
-  _fill(template_text, template_len, 0, file_text, cs, ce, ms, me, ns, ne, out)
+implement template_fill (template_text, template_len, file_text, file_len, cs, ce, ms, me, ns, ne, out) =
+  _fill(template_text, template_len, 0, file_text, file_len, cs, ce, ms, me, ns, ne, out)
