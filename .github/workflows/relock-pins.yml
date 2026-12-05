@@ -1032,6 +1032,7 @@ jobs:
           set -eu
           tools=$BATS_REPOSITORY
           if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then
+            # a stopgap: the worktree moves into pin_audit (repository-prototype#905)
             git -C "$BATS_REPOSITORY" fetch -q --depth 1 origin "$GITHUB_SHA"
             git -C "$BATS_REPOSITORY" worktree add -q --detach "$RUNNER_TEMP/refresh-tools" FETCH_HEAD
             tools=$RUNNER_TEMP/refresh-tools

@@ -1142,6 +1142,7 @@ jobs:
           set -eu
           [ "$REFRESH_CHANGED" = yes ] || { echo "::error::the old form was not rewritten (changed=$REFRESH_CHANGED)"; exit 1; }
           mkdir -p "$RUNNER_TEMP/r"
+          # a stopgap: the decoding and the comparison move into a tested tool (repository-prototype#906)
           printf '%s' "$REFRESH_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/refresh.patch"
           cat "$RUNNER_TEMP/r/refresh.patch"
           cmp "$RUNNER_TEMP/r/refresh.patch" tests/relock-pins/refresh/expected.patch \
