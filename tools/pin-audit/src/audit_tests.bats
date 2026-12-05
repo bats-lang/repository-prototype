@@ -154,31 +154,42 @@ fn _workflow {dir_len,name_len,file_len,content_len:nat | dir_len < 200; name_le
   (dir: string dir_len, name: string name_len, file: string file_len, content: string content_len): void =
   _put(dir, name, ".github/workflows/", file, content)
 
+(* mutate = ~2 fills each hole with a value of its own, by its order k from 0: a commit that ends in the hex digit k mod 16, a comment
+   that ends in the digit k mod 10 after a space (the minute is the given one), so that no two holes of one kind hold the same value *)
 fun _fill_loop {l:agz}{template_len:nat | template_len <= 524288}{template_at:nat | template_at <= template_len}{commit_len,comment_len,minute_len:nat} .<template_len - template_at>.
   (template_text: !$A.borrow(byte, l, 524288), template_len: int template_len, template_at: int template_at, out: !$B.sized_rope,
-   commit: string commit_len, comment: string comment_len, minute: string minute_len, mutate: int): void = let
+   commit: string commit_len, comment: string comment_len, minute: string minute_len, mutate: int, k: int): void = let
   val commit_end = lit_step(template_text, template_len, template_at, "@@COMMIT@@")
 in
   if commit_end >= 0 then let
-    val () = $B.sized_rope_bput(out, commit)
-  in _fill_loop(template_text, template_len, commit_end, out, commit, comment, minute, mutate) end
+    val () =
+      if mutate = ~2 then let
+        val () = $B.sized_rope_bput(out, "0123456789abcdef0123456789abcdef0123456")
+      in $B.sized_rope_put(out, $AR.low_byte(if k mod 16 < 10 then 48 + k mod 16 else 87 + k mod 16)) end
+      else $B.sized_rope_bput(out, commit)
+  in _fill_loop(template_text, template_len, commit_end, out, commit, comment, minute, mutate, k + 1) end
   else let
     val comment_end = lit_step(template_text, template_len, template_at, "@@COMMENT@@")
   in
     if comment_end >= 0 then let
       val () = $B.sized_rope_bput(out, comment)
-    in _fill_loop(template_text, template_len, comment_end, out, commit, comment, minute, mutate) end
+      val () =
+        if mutate = ~2 then let
+          val () = $B.sized_rope_put(out, $AR.low_byte(32))
+        in $B.sized_rope_put(out, $AR.low_byte(48 + k mod 10)) end
+        else ()
+    in _fill_loop(template_text, template_len, comment_end, out, commit, comment, minute, mutate, k + 1) end
     else let
       val minute_end = lit_step(template_text, template_len, template_at, "@@MINUTE@@")
     in
       if minute_end >= 0 then let
         val () = $B.sized_rope_bput(out, minute)
-      in _fill_loop(template_text, template_len, minute_end, out, commit, comment, minute, mutate) end
+      in _fill_loop(template_text, template_len, minute_end, out, commit, comment, minute, mutate, k + 1) end
       else if template_at >= template_len then ()
       else let
         val byte_value = byte2int0($A.read<byte>(template_text, template_at))
         val () = $B.sized_rope_put(out, $AR.low_byte(if template_at = mutate then 126 else byte_value))
-      in _fill_loop(template_text, template_len, template_at + 1, out, commit, comment, minute, mutate) end
+      in _fill_loop(template_text, template_len, template_at + 1, out, commit, comment, minute, mutate, k) end
     end
   end
 end
@@ -194,7 +205,7 @@ fn _fill {dir_len,name_len,file_len,template_path_len,commit_len,comment_len,min
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
   var text : $B.sized_rope = $B.sized_rope_create()
-  val () = _fill_loop(template_view, template_len, 0, text, commit, comment, minute, mutate)
+  val () = _fill_loop(template_view, template_len, 0, text, commit, comment, minute, mutate, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in _put_rope(dir, name, ".github/workflows/", file, text) end
@@ -392,7 +403,7 @@ fn _expect_section {path_len,template_path_len,commit_len,comment_len,minute_len
   val @(ended, _) = read_constant(template_path, template)
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
-  val () = _fill_loop(template_view, template_len, 0, body, commit, comment, minute, ~1)
+  val () = _fill_loop(template_view, template_len, 0, body, commit, comment, minute, ~1, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in $B.sized_rope_bput(body, "```\n\n") end
@@ -2198,7 +2209,7 @@ fn _issue_template {dir_len,name_len,file_len:nat | dir_len < 200; name_len < 10
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
   var text : $B.sized_rope = $B.sized_rope_create()
-  val () = _fill_loop(template_view, template_len, 0, text, "", "", "", mutate)
+  val () = _fill_loop(template_view, template_len, 0, text, "", "", "", mutate, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in _put_rope(dir, name, ".github/ISSUE_TEMPLATE/", file, text) end
@@ -2285,6 +2296,13 @@ in judged && body end
 (* ============================================================
    canonical-files: pin_audit --check (bats-lang/repository-prototype#603)
    ============================================================ *)
+
+(* A file of the case's directory (a relative path), as written *)
+fn _put_raw {dir_len,rel_len,content_len:nat | dir_len < 200; rel_len < 200; content_len < 100000} (dir: string dir_len, rel: string rel_len, content: string content_len): void = let
+  var text : $B.sized_rope = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(text, content)
+  val _ = write_rope(join_path3(dir, "/", rel), text)
+in () end
 
 (* The list of the changed paths of the case, as the workflow writes it: one path on each line *)
 fn _changes {dir_len,content_len:nat | dir_len < 200; content_len < 100000} (dir: string dir_len, content: string content_len): void = let
@@ -2452,6 +2470,63 @@ fn test_refresh_leaves_the_current_form_and_a_bespoke_file (): bool = let
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
      ".github/workflows/text-lint.yml: unchanged, equal to the template text-lint.yml", ".github/workflows/own.yml: left alone, equal to no template",
      "2 files: 0 rewritten, 1 unchanged, 1 left alone", "::error") end
+
+(* The argument of cmp: the file of the planted repository *)
+fn _file_arg {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 100; rel_len < 300; file_len < 300}
+  (dir: string dir_len, name: string name_len, rel: string rel_len, file: string file_len): $P.arg_entry = let
+  var out : $B.builder(0) = $B.create()
+  val () = $B.bput(out, dir)
+  val () = $B.bput(out, "/planted/")
+  val () = $B.bput(out, name)
+  val () = $B.bput(out, ".git/")
+  val () = $B.bput(out, rel)
+  val () = $B.bput(out, file)
+  val @(arr, k) = $B.to_arr(out)
+in @(arr, k) end
+
+(* The holes are matched by order, not by value (the review of #900): pwa's check.yml has ten holes with ten values of their own (each action
+   its commit and its comment), and the refresh from the form before e2e-waits to check-pwa.yml gives each of the new template's holes the
+   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values *)
+fn test_refresh_keeps_distinct_values_by_order (): bool = let
+  val dir = "build/pin-audit-tests/refresh-distinct"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _plant(dir, "expected")
+  val () = _fill(dir, "expected", "check.yml", "templates/check-pwa.yml", "x", "x", "7", ~2)
+  val () = _changes(dir, ".github/workflows/check.yml\n")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/check.yml: rewritten, from the template check-pwa-before-e2e-waits.yml to the template check-pwa.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val same = run_program("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
+    _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
+  val () = (if same = 0 then () else println! ("FAIL ", dir, ": the refreshed file is not the new template filled with the old form's ten values (cmp status ", same, ")"))
+in refreshed && same = 0 end
+
+(* A form and a successor with not the same holes (the form before e2e-setup-shallow has four actions, check-pwa.yml five) are left as they
+   are and said, whatever a line of successors.txt says: the fifth action has no value to take *)
+fn test_refresh_leaves_a_form_with_fewer_holes (): bool = let
+  val dir = "build/pin-audit-tests/refresh-fewer-holes"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "x", "x", "7", ~2)
+  val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "check-pwa-before-e2e-setup-shallow.yml check-pwa.yml\n")
+  val () = _changes(dir, ".github/workflows/check.yml\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+     ".github/workflows/check.yml: left alone, its form and its successor have not the same holes (kinds or number) in the same order",
+     "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
+
+(* Every name of successors.txt is a template file: the refresh reads the list first, and a name that is not one fails it before any file is
+   changed. The real list passes in each refresh test above (the case's templates directory is a copy of the real one, successors.txt too) *)
+fn test_refresh_fails_for_a_successor_that_is_no_template (): bool = let
+  val dir = "build/pin-audit-tests/refresh-bad-name"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "text-lint-before-pull-request.yml text-lint-nowhere.yml\n")
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::successors.txt: text-lint-nowhere.yml is not a template file", "", "", "rewritten, from") end
 
 (* Only the changed files are judged: a file of the head that is not canonical and not in the list is not read *)
 fn test_check_unchanged_file_is_not_judged (): bool = let

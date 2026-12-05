@@ -981,8 +981,10 @@ in if failures > 0 || bad_entries > 0 || bad_templates > 0 || templates = 0 then
    `--refresh <repository> <head directory> <changes file>`: each changed workflow file of the head that equals an old
    form of a template, and whose old form has a successor in tools/pin-audit/templates/successors.txt (a line of
    two file names, the old form and the template that replaced it), is rewritten to the successor with the holes
-   the file has (its commit, its comment, its minute). A file that is the current form, or has no successor, or
-   equals no template is left as it is, and so is a file whose old form has two values for one kind of hole.
+   the file has, by order (the nth hole of the successor takes the value of the nth hole of the old form). A file
+   that is the current form, or has no successor, or equals no template is left as it is, and so is a file whose
+   old form and successor have not the same kinds of hole in the same order. A name of successors.txt that is
+   not a template file fails the run before any file is changed.
    ============================================================ *)
 
 (* The path of the template whose file name is name_view[start, stop) (at most 255 bytes), in the templates directory *)
@@ -1090,22 +1092,13 @@ fn _refresh_file {head_loc,path_loc,succ_loc:agz}{head_len,path_start,path_end,s
                      val () = println! (": failed, a template of the refresh could not be read whole")
                    in @(rewritten, unchanged, left, failed + 1) end
                    else let
-                     val @(cs, ce) = template_first(old_view, old_len, content_view, content_len, 1)
-                     val @(ms, me) = template_first(old_view, old_len, content_view, content_len, 2)
-                     val @(ns, ne) = template_first(old_view, old_len, content_view, content_len, 3)
+                     val out = $B.sized_rope_create()
+                     val filled = template_fill_by_order(new_view, new_len, old_view, old_len, content_view, content_len, out)
                    in
-                     if ~template_same(old_view, old_len, content_view, content_len, cs, ce, ms, me, ns, ne) then let
-                       val () = print_range(path_text, path_start, path_end)
-                       val () = println! (": left alone, a hole of its form has two different values")
-                     in @(rewritten, unchanged, left + 1, failed) end
-                     else let
-                       val out = $B.sized_rope_create()
-                       val filled = template_fill(new_view, new_len, content_view, content_len, cs, ce, ms, me, ns, ne, out)
-                     in
                        if ~filled then let
                          val () = $B.rope_sized_list_free($B.sized_rope_chunks(out))
                          val () = print_range(path_text, path_start, path_end)
-                         val () = println! (": left alone, its successor has a hole that its form has no value for")
+                         val () = println! (": left alone, its form and its successor have not the same holes (kinds or number) in the same order")
                        in @(rewritten, unchanged, left + 1, failed) end
                        else let
                          var target : $B.builder(0) = $B.create()
@@ -1126,7 +1119,6 @@ fn _refresh_file {head_loc,path_loc,succ_loc:agz}{head_len,path_start,path_end,s
                            val () = println! (": failed, the file could not be written")
                          in @(rewritten, unchanged, left, failed + 1) end
                        end
-                     end
                    end): @(int, int, int, int)
                 val () = $A.drop<byte>(new_frozen, new_view)
                 val () = $A.free<byte>($A.thaw<byte>(new_frozen))
@@ -1163,6 +1155,42 @@ in
   else _refresh_lines(head_text, head_len, changes_text, changes_len, j + 1, succ_text, succ_len, counts_after)
 end
 
+(* Whether the template named name_view[start, stop) is a file of the templates directory that is read whole *)
+fn _template_readable {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n; stop - start <= 255}
+  (name_view: !$A.borrow(byte, name_loc, name_n), start: int start, stop: int stop): bool = let
+  val @(array, _, whole) = _load_template(_named_template_path(name_view, start, stop))
+  val () = $A.free<byte>(array)
+in whole end
+
+(* One name of successors.txt: 0 when it is a template file, else 1 and the error said *)
+fn _successor_name_bad {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n}
+  (name_view: !$A.borrow(byte, name_loc, name_n), start: int start, stop: int stop): int =
+  if stop - start > 255 then let
+    val () = println! ("::error title=pin audit::successors.txt: a name longer than 255 bytes")
+  in 1 end
+  else if _template_readable(name_view, start, stop) then 0
+  else let
+    val () = print! ("::error title=pin audit::successors.txt: ")
+    val () = print_range(name_view, start, stop)
+    val () = println! (" is not a template file of tools/pin-audit/templates (or is not read whole)")
+  in 1 end
+
+(* The names of successors.txt[0, succ_len) from i that are not a template file of the templates directory: how many (every line has two names) *)
+fun _successor_names_bad {succ_loc:agz}{succ_len:nat | succ_len <= 524288}{i:nat | i <= succ_len} .<succ_len - i>.
+  (succ_text: !$A.borrow(byte, succ_loc, 524288), succ_len: int succ_len, i: int i): int = let
+  val stop = line_end(succ_text, succ_len, i)
+  val space = find_byte(succ_text, stop, i, 32)
+  val here =
+    (if stop <= i then 0
+     else if space >= stop then let
+       val () = println! ("::error title=pin audit::successors.txt: a line that is not two names")
+     in 1 end
+     else _successor_name_bad(succ_text, i, space) + _successor_name_bad(succ_text, space + 1, stop)): int
+in
+  if stop >= succ_len then here
+  else here + _successor_names_bad(succ_text, succ_len, stop + 1)
+end
+
 (* The refresh: the successors of the working directory (the default branch of repository-prototype in the workflow),
    the changes file read, every changed workflow file of the head directory refreshed: the status, 0 when none failed *)
 fn _run_refresh {arguments_loc:agz}{arguments_len,repository_start,repository_stop,head_start,head_stop,changes_start,changes_stop:nat | repository_start <= repository_stop; repository_stop <= arguments_len; head_start <= head_stop; head_stop <= arguments_len; changes_start <= changes_stop; changes_stop <= arguments_len; arguments_len <= 4096}
@@ -1187,8 +1215,9 @@ fn _run_refresh {arguments_loc:agz}{arguments_len,repository_start,repository_st
   val @(changes_end, changes_why) = read_file(changes_path_bv, changes_path_len, changes)
   val @(changes_arr, changes_len) = $B.to_arr(changes)
   val @(changes_fz, changes_bv) = $A.freeze<byte>(changes_arr)
+  val bad_names = _successor_names_bad(succ_bv, succ_len, 0)
   val failures =
-    (case+ changes_end of
+    (if bad_names > 0 then bad_names else case+ changes_end of
      | Read_whole() =>
          if head_len >= 400 then let
            val () = println! ("::error title=pin audit::the head directory's name is longer than the 399 bytes the refresh will put in a path")
