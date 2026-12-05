@@ -233,6 +233,10 @@ jobs:
       - name: gen-pwa pages
         run: (cd tests/static-pages && bats test --repository $HOME/repository)
 
+      # gen-pwa e2e-waits (bats-lang/pwa#361): the specs that wait by time are said with file and line, and each case, a bats test of the built binary
+      - name: gen-pwa e2e-waits
+        run: (cd tests/e2e-waits && bats test --repository $HOME/repository)
+
       # gen-pwa values (bats-lang/pwa#244): quire's sync-clients.json byte for byte, and each refusal
       - name: gen-pwa values
         run: tests/values/check.sh example/dist/debug/build-pwa
