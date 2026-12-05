@@ -1013,14 +1013,16 @@ jobs:
       # repository-prototype#899), with the commit and the comment the file has, so a template
       # change reaches every caller; the pins move after it, and a file that is the current
       # form, has no successor or equals no template is left as it is. The work is
-      # tools/pin-audit's `pin_audit --refresh`. Where it is built from: in the hosting
-      # repository (this one, relocking itself, and the fixtures of relock-pins-test.yml) the
-      # checkout's own tools/pin-audit, which is the tool of the commit under relock; in
-      # a caller the package repository the setup step cloned, rp's newest main, which has
-      # --refresh once the change that added it is on main (the clone is never the commit of this
-      # workflow, which a reusable workflow cannot read, so before that merge a caller's relock
-      # runs the workflow text of its own pin, which has no such step). It reads the templates
-      # and tools/pin-audit/templates/successors.txt of the directory it runs in. The files
+      # tools/pin-audit's `pin_audit --refresh`. Where it is built from: in the package
+      # repository itself (this repository's own relock, and the fixtures of
+      # relock-pins-test.yml, which are called from it) the checkout's tools/pin-audit, the commit
+      # under relock, whatever the input hosting-repository says (the fixtures say another, to
+      # be a foreign caller of the pins); in any other repository the package repository the
+      # setup step cloned, rp's newest main, which has --refresh once the change that added it
+      # is on main (the clone is never the commit of this workflow, which a reusable workflow
+      # cannot read, so before that merge a caller's relock runs the workflow text of its own
+      # pin, which has no such step). It reads the templates and
+      # tools/pin-audit/templates/successors.txt of the directory it runs in. The files
       # listed are those of the workflows directory when it is a `.github/workflows` (the only
       # path the audit judges), as paths under it
       - name: Bring the workflow files back to the templates
@@ -1028,7 +1030,7 @@ jobs:
           set -eu
           mkdir -p ~/relock
           tools=$BATS_REPOSITORY
-          if [ "$GITHUB_REPOSITORY" = "$HOSTING_REPOSITORY" ]; then tools=$GITHUB_WORKSPACE; fi
+          if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then tools=$GITHUB_WORKSPACE; fi
           (cd "$tools/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
           case "$WORKFLOWS_DIRECTORY" in
             .github/workflows) root=. ;;
