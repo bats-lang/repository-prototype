@@ -2099,6 +2099,28 @@ fn test_required_file_not_canonical_fails (): bool = let
   val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
 in _judge_run(dir, _only("ownlint"), "GH_TOKEN=", 1, "::error title=pin audit::ownlint: .github/workflows/text-lint.yml: not canonical", "1 repositories, 1 workflow files", "1 not canonical", "missing") end
 
+(* text-lint.yml runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since 2026-12-02
+   (bats-lang/repository-prototype#879, keyword: text-lint pull-request): a caller on pull_request, written out, passes by the template text-lint.yml *)
+fn test_text_lint_on_pull_request_passes (): bool = let
+  val dir = "build/pin-audit-tests/text-lint-pull-request"
+  val () = _fresh(dir)
+  val () = _plant(dir, "withlint")
+  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\n# It runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since\n# 2026-12-02 (bats-lang/repository-prototype#879). The token of a fork's pull request and of a Dependabot\n# pull request is read-only there: how a Dependabot pull request gets the status is #895.\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
+  val () = _commit(dir, "withlint")
+  val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
+in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml", "::error") end
+
+(* ... and the form on pull_request_target, the one every repository has until its relock moves it, passes for one cycle by the old form, its own template (the overlap rule) *)
+fn test_text_lint_on_pull_request_target_passes_as_the_old_form (): bool = let
+  val dir = "build/pin-audit-tests/text-lint-old-form"
+  val () = _fresh(dir)
+  val () = _plant(dir, "withlint")
+  val () = _fill(dir, "withlint", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _commit(dir, "withlint")
+  val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
+in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-pull-request.yml", "::error") end
+
+
 (* ============================================================
    The skip list (bats-lang/repository-prototype#430)
    ============================================================ *)
@@ -2358,17 +2380,27 @@ fn test_check_text_lint_scratch_passes (): bool = let
   val dir = "build/pin-audit-tests/check-text-lint-scratch"
   val () = _fresh(dir)
   val () = _plant(dir, "relock-scratch")
-  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
   val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
 in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 0,
      ".github/workflows/scratch-803-text-lint.yml: pass, equal to the template text-lint-scratch.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* ... and the form on pull_request_target (the file relock-scratch#64 put on its main) passes for one cycle by the old form (the overlap rule) *)
+fn test_check_text_lint_scratch_old_form_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch-old"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 0,
+     ".github/workflows/scratch-803-text-lint.yml: pass, equal to the template text-lint-scratch-before-pull-request.yml with its holes filled", "1 passed by a template", "", "::error") end
 
 (* ... and with a fifth comment line it is refused: the four comment lines are part of the template *)
 fn test_check_text_lint_scratch_fifth_comment_line_is_refused (): bool = let
   val dir = "build/pin-audit-tests/check-text-lint-scratch-five"
   val () = _fresh(dir)
   val () = _plant(dir, "relock-scratch")
-  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file\n# one more line (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file\n# one more line (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
   val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
 in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::relock-scratch: .github/workflows/scratch-803-text-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
