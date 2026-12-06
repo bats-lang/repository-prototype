@@ -1047,7 +1047,7 @@ fn _planted_file {name_len,file_len,text_len:nat | name_len < 100; file_len < 10
   val () = $A.free<byte>($A.thaw<byte>(path_frozen))
 in written end
 
-(* #915: the changes file holds the workflow changes of the pull request from the merge base, and
+(* #935: the changes file holds the workflow changes of the pull request from the merge base, and
    not the base branch's own later change. Planted: a base repository with two workflows and a
    README; a clone of it, the pull request's head, that changes the workflow pull.yml and the
    README; then the base branch changes the workflow main.yml. The commits are read from git

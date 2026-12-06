@@ -1,6 +1,5 @@
 (* changes -- the workflow files a pull request changes, the diff the row scratch-run reads
-   (bats-lang/repository-prototype#915, the fix of #803 moved out of the workflow's shell).
-   Keyword: text-lint changes.
+   (bats-lang/repository-prototype#935, step 1 of #915). Keyword: text-lint changes.
 
    Two checkouts of the repository the pull request is for, each with its history: the base
    directory (the base commit) and the head directory (the pull request's head). git fetches the

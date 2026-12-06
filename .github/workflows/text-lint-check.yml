@@ -32,12 +32,11 @@
 # request that changes a workflow the default branch runs (pull_request_target and the other
 # events of tools/text-lint/gated-triggers.txt) has no run of that change before it merges, so
 # its body must cite a job of the change in bats-lang/relock-scratch. The lint reads two more
-# files for it: the patches of the workflow files the pull request changes (`text_lint changes`,
-# tools/text-lint/src/changes.bats and its test on planted repositories, #915: git's diff from the
-# merge base of the base commit and the pull request's head, both checked out below, so no API call
-# can fail for server load: the pull request files API computes a patch on demand and answers HTTP
-# 500 under load, #803) and a checkout of the base commit as data (never run), where the trigger of
-# a changed file is read. The diff holds only the files under .github/workflows/, so it stays
+# files for it: the patches of the workflow files the pull request changes (`git diff` of the
+# base commit and the pull request's head, both checked out below, so no API call can fail for
+# server load: the pull request files API computes a patch on demand and answers HTTP 500 under
+# load, #803) and a checkout of the base commit as data (never run), where the trigger of a
+# changed file is read. The diff holds only the files under .github/workflows/, so it stays
 # small on a large pull request.
 #
 # The tools are this repository at tools-ref, never the pull request's: the caller names a
@@ -115,12 +114,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The head checkout and the changes file are read from base (git -C base), as the tool says.
       - name: List the workflow files the pull request changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: tools/text-lint/dist/debug/text_lint changes base ../head "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/changes.diff"
+        run: |
+          git -C base fetch --no-tags ../head HEAD
+          git -C base diff -M --no-color "$BASE_SHA...FETCH_HEAD" -- .github/workflows/ > "$RUNNER_TEMP/changes.diff"
 
       - name: Lint the pull request body
         env:
