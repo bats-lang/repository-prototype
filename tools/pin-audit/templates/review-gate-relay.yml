@@ -46,7 +46,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
             -f state=pending -f context=adversarial-review \
             -f description="A new head: pending until review-gate decides" \
