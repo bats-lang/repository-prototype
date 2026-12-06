@@ -98,11 +98,13 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
           fetch-depth: 0
-          sparse-checkout: .github/workflows
           persist-credentials: false
 
       # The pull request's head as data too, from the base repository's ref for it (a fork's head
-      # is there as well), with its history so that the merge base of the two is known.
+      # is there as well), with its history so that the merge base of the two is known. Neither
+      # checkout is sparse: a sparse checkout is a partial clone, whose blobs git would fetch
+      # at diff time with no credentials (persist-credentials is false), which fails on a
+      # private repository.
       - name: Check out the pull request head as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,7 +112,6 @@ jobs:
           ref: refs/pull/${{ github.event.pull_request.number }}/head
           path: head
           fetch-depth: 0
-          sparse-checkout: .github/workflows
           persist-credentials: false
 
       - name: List the workflow files the pull request changes
