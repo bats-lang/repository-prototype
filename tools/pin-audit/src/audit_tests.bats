@@ -1616,6 +1616,29 @@ fn test_bats_check_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's sync-identity.yml (repository-prototype#931, quire#1323) is a template, not an allowlisted hash: the relock moves its bats setup pin, so its bytes change at every move. It passes with two different pins *)
+fn test_quire_sync_identity_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-identity"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "sync-identity.yml", "templates/sync-identity.yml", "0d4aa568e809d001aff8c521b71ffe7f02de5f05", "bats main 0d4aa56", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "sync-identity.yml", "templates/sync-identity.yml", "f1ab9265d223273e7514c5abf3ece30b50bab88f", "bats main f1ab926", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/sync-identity.yml: pass, equal to the template sync-identity.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: quire's sync-identity.yml with one byte of a non-pin line changed (offset 5 of the template, in its first comment line) is not canonical *)
+fn test_quire_sync_identity_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-identity-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "sync-identity.yml", "templates/sync-identity.yml", "f1ab9265d223273e7514c5abf3ece30b50bab88f", "bats main f1ab926", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/sync-identity.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of bats's check.yml (repository-prototype#687: the setup action in the two install steps, bats a6fd280) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_bats_check_setup_action_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/bats-check-setup-forms"
