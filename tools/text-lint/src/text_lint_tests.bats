@@ -8,7 +8,10 @@
 
 #use array as A
 #use builder as B
+#use list as L
+#use process as P
 
+staload "changes.sats"
 staload "event.sats"
 staload "gated.sats"
 staload "lint.sats"
@@ -993,6 +996,129 @@ fn test_permissions_and_words_do_not_gate (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-step-text.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-jobs.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-plain-permission.diff", 0, "")
+
+(* The text as an array, its length the text's own (so it stays under 4096 in the type) *)
+fn _short_text {text_len:nat | text_len < 4096} (text: string text_len)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int text_len) = let
+  var builder : $B.builder(0) = $B.create()
+  val () = $B.bput(builder, text)
+in $B.to_arr(builder) end
+
+(* git, in the planted repository named (a directory of build/text-lint-changes-test, made again by
+   each run of the case below), with a fixed identity and no signing: whether it succeeded *)
+fn _planted_git {name_len:nat | name_len < 100}
+  (name: string name_len, arguments: $L.listv($P.arg_entry)): bool = let
+  var directory : $B.builder(0) = $B.create()
+  val () = $B.bput(directory, "build/text-lint-changes-test/")
+  val () = $B.bput(directory, name)
+  val @(directory_array, directory_used) = $B.to_arr(directory)
+in
+  program_succeeds("git",
+    $L.list_vt_cons(text_argument("-C"),
+    $L.list_vt_cons(@(directory_array, directory_used),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("user.name=text-lint-test"),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("user.email=text-lint-test@example.com"),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("commit.gpgsign=false"), arguments)))))))))
+end
+
+(* Every file of the planted repository named added and committed *)
+fn _planted_commit {name_len:nat | name_len < 100} (name: string name_len): bool =
+  _planted_git(name, $L.list_vt_cons(text_argument("add"), $L.list_vt_cons(text_argument("-A"), $L.list_vt_nil())))
+  && _planted_git(name, $L.list_vt_cons(text_argument("commit"), $L.list_vt_cons(text_argument("-q"),
+       $L.list_vt_cons(text_argument("-m"), $L.list_vt_cons(text_argument("plant"), $L.list_vt_nil())))))
+
+(* The planted repository's file, name/file, made or emptied to hold the text: whether it was written *)
+fn _planted_file {name_len,file_len,text_len:nat | name_len < 100; file_len < 100}
+  (name: string name_len, file: string file_len, text: string text_len): bool = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "build/text-lint-changes-test/")
+  val () = $B.bput(path, name)
+  val () = $B.bput(path, "/")
+  val () = $B.bput(path, file)
+  val @(path_array, path_used) = $B.to_arr(path)
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  val content = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(content, text)
+  val written = write_rope_new_file(path_view, path_used, content)
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+in written end
+
+(* #915: the changes file holds the workflow changes of the pull request from the merge base, and
+   not the base branch's own later change. Planted: a base repository with two workflows and a
+   README; a clone of it, the pull request's head, that changes the workflow pull.yml and the
+   README; then the base branch changes the workflow main.yml. The commits are read from git
+   (git log --output); workflow_changes runs in base with the head checkout at ../head *)
+fn test_changes_are_the_pull_request_s_from_the_merge_base (): bool = let
+  val planted =
+    program_succeeds("rm", $L.list_vt_cons(text_argument("-rf"), $L.list_vt_cons(text_argument("build/text-lint-changes-test"), $L.list_vt_nil())))
+    && program_succeeds("mkdir", $L.list_vt_cons(text_argument("-p"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base/.github/workflows"), $L.list_vt_nil())))
+    && program_succeeds("git", $L.list_vt_cons(text_argument("init"), $L.list_vt_cons(text_argument("-q"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"), $L.list_vt_nil()))))
+    && _planted_file("base", ".github/workflows/pull.yml", "name: pull\non: pull_request\n")
+    && _planted_file("base", ".github/workflows/main.yml", "name: main\non: pull_request\n")
+    && _planted_file("base", "README", "the planted repository\n")
+    && _planted_commit("base")
+    && program_succeeds("git", $L.list_vt_cons(text_argument("clone"), $L.list_vt_cons(text_argument("-q"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/head"), $L.list_vt_nil())))))
+    && _planted_file("head", ".github/workflows/pull.yml", "name: pull\non: schedule\n")
+    && _planted_file("head", "README", "the pull request's README\n")
+    && _planted_commit("head")
+    && _planted_file("base", ".github/workflows/main.yml", "name: main\non: schedule\n")
+    && _planted_commit("base")
+    && _planted_git("base", $L.list_vt_cons(text_argument("log"), $L.list_vt_cons(text_argument("-1"),
+         $L.list_vt_cons(text_argument("--format=%H"), $L.list_vt_cons(text_argument("--output=../base-commit"), $L.list_vt_nil())))))
+    && _planted_git("head", $L.list_vt_cons(text_argument("log"), $L.list_vt_cons(text_argument("-1"),
+         $L.list_vt_cons(text_argument("--format=%H"), $L.list_vt_cons(text_argument("--output=../head-commit"), $L.list_vt_nil())))))
+  val @(base_ok, base_array, base_len) = _file("build/text-lint-changes-test/base-commit")
+  val @(head_ok, head_array, head_len) = _file("build/text-lint-changes-test/head-commit")
+  val @(directory_array, directory_len) = _short_text("build/text-lint-changes-test/base")
+  val @(head_directory_array, head_directory_len) = _short_text("../head")
+  val @(changes_path_array, changes_path_len) = _short_text("../changes.diff")
+  val @(base_frozen, base_view) = $A.freeze<byte>(base_array)
+  val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
+  val @(directory_frozen, directory_view) = $A.freeze<byte>(directory_array)
+  val @(head_directory_frozen, head_directory_view) = $A.freeze<byte>(head_directory_array)
+  val @(changes_path_frozen, changes_path_view) = $A.freeze<byte>(changes_path_array)
+  val base_stop = find_byte(base_view, base_len, 0, 10)
+  val head_stop = find_byte(head_view, head_len, 0, 10)
+  val written =
+    (if base_stop > 4096 then false
+     else if head_stop > 4096 then false
+     else workflow_changes(directory_view, 0, directory_len, head_directory_view, 0, head_directory_len,
+       base_view, 0, base_stop, head_view, 0, head_stop, changes_path_view, 0, changes_path_len)): bool
+  val () = $A.drop<byte>(base_frozen, base_view)
+  val () = $A.free<byte>($A.thaw<byte>(base_frozen))
+  val () = $A.drop<byte>(head_frozen, head_view)
+  val () = $A.free<byte>($A.thaw<byte>(head_frozen))
+  val () = $A.drop<byte>(directory_frozen, directory_view)
+  val () = $A.free<byte>($A.thaw<byte>(directory_frozen))
+  val () = $A.drop<byte>(head_directory_frozen, head_directory_view)
+  val () = $A.free<byte>($A.thaw<byte>(head_directory_frozen))
+  val () = $A.drop<byte>(changes_path_frozen, changes_path_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_path_frozen))
+  val @(changes_ok, changes_array, changes_len) = _file("build/text-lint-changes-test/changes.diff")
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val pull_request_s = contains_text(changes_view, changes_len, 0,
+      "diff --git a/.github/workflows/pull.yml b/.github/workflows/pull.yml\n")
+    && contains_text(changes_view, changes_len, 0, "+on: schedule\n")
+  val base_branch_s = contains_text(changes_view, changes_len, 0, "main.yml")
+  val outside = contains_text(changes_view, changes_len, 0, "README")
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  val () = if ~planted then println! ("the planted repositories could not be made") else ()
+  val () = if ~written then println! ("workflow_changes failed") else ()
+  val () = if ~pull_request_s then println! ("the changes file lacks the pull request's change of pull.yml") else ()
+  val () = if base_branch_s then println! ("the changes file holds the base branch's own change of main.yml") else ()
+  val () = if outside then println! ("the changes file holds a file outside .github/workflows/") else ()
+in
+  planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
+end
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same

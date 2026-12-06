@@ -12,11 +12,17 @@
                       status to post in the file STATUS (a JSON object: state, context
                       text-lint, description, target_url URL). A relock branch and a bot
                       are exempt (success).
+     text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES
+                      the diff of the workflow files the pull request changes written to the
+                      file CHANGES, from the merge base of the commits BASE and HEAD, with git
+                      in the checkout BASEDIR after a fetch of the checkout HEADDIR (changes.bats;
+                      HEADDIR and CHANGES, when relative, are taken from BASEDIR). It is the
+                      file CHANGES of event.
 
    Exit status: success when done (body: no finding; event: the status is written, whatever
    its state), failure for a finding (body), a file that cannot be read or written or an event
-   that is refused, and a usage failure for a command line that is none of these. It reads the files it is given, makes no network
-   call, reads no YAML and no clock. *)
+   that is refused or a run of git that failed (changes), and a usage failure for a command line that is none of these. It reads the files it is given, makes no network
+   call, reads no YAML and no clock; changes runs git on the two checkouts it is given, and nothing else. *)
 
 #include "share/atspre_staload.hats"
 
@@ -25,6 +31,7 @@
 #use env as E
 #use result as R
 
+staload "changes.sats"
 staload "event.sats"
 staload "lint.sats"
 staload "support.sats"
@@ -197,9 +204,62 @@ in
   in status end
 end
 
+(* args[start, stop) copied to an array of its own, its length in the type *)
+fn _copied {l:agz}{n:pos | n <= 4096}{start,stop:nat | start <= stop; stop <= n}
+  (args: !$A.borrow(byte, l, n), start: int start, stop: int stop)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int (stop - start)) = let
+  var copy : $B.builder(0) = $B.create()
+  val () = put_range(args, start, stop, copy)
+in $B.to_arr(copy) end
+
+fn _changes {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(directory_start, directory_stop) = _argument(args, args_len, 2)
+  val @(head_directory_start, head_directory_stop) = _argument(args, args_len, 3)
+  val @(base_start, base_stop) = _argument(args, args_len, 4)
+  val @(head_start, head_stop) = _argument(args, args_len, 5)
+  val @(changes_start, changes_stop) = _argument(args, args_len, 6)
+  val @(extra_start, _) = _argument(args, args_len, 7)
+in
+  if changes_start >= args_len || extra_start < args_len then let
+    val () = prerrln! ("usage: text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
+  in 2 end
+  else let
+    val @(directory_array, directory_len) = _copied(args, directory_start, directory_stop)
+    val @(head_directory_array, head_directory_len) = _copied(args, head_directory_start, head_directory_stop)
+    val @(base_array, base_len) = _copied(args, base_start, base_stop)
+    val @(head_array, head_len) = _copied(args, head_start, head_stop)
+    val @(changes_array, changes_len) = _copied(args, changes_start, changes_stop)
+    val @(directory_frozen, directory_view) = $A.freeze<byte>(directory_array)
+    val @(head_directory_frozen, head_directory_view) = $A.freeze<byte>(head_directory_array)
+    val @(base_frozen, base_view) = $A.freeze<byte>(base_array)
+    val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
+    val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+    val written = workflow_changes(directory_view, 0, directory_len,
+      head_directory_view, 0, head_directory_len, base_view, 0, base_len,
+      head_view, 0, head_len, changes_view, 0, changes_len)
+    val () = $A.drop<byte>(directory_frozen, directory_view)
+    val () = $A.free<byte>($A.thaw<byte>(directory_frozen))
+    val () = $A.drop<byte>(head_directory_frozen, head_directory_view)
+    val () = $A.free<byte>($A.thaw<byte>(head_directory_frozen))
+    val () = $A.drop<byte>(base_frozen, base_view)
+    val () = $A.free<byte>($A.thaw<byte>(base_frozen))
+    val () = $A.drop<byte>(head_frozen, head_view)
+    val () = $A.free<byte>($A.thaw<byte>(head_frozen))
+    val () = $A.drop<byte>(changes_frozen, changes_view)
+    val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  in
+    if written then 0
+    else let
+      val () = prerrln! ("text-lint: git could not write the changes file")
+    in 1 end
+  end
+end
+
 fn _usage (): int = let
   val () = prerrln! ("usage: text_lint body BODY HEAD [PHRASES]")
   val () = prerrln! ("       text_lint event EVENT STATUS URL [PHRASES [CHANGES BASEDIR TRIGGERS]]")
+  val () = prerrln! ("       text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
 in 2 end
 
 fn _command {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
@@ -209,6 +269,7 @@ in
   if command_start >= args_len then _usage()
   else if span_is(args, command_start, command_stop, "body") then _body(args, args_len)
   else if span_is(args, command_start, command_stop, "event") then _event(args, args_len)
+  else if span_is(args, command_start, command_stop, "changes") then _changes(args, args_len)
   else _usage()
 end
 

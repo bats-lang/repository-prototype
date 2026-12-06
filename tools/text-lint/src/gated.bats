@@ -6,8 +6,8 @@
    from a pull request that adds or changes it: text-lint (#487) merged with the lint tool run
    locally as its only evidence and failed on every pull request (#504). The row scratch-run
    refuses such a pull request body unless it cites a run of the change in bats-lang/relock-scratch:
-   the run URL and the job URL (.../actions/runs/N/job/M). Two files are read, both made by the
-   workflow with the GitHub API and git alone:
+   the run URL and the job URL (.../actions/runs/N/job/M). Two files are read, the changes made
+   by text_lint changes (changes.bats, #915) and the base checked out by the workflow:
 
      the changes   for each file of the pull request under .github/workflows/, a line
                    "diff --git a/OLD b/NEW" and then the file's patch (an added file's patch is
