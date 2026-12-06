@@ -7,6 +7,10 @@
 # verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
 # planted git repositories, with a stand-in bats). Each test package is built
 # first, since its tests run the binaries it builds.
+#
+# It also runs `pin_audit --check` on this checkout's own tools/pin-audit/allowlist.txt and templates
+# (#917, keyword: canonical-files), with no changed file: the same reading every repository's
+# canonical-files job does of the default branch, so a line it refuses fails here, before it merges.
 name: tools test
 
 on:
@@ -48,6 +52,11 @@ jobs:
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
+
+      # The allowlist and the templates of this checkout, read as canonical-files-check.yml reads the
+      # default branch's (#917): an empty list of changes, so only they are judged.
+      - name: Check the allowlist and the templates as canonical-files reads them
+        run: tools/pin-audit/dist/debug/pin_audit --check repository-prototype "$GITHUB_WORKSPACE" /dev/null
 
       - name: Test the pin audit
         working-directory: tools/pin-audit
