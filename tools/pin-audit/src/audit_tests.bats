@@ -620,7 +620,7 @@ fn test_quire_pinned_workflows_pass_with_any_pins (): bool = let
   val () = _names(dir, "after\nbefore\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", "::error") end
 
-(* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, inside `check`) is not canonical *)
+(* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
   val () = _fresh(dir)
@@ -1480,7 +1480,7 @@ fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val () = _names(dir, "new-form\nold-form\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-stripped.yml", "", "::error") end
 
-(* The old form check-quire-before-comments-stripped.yml, kept for one cycle, with one byte changed (offset 5, inside `check`) is not canonical; the same refusal for the new form check-quire.yml is test_quire_check_one_byte_changed_fails *)
+(* The old form check-quire-before-comments-stripped.yml, kept for one cycle, with one byte changed (offset 5, the space after `name:` on the first line, so `name:~check`) is not canonical; the same refusal for the new form check-quire.yml is test_quire_check_one_byte_changed_fails *)
 fn test_quire_check_before_comments_stripped_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-changed"
   val () = _fresh(dir)
