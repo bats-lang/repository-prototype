@@ -49,6 +49,12 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
 
+      # The allowlist and the templates of this checkout, read as every repository's canonical-files job reads
+      # the default branch's (#917, keyword: canonical-files): an empty list of changes, so only they are
+      # judged, and a line the entry parser refuses fails here, before it merges.
+      - name: Check the allowlist and the templates as canonical-files reads them
+        run: tools/pin-audit/dist/debug/pin_audit --check repository-prototype "$GITHUB_WORKSPACE" /dev/null
+
       - name: Test the pin audit
         working-directory: tools/pin-audit
         env:

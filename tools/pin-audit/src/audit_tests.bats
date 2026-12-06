@@ -2168,6 +2168,21 @@ fn test_text_lint_on_pull_request_target_passes_as_the_old_form (): bool = let
 in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-pull-request.yml", "::error") end
 
 
+(* review-gate.yml no longer runs on pull_request_target, which GitHub blocks in public repositories since 2026-12-02, and
+   review-gate-relay.yml sets adversarial-review pending on a push (bats-lang/repository-prototype#910, keyword: review-gate
+   pull-request): bridge's two files as they stand pass for one cycle by the old forms, their own templates (the overlap rule) *)
+fn test_review_gate_old_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/review-gate-old-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "gated")
+  val () = _fill(dir, "gated", "review-gate.yml", "templates/review-gate-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _fill(dir, "gated", "review-gate-relay.yml", "templates/review-gate-relay-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _commit(dir, "gated")
+in _judge_run(dir, _only("gated"), "GH_TOKEN=", 0,
+     ".github/workflows/review-gate.yml: pass, equal to the template review-gate-before-pull-request.yml", "1 repositories, 2 workflow files",
+     ".github/workflows/review-gate-relay.yml: pass, equal to the template review-gate-relay-before-pull-request.yml", "::error") end
+
+
 (* ============================================================
    The skip list (bats-lang/repository-prototype#430)
    ============================================================ *)
@@ -2485,6 +2500,23 @@ fn test_refresh_rewrites_an_old_form_to_the_template (): bool = let
     "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
   val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in refreshed && checked end
+
+(* bridge's review-gate.yml and review-gate-relay.yml as they stand (bats-lang/repository-prototype#910): the relock rewrites both to the new templates (successors.txt), which the next --check passes *)
+fn test_refresh_rewrites_review_gate_old_forms (): bool = let
+  val dir = "build/pin-audit-tests/refresh-review-gate"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "review-gate.yml", "templates/review-gate-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _fill(dir, "caller", "review-gate-relay.yml", "templates/review-gate-relay-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _changes(dir, ".github/workflows/review-gate.yml\n.github/workflows/review-gate-relay.yml\n")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/review-gate.yml: rewritten, from the template review-gate-before-pull-request.yml to the template review-gate.yml",
+    "2 files: 2 rewritten, 0 unchanged, 0 left alone",
+    ".github/workflows/review-gate-relay.yml: rewritten, from the template review-gate-relay-before-pull-request.yml to the template review-gate-relay.yml", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/review-gate.yml: pass, equal to the template review-gate.yml", "2 passed by a template",
+    ".github/workflows/review-gate-relay.yml: pass, equal to the template review-gate-relay.yml with its holes filled", "::error")
 in refreshed && checked end
 
 (* A file that is already the current template is left as it is, and so is a file that equals no template (a bespoke one) *)
