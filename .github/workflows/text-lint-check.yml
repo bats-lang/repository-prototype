@@ -30,13 +30,15 @@
 # request that changes a workflow the default branch runs (pull_request_target and the other
 # events of tools/text-lint/gated-triggers.txt) has no run of that change before it merges, so
 # its body must cite a job of the change in bats-lang/relock-scratch. The lint reads two more
-# files for it: the patches of the workflow files the pull request changes (`gh api`, below) and
-# a checkout of the base commit as data (never run), where the trigger of a changed file is read.
-# Non-bats code of ours, one `gh api` call with a `--jq` filter that picks the workflow files:
-# the avenue exhausted is to give the lint the API's whole JSON, which holds the patch of every
-# file of the pull request and exceeds the 512 KiB the lint reads on a large pull request.
+# files for it: the patches of the workflow files the pull request changes (`git diff` of the
+# base commit and the pull request's head, both checked out below, so no API call can fail for
+# server load: the pull request files API computes a patch on demand and answers HTTP 500 under
+# load, #803) and a checkout of the base commit as data (never run), where the trigger of a
+# changed file is read. The diff holds only the files under .github/workflows/, so it stays
+# small on a large pull request.
 #
-# Safe on pull_request_target: the job checks out this repository, never the pull request's,
+# Safe on pull_request_target: the job checks out this repository to run it, and the pull
+# request's head only as data (its history, to take the diff of its workflow files; never run),
 # and passes the pull request's text to the tool in the event's file only, never through a
 # shell, so no code of the pull request runs (the review gate of bridge reasons the same way).
 # A newer edit of the same pull request cancels the older run, so the last body decides.
@@ -92,15 +94,28 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
+          fetch-depth: 0
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+
+      # The pull request's head as data too, from the base repository's ref for it (a fork's head
+      # is there as well), with its history so that the merge base of the two is known.
+      - name: Check out the pull request head as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          fetch-depth: 0
           sparse-checkout: .github/workflows
           persist-credentials: false
 
       - name: List the workflow files the pull request changes
         env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[] | select(.filename | startswith(".github/workflows/")) | "diff --git a/" + (.previous_filename // .filename) + " b/" + .filename + "\n" + (.patch // "")' > "$RUNNER_TEMP/changes.diff"
+          git -C base fetch --no-tags ../head HEAD
+          git -C base diff -M --no-color "$BASE_SHA...FETCH_HEAD" -- .github/workflows/ > "$RUNNER_TEMP/changes.diff"
 
       - name: Lint the pull request body
         env:
