@@ -937,7 +937,7 @@ jobs:
       # (else the runner's), for the wrapper that runs Gradle (area: repin gradle)
       - name: Set up Java for the Gradle wrapper
         if: hashFiles(inputs.gradle-java-version-file) != ''
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: ${{ inputs.gradle-java-version-file }}
@@ -1007,6 +1007,38 @@ jobs:
             cat "$records" >> ~/relock/gradle-records
           done < "$work/wrappers"
           echo "looked at $count Gradle wrappers; $(wc -l < ~/relock/gradle-records) records"
+
+      # The caller's workflow files that equal an old form of a pin-audit template are
+      # brought to the template that replaced it (area: relock refresh,
+      # repository-prototype#899), with the commit and the comment the file has, so a template
+      # change reaches every caller; the pins move after it, and a file that is the current
+      # form, has no successor or equals no template is left as it is. The work, the choice of
+      # the root the files are judged under and the listing of the files, is tools/pin-audit's
+      # `pin_audit --refresh <repository> <workspace> <workflows directory>`; this step builds
+      # it and calls it. Where it is built from: in the package repository itself (this
+      # repository's own relock, and the fixtures of relock-pins-test.yml, which are called from
+      # it) the commit the run is of (GITHUB_SHA: the pull request's merge commit, or the branch
+      # head), cloned outside the workspace and not checked out in it, since a fixture's
+      # `base` can be an old commit (`bare` relocks one) whose tools/pin-audit has no --refresh
+      # and whose gh audit would run; in any other repository the package repository the setup
+      # step cloned, rp's newest main, which has --refresh once the change that added it is on
+      # main (the clone is never the commit of this workflow, which a reusable workflow cannot
+      # read, so before that merge a caller's relock runs the workflow text of its own pin,
+      # which has no such step). The commit is put outside the workspace by `bats clone-repository`
+      # (bats's own command, the one bats's setup action clones the package repository with, tested
+      # in bats's tests/clone-repository; repository-prototype#905), not by `actions/checkout`, which
+      # would put it inside the workspace the patch is made from. Its one line on standard output
+      # (BATS_REPOSITORY=<the directory>) is not this step's environment, so it is dropped.
+      - name: Bring the workflow files back to the templates
+        run: |
+          set -eu
+          tools=$BATS_REPOSITORY
+          if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then
+            bats clone-repository "$GITHUB_SHA" --repository "$RUNNER_TEMP/refresh-tools" > /dev/null
+            tools=$RUNNER_TEMP/refresh-tools
+          fi
+          (cd "$tools/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
+          (cd "$tools" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE" "$WORKFLOWS_DIRECTORY")
 
       - name: Relock and move the pins
         env:
