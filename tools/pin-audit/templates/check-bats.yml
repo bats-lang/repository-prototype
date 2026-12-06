@@ -12,12 +12,14 @@ on:
   workflow_dispatch:
 
 # A push to a pull request cancels the run of the head it replaces, queued or running
-# (bats-lang/bats#722, keyword: superseded head): the group has the event name and the
-# pull request number, so only a pull_request run is ever cancelled, by a newer
-# pull_request run of the same pull request; a run on main (push), a dispatch (each its
-# own sha) and a merge_group run never shares a group with one and is never cancelled
+# (bats-lang/bats#722, keyword: superseded head), in the form of check-quire.yml less its
+# merge_group parts (this workflow has no merge_group trigger): the group has the event
+# name, a `draft-` marker and the pull request number, so only a pull_request run is ever
+# cancelled, by a newer pull_request run of the same pull request in the same draft state
+# (a draft run, which runs no job, never cancels a ready run of the head, nor the reverse);
+# a run on main (push) and a dispatch are keyed on their own sha and are never cancelled
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A draft pull request runs no job (draft-ci, bats#552, repository-prototype#525): every

@@ -1673,7 +1673,10 @@ fn test_bats_check_concurrency_both_forms_pass (): bool = let
   val () = _commit(dir, "new-form")
   val () = _commit(dir, "old-form")
   val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-concurrency.yml", "0 not canonical", "::error") end
+  val has_group = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "concurrency:")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-concurrency.yml", "0 not canonical", "::error")
+in has_group && old_has_none && judged end
 
 (* The nearest refused input for the form before the concurrency group: one byte changed inside `check` is not canonical *)
 fn test_bats_check_before_concurrency_one_byte_changed_fails (): bool = let
