@@ -4,7 +4,7 @@
 #
 #   name: text-lint
 #   on:
-#     pull_request_target:
+#     pull_request:
 #       types: [opened, edited, synchronize, reopened]
 #   permissions:
 #     contents: read
@@ -23,8 +23,10 @@
 # description, success saying exempt for a relock/ branch and for a bot's pull request.
 # The findings are all printed in the log of the run. It is not a required check: it reports.
 #
-# Called on: pull_request_target (a reusable workflow names the event of its callers so, which
-# gates a change of it: tools/text-lint/gated-triggers.txt, keyword: text-lint gated).
+# Called on: pull_request (a reusable workflow names the event of its callers so, which
+# gates a change of it: tools/text-lint/gated-triggers.txt, keyword: text-lint gated). A caller
+# still on the old event, which GitHub blocks in public repositories since 2026-12-02, starts no
+# run until its relock moves it to the template (#879, #876).
 #
 # The row scratch-run (bats-lang/repository-prototype#509, keyword: text-lint gated): a pull
 # request that changes a workflow the default branch runs (pull_request_target and the other
@@ -36,9 +38,10 @@
 # the avenue exhausted is to give the lint the API's whole JSON, which holds the patch of every
 # file of the pull request and exceeds the 512 KiB the lint reads on a large pull request.
 #
-# Safe on pull_request_target: the job checks out this repository, never the pull request's,
-# and passes the pull request's text to the tool in the event's file only, never through a
-# shell, so no code of the pull request runs (the review gate of bridge reasons the same way).
+# The tools are this repository at tools-ref, never the pull request's: the caller names a
+# pinned commit or its base commit. The pull request's text reaches the tool in the event's file
+# only, never through a shell. On pull_request the token of a fork's or a Dependabot pull
+# request is read-only, so its status is not posted (#895).
 # A newer edit of the same pull request cancels the older run, so the last body decides.
 name: text-lint-check
 
