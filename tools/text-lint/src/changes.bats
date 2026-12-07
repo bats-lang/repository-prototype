@@ -42,16 +42,104 @@ fn _range_argument {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n; sto
   val @(array, used) = $B.to_arr(out)
 in @(array, used) end
 
-(* The program (a name looked up on PATH) with the arguments (the program's own name is added
-   first), its streams this process's: whether it ran and exited with status 0. Every other
-   outcome is said on standard error in one line, with its number and what to do next: the
-   program could not be started (the errno of the spawn), it exited with another status (its own
-   words are above), a signal ended it, the wait failed (its errno), or waitpid answered a status
-   that is neither an exit nor a signal. *)
-#pub fn program_succeeds {program_len:nat | program_len <= 4096}
-  (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
+(* How a run of a program ended, each outcome its own constructor: it exited with status 0; it could
+   not be started (the spawn's errno); it exited with another status; a signal ended it (the
+   signal's number); the wait for it failed (the errno); or waitpid answered a status that is neither
+   an exit nor a signal. Every caller matches all six (case+). *)
+#pub datatype run_end =
+  | Run_succeeded of ()
+  | Run_not_started of (int)
+  | Run_exited of (int)
+  | Run_signaled of (int)
+  | Run_wait_failed of (int)
+  | Run_wait_unexpected of (int)
 
-implement program_succeeds (program, arguments) = let
+(* The run's end of a waited child's outcome; the outcome is consumed *)
+#pub fn run_end_of (outcome: $P.child_outcome): run_end
+
+implement run_end_of (outcome) =
+  case+ outcome of
+  | ~$P.child_exited(code) => if code = 0 then Run_succeeded() else Run_exited(code)
+  | ~$P.child_signaled(signal) => Run_signaled(signal)
+  | ~$P.child_wait_failed(errno) => Run_wait_failed(errno)
+  | ~$P.child_wait_unexpected(status) => Run_wait_unexpected(status)
+
+fn _put_number (out: !$B.sized_rope, number: int): void = let
+  var digits : $B.builder(0) = $B.create()
+  val () = $B.put_int(digits, number)
+  val @(chunk, used) = $B.to_arr(digits)
+  val @(frozen, view) = $A.freeze<byte>(chunk)
+  val () = $B.sized_rope_copy(out, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+in $A.free<byte>($A.thaw<byte>(frozen)) end
+
+(* What failed, for each end of a run that is not a success *)
+fn _put_what {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
+  case+ ending of
+  | Run_succeeded() => ()
+  | Run_not_started(errno) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " could not be started, errno ")
+    in _put_number(out, errno) end
+  | Run_exited(code) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " exited with status ")
+    in _put_number(out, code) end
+  | Run_signaled(signal) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " was ended by signal ")
+    in _put_number(out, signal) end
+  | Run_wait_failed(errno) => let
+      val () = $B.sized_rope_bput(out, "waiting for ")
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " failed, errno ")
+    in _put_number(out, errno) end
+  | Run_wait_unexpected(status) => let
+      val () = $B.sized_rope_bput(out, "waitpid answered ")
+      val () = _put_number(out, status)
+      val () = $B.sized_rope_bput(out, " for ")
+      val () = $B.sized_rope_bput(out, program)
+    in $B.sized_rope_bput(out, ", which is neither an exit nor a signal") end
+
+(* The step to take, for each end of a run that is not a success *)
+fn _put_step {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
+  case+ ending of
+  | Run_succeeded() => ()
+  | Run_not_started(_) => let
+      val () = $B.sized_rope_bput(out, "check that ")
+      val () = $B.sized_rope_bput(out, program)
+    in $B.sized_rope_bput(out, " is installed and on PATH") end
+  | Run_exited(_) => let
+      val () = $B.sized_rope_bput(out, "read ")
+      val () = $B.sized_rope_bput(out, program)
+    in $B.sized_rope_bput(out, "'s error above and fix what it names") end
+  | Run_signaled(_) =>
+    $B.sized_rope_bput(out, "run the command again, and look for what killed it (the runner's memory or time limit)")
+  | Run_wait_failed(_) =>
+    $B.sized_rope_bput(out, "its outcome is not known; run the command again")
+  | Run_wait_unexpected(_) =>
+    $B.sized_rope_bput(out, "file a bug of the process package with the status")
+
+(* The line that says the end of a run of the program, appended to out: "text-lint: ", what failed,
+   ": ", the step to take, and a newline; nothing for a success *)
+#pub fn put_run_end {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void
+
+implement put_run_end (program, ending, out) =
+  case+ ending of
+  | Run_succeeded() => ()
+  | _ => let
+      val () = $B.sized_rope_bput(out, "text-lint: ")
+      val () = _put_what(program, ending, out)
+      val () = $B.sized_rope_bput(out, ": ")
+      val () = _put_step(program, ending, out)
+    in $B.sized_rope_bput(out, "\n") end
+
+(* The program (a name looked up on PATH) run with the arguments (the program's own name is added
+   first), its streams this process's, and waited for: how it ended *)
+#pub fn run_program {program_len:nat | program_len <= 4096}
+  (program: string program_len, arguments: $L.listv($P.arg_entry)): run_end
+
+implement run_program (program, arguments) = let
   val @(nul | path) = $P.path_of_string_proved(program)
   val @(frozen, view) = $A.barr_freeze(path)
   val spawned = $P.spawn_inherit_env_with_proved(nul | view,
@@ -61,42 +149,52 @@ implement program_succeeds (program, arguments) = let
   val () = $A.barr_free($A.barr_thaw(frozen))
 in
   case+ spawned of
-  | ~$R.err(errno) => let
-      val () = prerrln! ("text-lint: ", program, " could not be started, errno ", errno,
-        ": check that ", program, " is installed and on PATH")
-    in false end
+  | ~$R.err(errno) => Run_not_started(errno)
   | ~$R.ok(started) => let
       val+ ~$P.spawn_pipes_mk(child, input, output, errors) = started
       val () = $P.pipe_end_close(input)
       val () = $P.pipe_end_close(output)
       val () = $P.pipe_end_close(errors)
-    in
-      case+ $P.child_wait_outcome(child) of
-      | ~$P.child_exited(code) =>
-        if code = 0 then true
-        else let
-          val () = prerrln! ("text-lint: ", program, " exited with status ", code,
-            ": its own error is above")
-        in false end
-      | ~$P.child_signaled(signal) => let
-          val () = prerrln! ("text-lint: ", program, " was ended by signal ", signal,
-            ": run the command again, and look for what killed it (the runner's memory or time limit)")
-        in false end
-      | ~$P.child_wait_failed(errno) => let
-          val () = prerrln! ("text-lint: waiting for ", program, " failed, errno ", errno,
-            ": its outcome is not known; run the command again")
-        in false end
-      | ~$P.child_wait_unexpected(status) => let
-          val () = prerrln! ("text-lint: waitpid answered ", status, " for ", program,
-            ", which text-lint does not know (neither an exit nor a signal): file a bug of the process package")
-        in false end
-    end
+    in run_end_of($P.child_wait_outcome(child)) end
+end
+
+fun _prerr_range {l:agz}{n:pos}{i,stop:nat | i <= stop; stop <= n} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), i: int i, stop: int stop): void =
+  if i >= stop then ()
+  else let
+    val () = prerr_char(int2char0(byte2int0($A.read<byte>(bytes, i))))
+  in _prerr_range(bytes, i + 1, stop) end
+
+fun _prerr_chunks {chunk_count:nat} .<chunk_count>. (chunks: $B.rope_sized_list(chunk_count)): void =
+  case+ chunks of
+  | ~$B.rope_sized_nil() => ()
+  | ~$B.rope_sized_cons(chunk, used, rest) => let
+      val @(frozen, view) = $A.freeze<byte>(chunk)
+      val () = _prerr_range(view, 0, used)
+      val () = $A.drop<byte>(frozen, view)
+      val () = $A.free<byte>($A.thaw<byte>(frozen))
+    in _prerr_chunks(rest) end
+
+(* run_program, and its line (put_run_end) on standard error when it did not succeed: whether it
+   succeeded *)
+#pub fn program_succeeds {program_len:nat | program_len <= 4096}
+  (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
+
+implement program_succeeds (program, arguments) = let
+  val ending = run_program(program, arguments)
+  val line = $B.sized_rope_create()
+  val () = put_run_end(program, ending, line)
+  val () = _prerr_chunks($B.sized_rope_chunks(line))
+in
+  case+ ending of
+  | Run_succeeded() => true
+  | _ => false
 end
 
 (* The diff of the workflow files the pull request changes written to the changes file, from the
    base directory directory[directory_start, directory_stop), the head directory
    head_directory[...], the base commit base[...], the head commit head[...] and the changes file
-   changes[...]: whether both runs of git succeeded (program_succeeds says on standard error how one did not) *)
+   changes[...]: whether both runs of git succeeded (program_succeeds says on standard error how one did not, put_run_end's line) *)
 #pub fn workflow_changes {directory_location,head_directory_location,base_location,head_location,changes_location:agz}
   {directory_size,head_directory_size,base_size,head_size,changes_size:pos}
   {directory_start,directory_stop:nat | directory_start <= directory_stop; directory_stop <= directory_size; directory_stop - directory_start <= 4096}

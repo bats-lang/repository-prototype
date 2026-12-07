@@ -10,6 +10,7 @@
 #use builder as B
 #use list as L
 #use process as P
+#use result as R
 
 staload "changes.sats"
 staload "event.sats"
@@ -1120,38 +1121,61 @@ in
   planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
 end
 
-(* The binary dist/debug/text_lint changes, run through env with PATH set to path when it is not
-   empty, on the planted repositories of the case above (HEAD of base is the base commit, and
-   FETCH_HEAD is the head after the tool's own fetch): whether it succeeded *)
-fn _changes_binary {path_len:nat | path_len < 100} (path: string path_len): bool = let
-  val command =
-    $L.list_vt_cons(text_argument("dist/debug/text_lint"),
-    $L.list_vt_cons(text_argument("changes"),
-    $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"),
-    $L.list_vt_cons(text_argument("../head"),
-    $L.list_vt_cons(text_argument("HEAD"),
-    $L.list_vt_cons(text_argument("FETCH_HEAD"),
-    $L.list_vt_cons(text_argument("../binary.diff"), $L.list_vt_nil())))))))
+(* Whether the line put_run_end makes for the program and the end is the text *)
+fn _run_line_is {program_len,expected_len:nat} (program: string program_len, ending: run_end, expected: string expected_len): bool = let
+  val line = $B.sized_rope_create()
+  val () = put_run_end(program, ending, line)
+  val same = _rope_is(line, expected)
+  val () = if ~same then println! ("the line for ", program, " is not: ", expected) else ()
+in same end
+
+(* sleep started, then killed with SIGKILL, then waited for: how it ended *)
+fn _killed_sleep {sleep_len:nat | sleep_len < 100} (sleep: string sleep_len): run_end = let
+  val @(nul | path) = $P.path_of_string_proved(sleep)
+  val @(frozen, view) = $A.barr_freeze(path)
+  val spawned = $P.spawn_inherit_env_unreaped(nul | view,
+    $L.list_vt_cons(text_argument(sleep), $L.list_vt_cons(text_argument("60"), $L.list_vt_nil())),
+    $P.inherit(), $P.inherit(), $P.inherit())
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
 in
-  if text_length(path) > 0 then program_succeeds("env", $L.list_vt_cons(text_argument(path), command))
-  else program_succeeds("env", command)
+  case+ spawned of
+  | ~$R.err(errno) => Run_not_started(errno)
+  | ~$R.ok(started) => let
+      val+ ~$P.spawned_mk(child, input, output, errors) = started
+      val () = $P.pipe_end_close(input)
+      val () = $P.pipe_end_close(output)
+      val () = $P.pipe_end_close(errors)
+      val sent = $P.child_signal(child, $P.signal_kill())
+      val () =
+        (case+ sent of
+         | ~$P.signal_sent() => ()
+         | ~$P.signal_no_process() => println! ("sleep was gone before the signal")
+         | ~$P.signal_not_permitted() => println! ("the signal to sleep was not permitted")
+         | ~$P.signal_unexpected(code) => println! ("the signal to sleep answered ", code))
+    in run_end_of($P.unreaped_wait(child)) end
 end
 
-(* #935: git that cannot be started is a failure of its own, said on standard error, not a run of git
-   that failed. A program found nowhere on PATH is not started; the binary with a PATH that holds no
-   git fails, where the same command with this process's PATH succeeds (the control). Run after the
-   case above, whose planted repositories it uses. A signal that ends git, a failed wait and an
-   unknown waitpid answer are not made here: no test makes them happen deterministically. *)
-fn test_changes_says_when_git_cannot_be_started (): bool = let
-  val not_started = program_succeeds("text-lint-test-no-such-program", $L.list_vt_nil())
-  val with_git = _changes_binary("")
-  val without_git = _changes_binary("PATH=/text-lint-test-no-such-directory")
-  val () = if not_started then println! ("a program found nowhere was reported as run") else ()
-  val () = if ~with_git then println! ("the binary failed with this process's PATH (the control)") else ()
-  val () = if without_git then println! ("the binary succeeded with no git on PATH") else ()
-in
-  ~not_started && with_git && ~without_git
-end
+(* #935: every end of a run of a program is said in one line, with its number and the step to take.
+   A program found nowhere on PATH is not started (ENOENT, 2); sleep killed by SIGKILL (9) is ended
+   by that signal; and the line of every outcome constructor of the process package is the text
+   below, the constructors made here *)
+fn test_changes_says_every_end_of_a_run (): bool =
+  _run_line_is("text-lint-test-no-such-program", run_program("text-lint-test-no-such-program", $L.list_vt_nil()),
+    "text-lint: text-lint-test-no-such-program could not be started, errno 2: check that text-lint-test-no-such-program is installed and on PATH\n")
+  && _run_line_is("sleep", _killed_sleep("sleep"),
+    "text-lint: sleep was ended by signal 9: run the command again, and look for what killed it (the runner's memory or time limit)\n")
+  && _run_line_is("git", run_end_of($P.child_exited(0)), "")
+  && _run_line_is("git", run_end_of($P.child_exited(128)),
+    "text-lint: git exited with status 128: read git's error above and fix what it names\n")
+  && _run_line_is("git", run_end_of($P.child_signaled(15)),
+    "text-lint: git was ended by signal 15: run the command again, and look for what killed it (the runner's memory or time limit)\n")
+  && _run_line_is("git", run_end_of($P.child_wait_failed(4)),
+    "text-lint: waiting for git failed, errno 4: its outcome is not known; run the command again\n")
+  && _run_line_is("git", run_end_of($P.child_wait_unexpected(4991)),
+    "text-lint: waitpid answered 4991 for git, which is neither an exit nor a signal: file a bug of the process package with the status\n")
+  && _run_line_is("git", Run_not_started(13),
+    "text-lint: git could not be started, errno 13: check that git is installed and on PATH\n")
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same
