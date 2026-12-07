@@ -43,7 +43,11 @@ fn _range_argument {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n; sto
 in @(array, used) end
 
 (* The program (a name looked up on PATH) with the arguments (the program's own name is added
-   first), its streams this process's: whether it ran and exited with status 0 *)
+   first), its streams this process's: whether it ran and exited with status 0. Every other
+   outcome is said on standard error in one line, with its number and what to do next: the
+   program could not be started (the errno of the spawn), it exited with another status (its own
+   words are above), a signal ended it, the wait failed (its errno), or waitpid answered a status
+   that is neither an exit nor a signal. *)
 #pub fn program_succeeds {program_len:nat | program_len <= 4096}
   (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
 
@@ -57,7 +61,10 @@ implement program_succeeds (program, arguments) = let
   val () = $A.barr_free($A.barr_thaw(frozen))
 in
   case+ spawned of
-  | ~$R.err(_) => false
+  | ~$R.err(errno) => let
+      val () = prerrln! ("text-lint: ", program, " could not be started, errno ", errno,
+        ": check that ", program, " is installed and on PATH")
+    in false end
   | ~$R.ok(started) => let
       val+ ~$P.spawn_pipes_mk(child, input, output, errors) = started
       val () = $P.pipe_end_close(input)
@@ -65,17 +72,31 @@ in
       val () = $P.pipe_end_close(errors)
     in
       case+ $P.child_wait_outcome(child) of
-      | ~$P.child_exited(code) => code = 0
-      | ~$P.child_signaled(_) => false
-      | ~$P.child_wait_failed(_) => false
-      | ~$P.child_wait_unexpected(_) => false
+      | ~$P.child_exited(code) =>
+        if code = 0 then true
+        else let
+          val () = prerrln! ("text-lint: ", program, " exited with status ", code,
+            ": its own error is above")
+        in false end
+      | ~$P.child_signaled(signal) => let
+          val () = prerrln! ("text-lint: ", program, " was ended by signal ", signal,
+            ": run the command again, and look for what killed it (the runner's memory or time limit)")
+        in false end
+      | ~$P.child_wait_failed(errno) => let
+          val () = prerrln! ("text-lint: waiting for ", program, " failed, errno ", errno,
+            ": its outcome is not known; run the command again")
+        in false end
+      | ~$P.child_wait_unexpected(status) => let
+          val () = prerrln! ("text-lint: waitpid answered ", status, " for ", program,
+            ", which text-lint does not know (neither an exit nor a signal): file a bug of the process package")
+        in false end
     end
 end
 
 (* The diff of the workflow files the pull request changes written to the changes file, from the
    base directory directory[directory_start, directory_stop), the head directory
    head_directory[...], the base commit base[...], the head commit head[...] and the changes file
-   changes[...]: whether both runs of git succeeded (git says why on standard error when not) *)
+   changes[...]: whether both runs of git succeeded (program_succeeds says on standard error how one did not) *)
 #pub fn workflow_changes {directory_location,head_directory_location,base_location,head_location,changes_location:agz}
   {directory_size,head_directory_size,base_size,head_size,changes_size:pos}
   {directory_start,directory_stop:nat | directory_start <= directory_stop; directory_stop <= directory_size; directory_stop - directory_start <= 4096}

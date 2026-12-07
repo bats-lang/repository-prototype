@@ -251,7 +251,7 @@ in
   in
     if written then 0
     else let
-      val () = prerrln! ("text-lint: git could not write the changes file")
+      val () = prerrln! ("text-lint: the changes file was not written (the line above says why)")
     in 1 end
   end
 end

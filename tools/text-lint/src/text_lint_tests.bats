@@ -1120,6 +1120,39 @@ in
   planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
 end
 
+(* The binary dist/debug/text_lint changes, run through env with PATH set to path when it is not
+   empty, on the planted repositories of the case above (HEAD of base is the base commit, and
+   FETCH_HEAD is the head after the tool's own fetch): whether it succeeded *)
+fn _changes_binary {path_len:nat | path_len < 100} (path: string path_len): bool = let
+  val command =
+    $L.list_vt_cons(text_argument("dist/debug/text_lint"),
+    $L.list_vt_cons(text_argument("changes"),
+    $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"),
+    $L.list_vt_cons(text_argument("../head"),
+    $L.list_vt_cons(text_argument("HEAD"),
+    $L.list_vt_cons(text_argument("FETCH_HEAD"),
+    $L.list_vt_cons(text_argument("../binary.diff"), $L.list_vt_nil())))))))
+in
+  if text_length(path) > 0 then program_succeeds("env", $L.list_vt_cons(text_argument(path), command))
+  else program_succeeds("env", command)
+end
+
+(* #935: git that cannot be started is a failure of its own, said on standard error, not a run of git
+   that failed. A program found nowhere on PATH is not started; the binary with a PATH that holds no
+   git fails, where the same command with this process's PATH succeeds (the control). Run after the
+   case above, whose planted repositories it uses. A signal that ends git, a failed wait and an
+   unknown waitpid answer are not made here: no test makes them happen deterministically. *)
+fn test_changes_says_when_git_cannot_be_started (): bool = let
+  val not_started = program_succeeds("text-lint-test-no-such-program", $L.list_vt_nil())
+  val with_git = _changes_binary("")
+  val without_git = _changes_binary("PATH=/text-lint-test-no-such-directory")
+  val () = if not_started then println! ("a program found nowhere was reported as run") else ()
+  val () = if ~with_git then println! ("the binary failed with this process's PATH (the control)") else ()
+  val () = if without_git then println! ("the binary succeeded with no git on PATH") else ()
+in
+  ~not_started && with_git && ~without_git
+end
+
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same
    when the pull_request trigger is added by the change itself *)
