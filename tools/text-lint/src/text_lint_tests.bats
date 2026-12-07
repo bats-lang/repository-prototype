@@ -10,6 +10,7 @@
 #use builder as B
 #use list as L
 #use process as P
+#use file as F
 #use result as R
 
 staload "changes.sats"
@@ -1176,6 +1177,57 @@ fn test_changes_says_every_end_of_a_run (): bool =
     "text-lint: waitpid answered 4991 for git, which is neither an exit nor a signal: file a bug of the process package with the status\n")
   && _run_line_is("git", Run_not_started(13),
     "text-lint: git could not be started, errno 13: check that git is installed and on PATH\n")
+
+(* #935: the binary says on standard error that git could not be started and that the changes file
+   was not written, and exits 1. dist/debug/text_lint (made by bats build) runs through env with a
+   PATH that holds no git, its standard error sent to build/text-lint-no-git.err; git never starts,
+   so its five arguments are any text under build/ and no repository is needed *)
+fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "build/text-lint-no-git.err")
+  val () = $B.put_char(path, 0)
+  val @(path_array, _) = $B.to_arr(path)
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  val opened = $F.file_open(path_view, 524288, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+  val ending =
+    (case+ opened of
+     | ~$R.err(_) => Run_not_started(0)
+     | ~$R.ok(fd) => run_program_with("env",
+         $L.list_vt_cons(text_argument("PATH=/text-lint-test-no-such-directory"),
+         $L.list_vt_cons(text_argument("dist/debug/text_lint"),
+         $L.list_vt_cons(text_argument("changes"),
+         $L.list_vt_cons(text_argument("build/text-lint-no-git-base"),
+         $L.list_vt_cons(text_argument("build/text-lint-no-git-head"),
+         $L.list_vt_cons(text_argument("build/text-lint-no-git-base-commit"),
+         $L.list_vt_cons(text_argument("build/text-lint-no-git-head-commit"),
+         $L.list_vt_cons(text_argument("build/text-lint-no-git.diff"), $L.list_vt_nil())))))))),
+         $P.inherit_fd(fd))): run_end
+  val exited_one = (case+ ending of | Run_exited(code) => code = 1 | _ => false): bool
+  val () =
+    (if exited_one then ()
+     else let
+       val got = $B.sized_rope_create()
+       val () = put_run_end("dist/debug/text_lint", ending, got)
+       val () = println! ("dist/debug/text_lint did not exit with status 1; its end:")
+     in print_rope(got) end)
+  val @(read_ok, error_array, error_len) = _file("build/text-lint-no-git.err")
+  val @(error_frozen, error_view) = $A.freeze<byte>(error_array)
+  val expected = "text-lint: git could not be started, errno 2: check that git is installed and on PATH\ntext-lint: the changes file was not written (the line above says why)\n"
+  val expected_len = text_length(expected)
+  val same =
+    (if error_len = expected_len then _equal_from(error_view, error_len, 0, expected, 0) else false): bool
+  val () =
+    (if same then ()
+     else let
+       val () = println! ("the standard error of dist/debug/text_lint was not the two lines; it was:")
+     in print_range(error_view, 0, error_len) end)
+  val () = $A.drop<byte>(error_frozen, error_view)
+  val () = $A.free<byte>($A.thaw<byte>(error_frozen))
+in
+  exited_one && read_ok && same
+end
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same

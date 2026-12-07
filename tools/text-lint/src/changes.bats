@@ -45,7 +45,8 @@ in @(array, used) end
 (* How a run of a program ended, each outcome its own constructor: it exited with status 0; it could
    not be started (the spawn's errno); it exited with another status; a signal ended it (the
    signal's number); the wait for it failed (the errno); or waitpid answered a status that is neither
-   an exit nor a signal. Every caller matches all six (case+). *)
+   an exit nor a signal. _put_what and _put_step match every constructor, so an end added without
+   words or without a step does not type-check. *)
 #pub datatype run_end =
   | Run_succeeded of ()
   | Run_not_started of (int)
@@ -135,45 +136,36 @@ implement put_run_end (program, ending, out) =
     in $B.sized_rope_bput(out, "\n") end
 
 (* The program (a name looked up on PATH) run with the arguments (the program's own name is added
-   first), its streams this process's, and waited for: how it ended *)
-#pub fn run_program {program_len:nat | program_len <= 4096}
-  (program: string program_len, arguments: $L.listv($P.arg_entry)): run_end
+   first), its standard input and output this process's and its standard error the stream given
+   (the process package's config: inherit, or inherit_fd of an open file), and waited for: how it
+   ended *)
+#pub fn run_program_with {program_len:nat | program_len <= 4096}
+  (program: string program_len, arguments: $L.listv($P.arg_entry), errors: $P.stream_config(false)): run_end
 
-implement run_program (program, arguments) = let
+implement run_program_with (program, arguments, errors) = let
   val @(nul | path) = $P.path_of_string_proved(program)
   val @(frozen, view) = $A.barr_freeze(path)
   val spawned = $P.spawn_inherit_env_with_proved(nul | view,
     $L.list_vt_cons(text_argument(program), arguments), $L.list_vt_nil(),
-    $P.inherit(), $P.inherit(), $P.inherit())
+    $P.inherit(), $P.inherit(), errors)
   val () = $A.cborrow_drop(frozen, view)
   val () = $A.barr_free($A.barr_thaw(frozen))
 in
   case+ spawned of
   | ~$R.err(errno) => Run_not_started(errno)
   | ~$R.ok(started) => let
-      val+ ~$P.spawn_pipes_mk(child, input, output, errors) = started
+      val+ ~$P.spawn_pipes_mk(child, input, output, error_end) = started
       val () = $P.pipe_end_close(input)
       val () = $P.pipe_end_close(output)
-      val () = $P.pipe_end_close(errors)
+      val () = $P.pipe_end_close(error_end)
     in run_end_of($P.child_wait_outcome(child)) end
 end
 
-fun _prerr_range {l:agz}{n:pos}{i,stop:nat | i <= stop; stop <= n} .<stop - i>.
-  (bytes: !$A.borrow(byte, l, n), i: int i, stop: int stop): void =
-  if i >= stop then ()
-  else let
-    val () = prerr_char(int2char0(byte2int0($A.read<byte>(bytes, i))))
-  in _prerr_range(bytes, i + 1, stop) end
+(* run_program_with, its standard error this process's *)
+#pub fn run_program {program_len:nat | program_len <= 4096}
+  (program: string program_len, arguments: $L.listv($P.arg_entry)): run_end
 
-fun _prerr_chunks {chunk_count:nat} .<chunk_count>. (chunks: $B.rope_sized_list(chunk_count)): void =
-  case+ chunks of
-  | ~$B.rope_sized_nil() => ()
-  | ~$B.rope_sized_cons(chunk, used, rest) => let
-      val @(frozen, view) = $A.freeze<byte>(chunk)
-      val () = _prerr_range(view, 0, used)
-      val () = $A.drop<byte>(frozen, view)
-      val () = $A.free<byte>($A.thaw<byte>(frozen))
-    in _prerr_chunks(rest) end
+implement run_program (program, arguments) = run_program_with(program, arguments, $P.inherit())
 
 (* run_program, and its line (put_run_end) on standard error when it did not succeed: whether it
    succeeded *)
@@ -184,7 +176,7 @@ implement program_succeeds (program, arguments) = let
   val ending = run_program(program, arguments)
   val line = $B.sized_rope_create()
   val () = put_run_end(program, ending, line)
-  val () = _prerr_chunks($B.sized_rope_chunks(line))
+  val () = print_rope_to(Standard_error(), line)
 in
   case+ ending of
   | Run_succeeded() => true

@@ -39,18 +39,27 @@ fun _put_range {l:agz}{n:pos}{i,stop:nat | i <= stop; stop <= n}
 
 implement put_range (bytes, start, stop, out) = _put_range(bytes, start, stop, out)
 
+(* The stream a text is written to. Every writer matches both (case+). *)
+#pub datatype output_stream =
+  | Standard_output
+  | Standard_error
+
 fun _print_range {l:agz}{n:pos}{i,stop:nat | i <= stop; stop <= n} .<stop - i>.
-  (bytes: !$A.borrow(byte, l, n), i: int i, stop: int stop): void =
+  (stream: output_stream, bytes: !$A.borrow(byte, l, n), i: int i, stop: int stop): void =
   if i >= stop then ()
   else let
-    val () = print_char(int2char0(byte2int0($A.read<byte>(bytes, i))))
-  in _print_range(bytes, i + 1, stop) end
+    val c = int2char0(byte2int0($A.read<byte>(bytes, i)))
+    val () =
+      (case+ stream of
+       | Standard_output() => print_char(c)
+       | Standard_error() => prerr_char(c))
+  in _print_range(stream, bytes, i + 1, stop) end
 
 (* bytes[start, stop) to standard output *)
 #pub fn print_range {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n}
   (bytes: !$A.borrow(byte, l, n), start: int start, stop: int stop): void
 
-implement print_range (bytes, start, stop) = _print_range(bytes, start, stop)
+implement print_range (bytes, start, stop) = _print_range(Standard_output(), bytes, start, stop)
 
 fun _find_byte {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
   (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i, wanted: int)
@@ -157,20 +166,25 @@ implement read_file (path, path_len, out) =
     in @(ended, "") end
 
 fun _print_chunks {chunk_count:nat} .<chunk_count>.
-  (chunks: $B.rope_sized_list(chunk_count)): void =
+  (stream: output_stream, chunks: $B.rope_sized_list(chunk_count)): void =
   case+ chunks of
   | ~$B.rope_sized_nil() => ()
   | ~$B.rope_sized_cons(chunk, used, rest) => let
       val @(frozen, view) = $A.freeze<byte>(chunk)
-      val () = _print_range(view, 0, used)
+      val () = _print_range(stream, view, 0, used)
       val () = $A.drop<byte>(frozen, view)
       val () = $A.free<byte>($A.thaw<byte>(frozen))
-    in _print_chunks(rest) end
+    in _print_chunks(stream, rest) end
+
+(* The rope's text to the stream *)
+#pub fn print_rope_to (stream: output_stream, text: $B.sized_rope): void
+
+implement print_rope_to (stream, text) = _print_chunks(stream, $B.sized_rope_chunks(text))
 
 (* The rope's text to standard output *)
 #pub fn print_rope (text: $B.sized_rope): void
 
-implement print_rope (text) = _print_chunks($B.sized_rope_chunks(text))
+implement print_rope (text) = print_rope_to(Standard_output(), text)
 
 (* The rope's text dropped *)
 #pub fn discard_rope (text: $B.sized_rope): void
