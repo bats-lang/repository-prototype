@@ -206,81 +206,117 @@ implement read_file (p, m, out) =
    Processes
    ============================================================ *)
 
-(* A program on PATH (or a path), with its arguments and the NAME=VALUE
-   entries of extra added to the environment, the streams shared with this
-   process: its exit status, or ~1 when it could not be run *)
-#pub fn run_with {program_len:nat | program_len < 524288}
-  (program: string program_len, argv: $L.listv($P.arg_entry), extra: $L.listv($P.arg_entry)): int
+fun _print_chunks {chunk_count:nat} .<chunk_count>.
+  (chunks: $B.rope_sized_list(chunk_count)): void =
+  case+ chunks of
+  | ~$B.rope_sized_nil() => ()
+  | ~$B.rope_sized_cons(chunk, used, rest) => let
+      val @(frozen, view) = $A.freeze<byte>(chunk)
+      val () = print_range(view, 0, used)
+      val () = $A.drop<byte>(frozen, view)
+      val () = $A.free<byte>($A.thaw<byte>(frozen))
+    in _print_chunks(rest) end
 
-implement run_with (program, argv, extra) = let
-  val @(nul | path) = $P.path_of_string_proved(program)
-  val @(frozen, view) = $A.barr_freeze(path)
-  val spawned = $P.spawn_inherit_env_with_proved(nul | view, argv, extra, $P.inherit(), $P.inherit(), $P.inherit())
-  val () = $A.cborrow_drop(frozen, view)
-  val () = $A.barr_free($A.barr_thaw(frozen))
-in
-  case+ spawned of
-  | ~$R.ok(spawned_process) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = spawned_process
-      val () = $P.pipe_end_close(sin_p)
-      val () = $P.pipe_end_close(sout_p)
-      val () = $P.pipe_end_close(serr_p)
-    in case+ $P.child_wait(child) of | ~$R.ok(n) => n | ~$R.err(_) => ~1 end
-  | ~$R.err(_) => ~1
-end
+(* The rope's text to standard output *)
+#pub fn print_rope (text: $B.sized_rope): void
 
-(* As run_with, the standard output read into out; the errors are shared.
-   The read end is closed before the wait, so a child that wrote more than
-   the buffer holds ends on a broken pipe and is not waited for forever. *)
-#pub fn capture_with {program_len:nat | program_len < 524288}
-  (program: string program_len, argv: $L.listv($P.arg_entry), extra: $L.listv($P.arg_entry),
-   out: !$B.builder(0) >> $B.builder_v): @(int, read_end)
+implement print_rope (text) = _print_chunks($B.sized_rope_chunks(text))
 
-implement capture_with (program, argv, extra, out) = let
-  val @(nul | path) = $P.path_of_string_proved(program)
-  val @(frozen, view) = $A.barr_freeze(path)
-  val spawned = $P.spawn_inherit_env_with_proved(nul | view, argv, extra, $P.inherit(), $P.pipe_new(), $P.inherit())
-  val () = $A.cborrow_drop(frozen, view)
-  val () = $A.barr_free($A.barr_thaw(frozen))
-in
-  case+ spawned of
-  | ~$R.ok(spawned_process) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = spawned_process
-      val () = $P.pipe_end_close(sin_p)
-      val () = $P.pipe_end_close(serr_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val ended = _drain(out_fd, out)
-      val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-      val status = (case+ $P.child_wait(child) of | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
-    in @(status, ended) end
-  | ~$R.err(_) => @(~1, Read_whole())
-end
+(* The rope's text dropped *)
+#pub fn discard_rope (text: $B.sized_rope): void
 
-(* As capture_with, but the standard error is read into out and the standard output is shared
-   (the pin checker, bats-lang/repository-prototype#405: its failures are on its standard error) *)
-#pub fn capture_error_with {program_len:nat | program_len < 524288}
-  (program: string program_len, argv: $L.listv($P.arg_entry), extra: $L.listv($P.arg_entry),
-   out: !$B.builder(0) >> $B.builder_v): @(int, read_end)
+implement discard_rope (text) = $B.rope_sized_list_free($B.sized_rope_chunks(text))
 
-implement capture_error_with (program, argv, extra, out) = let
-  val @(nul | path) = $P.path_of_string_proved(program)
-  val @(frozen, view) = $A.barr_freeze(path)
-  val spawned = $P.spawn_inherit_env_with_proved(nul | view, argv, extra, $P.inherit(), $P.inherit(), $P.pipe_new())
-  val () = $A.cborrow_drop(frozen, view)
-  val () = $A.barr_free($A.barr_thaw(frozen))
-in
-  case+ spawned of
-  | ~$R.ok(spawned_process) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = spawned_process
-      val () = $P.pipe_end_close(sin_p)
-      val () = $P.pipe_end_close(sout_p)
-      val+ ~$P.pipe_fd(err_fd) = serr_p
-      val ended = _drain(err_fd, out)
-      val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
-      val status = (case+ $P.child_wait(child) of | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
-    in @(status, ended) end
-  | ~$R.err(_) => @(~1, Read_whole())
-end
+(* The chunks appended to out, then freed: Read_whole, or Read_too_long at the first chunk that
+   would take the builder past its capacity (nothing is cut) *)
+fun _into {chunk_count:nat}{m:nat | m <= 524288} .<chunk_count>.
+  (chunks: $B.rope_sized_list(chunk_count), out: !$B.builder(m) >> $B.builder_v): read_end =
+  case+ chunks of
+  | ~$B.rope_sized_nil() => Read_whole()
+  | ~$B.rope_sized_cons(chunk, used, rest) =>
+    if $B.length(out) + used > 524288 then let
+      val () = $A.free<byte>(chunk)
+      val () = $B.rope_sized_list_free(rest)
+    in Read_too_long() end
+    else let
+      val @(frozen, view) = $A.freeze<byte>(chunk)
+      val () = _put_range(view, 0, used, out)
+      val () = $A.drop<byte>(frozen, view)
+      val () = $A.free<byte>($A.thaw<byte>(frozen))
+    in _into(rest, out) end
+
+(* Whether the read of an output ended whole *)
+#pub fn is_whole (ended: read_end): bool
+
+implement is_whole (ended) =
+  case+ ended of
+  | Read_whole() => true
+  | Read_too_long() => false
+  | Read_failed() => false
+
+(* A program on PATH (or a path) run with the arguments (the program is argv[0] as process's
+   run_or_fail adds it): its standard output read into out. A run that did not succeed prints
+   process's one message for how it ended (run_failure_message) on standard output and is
+   Read_failed. *)
+#pub fn run_into {program_len:nat | program_len < 524288}
+  (program: string program_len, argv: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): read_end
+
+implement run_into (program, argv, out) =
+  case+ $P.run_or_fail(program, argv) of
+  | ~$R.ok(output) => _into($B.sized_rope_chunks(output), out)
+  | ~$R.err(failure) => let
+      val () = print_rope($P.run_failure_message(failure))
+    in Read_failed() end
+
+(* A program on PATH (or a path) run with the arguments, its standard output dropped: whether it
+   succeeded; a run that did not prints process's one message for how it ended on standard output *)
+#pub fn run_ok {program_len:nat | program_len < 524288}
+  (program: string program_len, argv: $L.listv($P.arg_entry)): bool
+
+implement run_ok (program, argv) =
+  case+ $P.run_or_fail(program, argv) of
+  | ~$R.ok(output) => let
+      val () = discard_rope(output)
+    in true end
+  | ~$R.err(failure) => let
+      val () = print_rope($P.run_failure_message(failure))
+    in false end
+
+(* The status of an end that is an exit, ~1 for every other end *)
+#pub fn exit_status_of (ending: !$P.run_end): int
+
+implement exit_status_of (ending) =
+  case+ ending of
+  | $P.run_not_started(_) => ~1
+  | $P.run_exited(status) => status
+  | $P.run_signaled(_) => ~1
+  | $P.run_wait_failed(_) => ~1
+  | $P.run_wait_unexpected(_) => ~1
+  | $P.run_output_failed(_) => ~1
+  | $P.run_output_too_long() => ~1
+  | $P.run_output_unexpected(_) => ~1
+
+(* A program on PATH (or a path) run with the arguments, for a caller that judges how it exited (a
+   test of a tool that is to fail): its exit status, and its standard output read into out
+   whether it exited 0 or not. A run that did not end in an exit (it did not start, a signal ended
+   it, the wait or the read failed) prints process's one message on standard output and is
+   @(~1, Read_failed()). *)
+#pub fn run_keeping {program_len:nat | program_len < 524288}
+  (program: string program_len, argv: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): @(int, read_end)
+
+implement run_keeping (program, argv, out) =
+  case+ $P.run_or_fail_keeping_output(program, argv) of
+  | ~$R.ok(output) => @(0, _into($B.sized_rope_chunks(output), out))
+  | ~$R.err(~$P.run_failure_with_output_mk(command, ending, output, error_text)) => let
+      val status = exit_status_of(ending)
+    in
+      if status >= 0 then let
+        val () = discard_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, $B.sized_rope_create(), error_text)))
+      in @(status, _into($B.sized_rope_chunks(output), out)) end
+      else let
+        val () = print_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, output, error_text)))
+      in @(~1, Read_failed()) end
+    end
 
 (* ============================================================
    Hashes
@@ -518,14 +554,6 @@ implement args3 (first, second, third) = $L.list_vt_cons(first, args2(second, th
 #pub fn args4 (first: $P.arg_entry, second: $P.arg_entry, third: $P.arg_entry, fourth: $P.arg_entry): $L.listv($P.arg_entry)
 
 implement args4 (first, second, third, fourth) = $L.list_vt_cons(first, args3(second, third, fourth))
-
-(* program with the arguments, whose first is the program's own name: its
-   status, ~1 when it could not be run *)
-#pub fn run_program {program_len:nat | program_len < 4096}
-  (prog: string program_len, args: $L.listv($P.arg_entry)): int
-
-implement run_program (prog, args) =
-  run_with(prog, $L.list_vt_cons(arg_text(prog), args), no_arguments())
 
 (* Two texts joined, as one argument *)
 #pub fn join_text2 {first_len,second_len:nat | first_len < 4096; second_len < 4096}

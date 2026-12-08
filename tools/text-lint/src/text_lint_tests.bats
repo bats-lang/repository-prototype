@@ -809,14 +809,9 @@ fn _verdict_number (judged: verdict): int =
   | Failed() => 1
   | Not_judged() => 2
 
-(* Whether verdict_of judges the end of a run of bats as the number (_verdict_number) and says
-   the text (nothing for an end it judges) *)
-fn _verdict_is {expected_len:nat} (ending: run_end, number: int, expected: string expected_len): bool = let
-  val said = $B.sized_rope_create()
-  val judged = _verdict_number(verdict_of("bats", ending, said))
-  val same = _rope_is(said, expected)
-  val () = if ~same then println! ("verdict_of does not say: ", expected) else ()
-in judged = number && same end
+(* Whether verdict_of judges the run that ended as ending as the number (_verdict_number) *)
+fn _verdict_is (ending: $P.run_end, number: int): bool =
+  _verdict_number(verdict_of($P.run_failure_mk($B.sized_rope_create(), ending, $B.sized_rope_create()))) = number
 
 $UNITTEST.run begin
 
@@ -1224,7 +1219,7 @@ fn _planted_git {name_len:nat | name_len < 100}
   val () = $B.bput(directory, name)
   val @(directory_array, directory_used) = $B.to_arr(directory)
 in
-  program_succeeds("git",
+  run_ok("git",
     $L.list_vt_cons(text_argument("-C"),
     $L.list_vt_cons(@(directory_array, directory_used),
     $L.list_vt_cons(text_argument("-c"),
@@ -1265,16 +1260,16 @@ in written end
    (git log --output); workflow_changes runs in base with the head checkout at ../head *)
 fn test_changes_are_the_pull_request_s_from_the_merge_base (): bool = let
   val planted =
-    program_succeeds("rm", $L.list_vt_cons(text_argument("-rf"), $L.list_vt_cons(text_argument("build/text-lint-changes-test"), $L.list_vt_nil())))
-    && program_succeeds("mkdir", $L.list_vt_cons(text_argument("-p"),
+    run_ok("rm", $L.list_vt_cons(text_argument("-rf"), $L.list_vt_cons(text_argument("build/text-lint-changes-test"), $L.list_vt_nil())))
+    && run_ok("mkdir", $L.list_vt_cons(text_argument("-p"),
          $L.list_vt_cons(text_argument("build/text-lint-changes-test/base/.github/workflows"), $L.list_vt_nil())))
-    && program_succeeds("git", $L.list_vt_cons(text_argument("init"), $L.list_vt_cons(text_argument("-q"),
+    && run_ok("git", $L.list_vt_cons(text_argument("init"), $L.list_vt_cons(text_argument("-q"),
          $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"), $L.list_vt_nil()))))
     && _planted_file("base", ".github/workflows/pull.yml", "name: pull\non: pull_request\n")
     && _planted_file("base", ".github/workflows/main.yml", "name: main\non: pull_request\n")
     && _planted_file("base", "README", "the planted repository\n")
     && _planted_commit("base")
-    && program_succeeds("git", $L.list_vt_cons(text_argument("clone"), $L.list_vt_cons(text_argument("-q"),
+    && run_ok("git", $L.list_vt_cons(text_argument("clone"), $L.list_vt_cons(text_argument("-q"),
          $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"),
          $L.list_vt_cons(text_argument("build/text-lint-changes-test/head"), $L.list_vt_nil())))))
     && _planted_file("head", ".github/workflows/pull.yml", "name: pull\non: schedule\n")
@@ -1331,112 +1326,28 @@ in
   planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
 end
 
-(* Whether the line put_run_end makes for the program and the end is the text *)
-fn _run_line_is {program_len,expected_len:nat} (program: string program_len, ending: run_end, expected: string expected_len): bool = let
-  val line = $B.sized_rope_create()
-  val () = put_run_end(program, ending, line)
-  val same = _rope_is(line, expected)
-  val () = if ~same then println! ("the line for ", program, " is not: ", expected) else ()
-in same end
-
-(* sleep started, then killed with SIGKILL, then waited for: how it ended *)
-fn _killed_sleep {sleep_len:nat | sleep_len < 100} (sleep: string sleep_len): run_end = let
-  val @(nul | path) = $P.path_of_string_proved(sleep)
-  val @(frozen, view) = $A.barr_freeze(path)
-  val spawned = $P.spawn_inherit_env_unreaped(nul | view,
-    $L.list_vt_cons(text_argument(sleep), $L.list_vt_cons(text_argument("60"), $L.list_vt_nil())),
-    $P.inherit(), $P.inherit(), $P.inherit())
-  val () = $A.cborrow_drop(frozen, view)
-  val () = $A.barr_free($A.barr_thaw(frozen))
-in
-  case+ spawned of
-  | ~$R.err(errno) => Run_not_started(errno)
-  | ~$R.ok(started) => let
-      val+ ~$P.spawned_mk(child, input, output, errors) = started
-      val () = $P.pipe_end_close(input)
-      val () = $P.pipe_end_close(output)
-      val () = $P.pipe_end_close(errors)
-      val sent = $P.child_signal(child, $P.signal_kill())
-      val () =
-        (case+ sent of
-         | ~$P.signal_sent() => ()
-         | ~$P.signal_no_process() => println! ("sleep was gone before the signal")
-         | ~$P.signal_not_permitted() => println! ("the signal to sleep was not permitted")
-         | ~$P.signal_unexpected(code) => println! ("the signal to sleep answered ", code))
-    in run_end_of($P.unreaped_wait(child)) end
-end
-
-(* #935: every end of a run of a program is said in one line, with its number and the step to take.
-   A program found nowhere on PATH is not started (ENOENT, 2); sleep killed by SIGKILL (9) is ended
-   by that signal; and the line of every outcome constructor of the process package is the text
-   below, the constructors made here *)
-fn test_changes_says_every_end_of_a_run (): bool =
-  _run_line_is("text-lint-test-no-such-program", run_program("text-lint-test-no-such-program", $L.list_vt_nil()),
-    "text-lint: text-lint-test-no-such-program could not be started, errno 2: check that text-lint-test-no-such-program is installed and on PATH\n")
-  && _run_line_is("sleep", _killed_sleep("sleep"),
-    "text-lint: sleep was ended by signal 9: run the command again, and look for what killed it (the runner's memory or time limit)\n")
-  && _run_line_is("git", run_end_of($P.child_exited(0)), "")
-  && _run_line_is("git", run_end_of($P.child_exited(128)),
-    "text-lint: git exited with status 128: read git's error above and fix what it names\n")
-  && _run_line_is("git", run_end_of($P.child_signaled(15)),
-    "text-lint: git was ended by signal 15: run the command again, and look for what killed it (the runner's memory or time limit)\n")
-  && _run_line_is("git", run_end_of($P.child_wait_failed(4)),
-    "text-lint: waiting for git failed, errno 4: its outcome is not known; run the command again\n")
-  && _run_line_is("git", run_end_of($P.child_wait_unexpected(4991)),
-    "text-lint: waitpid answered 4991 for git, which is neither an exit nor a signal: file a bug of the process package with the status\n")
-  && _run_line_is("git", Run_not_started(13),
-    "text-lint: git could not be started, errno 13: check that git is installed and on PATH\n")
-
 (* #935: the binary says on standard error that git could not be started and that the changes file
    was not written, and exits 1. dist/debug/text_lint (made by bats build) runs through env with a
-   PATH that holds no git, its standard error sent to build/text-lint-no-git.err; git never starts,
-   so its five arguments are any text under build/ and no repository is needed *)
-fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool = let
-  var path : $B.builder(0) = $B.create()
-  val () = $B.bput(path, "build/text-lint-no-git.err")
-  val () = $B.put_char(path, 0)
-  val @(path_array, _) = $B.to_arr(path)
-  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
-  val opened = $F.file_open(path_view, 524288, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
-  val () = $A.drop<byte>(path_frozen, path_view)
-  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
-  val ending =
-    (case+ opened of
-     | ~$R.err(_) => Run_not_started(0)
-     | ~$R.ok(fd) => run_program_with("env",
-         $L.list_vt_cons(text_argument("PATH=/text-lint-test-no-such-directory"),
-         $L.list_vt_cons(text_argument("dist/debug/text_lint"),
-         $L.list_vt_cons(text_argument("changes"),
-         $L.list_vt_cons(text_argument("build/text-lint-no-git-base"),
-         $L.list_vt_cons(text_argument("build/text-lint-no-git-head"),
-         $L.list_vt_cons(text_argument("build/text-lint-no-git-base-commit"),
-         $L.list_vt_cons(text_argument("build/text-lint-no-git-head-commit"),
-         $L.list_vt_cons(text_argument("build/text-lint-no-git.diff"), $L.list_vt_nil())))))))),
-         $P.inherit_fd(fd))): run_end
-  val exited_one = (case+ ending of | Run_exited(code) => code = 1 | _ => false): bool
-  val () =
-    (if exited_one then ()
-     else let
-       val got = $B.sized_rope_create()
-       val () = put_run_end("dist/debug/text_lint", ending, got)
-       val () = println! ("dist/debug/text_lint did not exit with status 1; its end:")
-     in print_rope(got) end)
-  val @(read_ok, error_array, error_len) = _file("build/text-lint-no-git.err")
-  val @(error_frozen, error_view) = $A.freeze<byte>(error_array)
-  val expected = "text-lint: git could not be started, errno 2: check that git is installed and on PATH\ntext-lint: the changes file was not written (the line above says why)\n"
-  val expected_len = text_length(expected)
-  val same =
-    (if error_len = expected_len then _equal_from(error_view, error_len, 0, expected, 0) else false): bool
-  val () =
-    (if same then ()
-     else let
-       val () = println! ("the standard error of dist/debug/text_lint was not the two lines; it was:")
-     in print_range(error_view, 0, error_len) end)
-  val () = $A.drop<byte>(error_frozen, error_view)
-  val () = $A.free<byte>($A.thaw<byte>(error_frozen))
-in
-  exited_one && read_ok && same
-end
+   PATH that holds no git; git never starts, so its five arguments are any text under build/ and no
+   repository is needed. The first lines are process's one message for a run that could not start
+   (the command, errno 2, its standard error, the step to take) *)
+fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool =
+  case+ $P.run_or_fail_keeping_output("env",
+    $L.list_vt_cons(text_argument("PATH=/text-lint-test-no-such-directory"),
+    $L.list_vt_cons(text_argument("dist/debug/text_lint"),
+    $L.list_vt_cons(text_argument("changes"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-base"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-head"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-base-commit"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-head-commit"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git.diff"), $L.list_vt_nil()))))))))) of
+  | ~$R.ok(output) => let
+      val () = discard_rope(output)
+      val () = println! ("dist/debug/text_lint exited with status 0 and it was to exit with status 1")
+    in false end
+  | ~$R.err(~$P.run_failure_with_output_mk(command, ending, output, error_text)) => let
+      val () = discard_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, output, $B.sized_rope_create())))
+    in _rope_is(error_text, "git -C build/text-lint-no-git-base fetch --quiet --no-tags build/text-lint-no-git-head HEAD failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\ntext-lint: the changes file was not written (the message above says why)\n") end
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same
@@ -1598,58 +1509,28 @@ fn test_review_says_every_finding (): bool =
   && _finding_is(Path_too_long(),
     "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
 
-(* #940: the verdict of each end of a run, the ends no run of a test gives built here: a success
-   passed; an exit or a signal failed, with no line (the run's output is not shown, so a line
-   pointing at it would name nothing); the rest are not judged, each with put_run_end's line *)
-fn test_review_judges_every_end_of_a_run (): bool =
-  _verdict_is(Run_succeeded(), 0, "")
-  && _verdict_is(Run_exited(1), 1, "")
-  && _verdict_is(Run_signaled(9), 1, "")
-  && _verdict_is(Run_not_started(2), 2,
-    "text-lint: bats could not be started, errno 2: check that bats is installed and on PATH\n")
-  && _verdict_is(Run_wait_failed(4), 2,
-    "text-lint: waiting for bats failed, errno 4: its outcome is not known; run the command again\n")
-  && _verdict_is(Run_wait_unexpected(4991), 2,
-    "text-lint: waitpid answered 4991 for bats, which is neither an exit nor a signal: file a bug of the process package with the status\n")
-  && _verdict_is(Run_directory_failed(2), 2,
-    "text-lint: bats could not enter its directory, errno 2: check that the directory is there, relative to the one text-lint runs in\n")
+(* #940: the verdict of each end of a failed run, the ends no run of a test gives built here: an exit
+   or a signal failed, with no line (the run's output is not shown, so a line pointing at it would
+   name nothing); the rest are not judged, each with process's message on standard error *)
+fn test_review_judges_every_end_of_a_failed_run (): bool =
+  _verdict_is($P.run_exited(1), 1)
+  && _verdict_is($P.run_exited(124), 1)
+  && _verdict_is($P.run_exited(125), 2)
+  && _verdict_is($P.run_exited(126), 2)
+  && _verdict_is($P.run_exited(127), 2)
+  && _verdict_is($P.run_signaled(9), 1)
+  && _verdict_is($P.run_not_started(2), 2)
+  && _verdict_is($P.run_wait_failed(4), 2)
+  && _verdict_is($P.run_wait_unexpected(4991), 2)
+  && _verdict_is($P.run_output_failed(5), 2)
+  && _verdict_is($P.run_output_too_long(), 2)
+  && _verdict_is($P.run_output_unexpected(3), 2)
 
-(* #940: program_succeeds for real runs (true, false, a program found nowhere), and end_succeeded,
-   which it calls, for every end *)
-fn test_program_succeeds_only_for_a_success (): bool =
-  program_succeeds("true", $L.list_vt_nil())
-  && ~program_succeeds("false", $L.list_vt_nil())
-  && ~program_succeeds("text-lint-test-no-such-program", $L.list_vt_nil())
-  && end_succeeded("git", Run_succeeded())
-  && ~end_succeeded("git", Run_not_started(2))
-  && ~end_succeeded("git", Run_exited(1))
-  && ~end_succeeded("git", Run_signaled(9))
-  && ~end_succeeded("git", Run_wait_failed(4))
-  && ~end_succeeded("git", Run_wait_unexpected(4991))
-  && ~end_succeeded("git", Run_directory_failed(2))
-
-(* #940: a run in a directory that is not there is said with its errno (ENOENT, 2), and so is a
-   program found nowhere in one that is *)
-fn test_a_run_in_a_directory_says_how_it_failed (): bool = let
-  var missing : $B.builder(0) = $B.create()
-  val () = $B.bput(missing, "tests/review/no-such-directory")
-  val @(missing_array, missing_len) = $B.to_arr(missing)
-  val @(missing_frozen, missing_view) = $A.freeze<byte>(missing_array)
-  val not_entered = run_in_directory(missing_view, 0, missing_len, "true", $L.list_vt_nil())
-  val () = $A.drop<byte>(missing_frozen, missing_view)
-  val () = $A.free<byte>($A.thaw<byte>(missing_frozen))
-  var there : $B.builder(0) = $B.create()
-  val () = $B.bput(there, "tests/review")
-  val @(there_array, there_len) = $B.to_arr(there)
-  val @(there_frozen, there_view) = $A.freeze<byte>(there_array)
-  val not_started = run_in_directory(there_view, 0, there_len, "text-lint-test-no-such-program", $L.list_vt_nil())
-  val () = $A.drop<byte>(there_frozen, there_view)
-  val () = $A.free<byte>($A.thaw<byte>(there_frozen))
-in
-  _run_line_is("true", not_entered,
-    "text-lint: true could not enter its directory, errno 2: check that the directory is there, relative to the one text-lint runs in\n")
-  && _run_line_is("text-lint-test-no-such-program", not_started,
-    "text-lint: text-lint-test-no-such-program could not be started, errno 2: check that text-lint-test-no-such-program is installed and on PATH\n")
-end
+(* #937: run_ok for real runs: true, false, and a program found nowhere on PATH (not started, ENOENT,
+   which process's message says on standard error) *)
+fn test_run_ok_only_for_a_success (): bool =
+  run_ok("true", $L.list_vt_nil())
+  && ~run_ok("false", $L.list_vt_nil())
+  && ~run_ok("text-lint-test-no-such-program", $L.list_vt_nil())
 
 end

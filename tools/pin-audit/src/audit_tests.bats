@@ -72,19 +72,20 @@ fun _put_repeated {n:nat} .<n>. (rope: !$B.sized_rope, n: int n): void =
    stand-in gh, an allowlist with no entry and an empty name list. The old one, if any, is
    removed first. *)
 fn _fresh {dir_len:nat | dir_len < 200} (dir: string dir_len): void = let
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
-  val _ = run_program("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
+  val _ = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
             args3(join_text2(dir, "/tools/pin-audit"), join_text2(dir, "/planted"), join_text2(dir, "/bin")))))
-  val _ = run_program("cp", args3(arg_text("-R"), arg_text("templates"), join_text2(dir, "/tools/pin-audit/templates")))
-  val _ = run_program("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), arg_text(dir)))
-  val _ = run_with("git", $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
+  val _ = run_ok("cp", args3(arg_text("-R"), arg_text("templates"), join_text2(dir, "/tools/pin-audit/templates")))
+  val _ = run_ok("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), arg_text(dir)))
+  val _ = run_ok("env", $L.list_vt_cons(arg_text("GIT_AUTHOR_DATE=2026-01-01T00:00:00+0000"),
+            $L.list_vt_cons(arg_text("GIT_COMMITTER_DATE=2026-01-01T00:00:00+0000"),
+            $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("commit.gpgsign=false"),
             $L.list_vt_cons(arg_text("commit"), $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("--allow-empty"),
-            args2(arg_text("-m"), arg_text("plant")))))))))))))),
-            args2(arg_text("GIT_AUTHOR_DATE=2026-01-01T00:00:00+0000"), arg_text("GIT_COMMITTER_DATE=2026-01-01T00:00:00+0000")))
+            args2(arg_text("-m"), arg_text("plant")))))))))))))))))
   var allowlist : $B.sized_rope = $B.sized_rope_create()
   val () = $B.sized_rope_bput(allowlist, "# no entries\n")
   val _ = write_rope(join_path3(dir, "/", "tools/pin-audit/allowlist.txt"), allowlist)
@@ -114,13 +115,13 @@ in () end
 
 (* The repository dir/planted/name.git, a new one, with no commit *)
 fn _plant {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len): void = let
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
 in () end
 
 (* The repository's commit of everything written in it *)
 fn _commit {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len): void = let
-  val _ = run_program("git", args4(arg_text("-C"), _repo_arg(dir, name), arg_text("add"), arg_text("-A")))
-  val _ = run_program("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
+  val _ = run_ok("git", args4(arg_text("-C"), _repo_arg(dir, name), arg_text("add"), arg_text("-A")))
+  val _ = run_ok("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
             args4(arg_text("commit"), arg_text("-q"), arg_text("-m"), arg_text("plant")))))))))
@@ -130,7 +131,7 @@ in () end
    directory is made) *)
 fn _put_rope {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 100; rel_len < 300; file_len < 300}
   (dir: string dir_len, name: string name_len, rel: string rel_len, file: string file_len, text: $B.sized_rope): void = let
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/")))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/")))
   var folder : $B.builder(0) = $B.create()
   val () = $B.bput(folder, dir)
   val () = $B.bput(folder, "/planted/")
@@ -138,7 +139,7 @@ fn _put_rope {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 
   val () = $B.bput(folder, ".git/")
   val () = $B.bput(folder, rel)
   val @(folder_array, folder_len) = $B.to_arr(folder)
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len)))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len)))
   val _ = write_rope(_repo_path(dir, name, rel, file), text)
 in () end
 
@@ -319,10 +320,10 @@ fn _audit_run {dir_len,token_len:nat | dir_len < 200; token_len < 200}
   val () = $B.bput(config_entry, dir)
   val () = $B.bput(config_entry, "/gitconfig")
   val @(config_entry_array, config_entry_len) = $B.to_arr(config_entry)
-  val result = capture_with("env",
-    $L.list_vt_cons(arg_text("env"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
-      $L.list_vt_cons(arg_text("../../../dist/debug/pin_audit"), options)))),
-    $L.list_vt_cons(arg_text(token), args2(@(path_entry_array, path_entry_len), @(config_entry_array, config_entry_len))), out)
+  val result = run_keeping("env",
+    $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
+    $L.list_vt_cons(arg_text(token), $L.list_vt_cons(@(path_entry_array, path_entry_len), $L.list_vt_cons(@(config_entry_array, config_entry_len),
+      $L.list_vt_cons(arg_text("../../../dist/debug/pin_audit"), options)))))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
@@ -434,14 +435,20 @@ in @(actual_array, actual_len) end
 fn _body_is {dir_len,repository_len:nat | dir_len < 100; repository_len < 100}
   (dir: string dir_len, repository: string repository_len, expected: $B.sized_rope): bool = let
   val _ = write_rope(join_path3(dir, "/", "expected-body.md"), expected)
-  val same = run_program("cmp", args3(arg_text("-s"), join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
+  val same = run_ok("cmp", args3(arg_text("-s"), join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
   val () =
-    if same = 0 then ()
+    if same then ()
     else let
       val () = println! ("FAIL ", dir, ": the ticket's body is not the expected text; diff expected actual:")
-      val _ = run_program("diff", args2(join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
+      var shown : $B.builder(0) = $B.create()
+      val @(_, _) = run_keeping("diff", args2(join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)), shown)
+      val @(shown_array, shown_len) = $B.to_arr(shown)
+      val @(shown_frozen, shown_view) = $A.freeze<byte>(shown_array)
+      val () = print_range(shown_view, 0, shown_len)
+      val () = $A.drop<byte>(shown_frozen, shown_view)
+      val () = $A.free<byte>($A.thaw<byte>(shown_frozen))
     in () end
-in same = 0 end
+in same end
 
 (* ============================================================
    The templates' holes, in the matcher
@@ -1364,7 +1371,7 @@ fn test_quire_check_record_generator_forms_pass (): bool = let
   val () = _names(dir, "record-gen\nsync-clients\nrun-id\ngen-pwa\n")
   val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", "::error")
   (* A second run of the audit clones again, so the first run's clones go *)
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
   val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
 in newest && oldest end
 
@@ -1397,7 +1404,7 @@ fn test_quire_check_memo_mark_forms_pass (): bool = let
   val () = _names(dir, "memo-mark\nrecord-gen\nsync-clients\nrun-id\n")
   val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-memo-mark-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", "::error")
   (* A second run of the audit clones again, so the first run's clones go *)
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
   val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
 in newest && oldest end
 
@@ -1430,7 +1437,7 @@ fn test_quire_check_sync_clients_check_forms_pass (): bool = let
   val () = _names(dir, "clients-check\nmemo-mark\nrecord-gen\nsync-clients\n")
   val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-memo-mark-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", "::error")
   (* A second run of the audit clones again, so the first run's clones go *)
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
   val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
 in newest && oldest end
 
@@ -1986,7 +1993,7 @@ fn test_repository_without_workflows_fails (): bool = let
   val () = _put(dir, "quiet", "", "README.md", "nothing here\n")
   val () = _commit(dir, "quiet")
   val () = _names(dir, "quiet\n")
-in _judge(dir, 1, "::error title=pin audit::quiet: bats check-pins --discover failed (status 2)", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
+in _judge(dir, 1, "::error title=pin audit::quiet: bats check-pins --discover failed: a CI input", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
 
 (* A path over the bound is a failure of its own, said and counted *)
 fn test_path_over_bound_fails (): bool = let
@@ -2027,7 +2034,7 @@ fn test_symbolic_link_fails (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "link")
   val () = _workflow(dir, "link", "real.yml", "name: real\n")
-  val _ = run_program("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
+  val _ = run_ok("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
   val () = _commit(dir, "link")
   val () = _names(dir, "link\n")
 in _judge(dir, 1, "link: .github/workflows/link.yml: not canonical: it is a symbolic link", "link.yml", "", "") end
@@ -2051,7 +2058,7 @@ fn test_gh_failure_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-fails"
   val () = _fresh(dir)
   val () = _flag(dir, "gh-fail")
-in _judge(dir, 1, "the organisation's repositories could not be listed (gh status 1)", "", "", "== 0") end
+in _judge(dir, 1, "the organisation's repositories could not be listed", "failed: exited with status 1", "", "== 0") end
 
 fn test_gh_list_over_bound_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-flood"
@@ -2149,7 +2156,7 @@ fn test_floating_input_fails (): bool = let
   val () = _workflow(dir, "floating", "own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n")
   val () = _commit(dir, "floating")
   val () = _allow(dir, "floating/.github/workflows/own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n", "", "floating#1")
-in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: bats check-pins --discover failed (status 1)",
+in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: bats check-pins --discover failed: a CI input",
      ".github/workflows/own.yml:5:", "1 repository errors", "not canonical:") end
 
 (* ============================================================
@@ -2248,7 +2255,7 @@ fn test_symbolic_link_section_says_delete (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "link")
   val () = _workflow(dir, "link", "real.yml", "name: real\n")
-  val _ = run_program("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
+  val _ = run_ok("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
   val () = _commit(dir, "link")
   val () = _allow(dir, "link/.github/workflows/real.yml", "name: real\n", "", "link#1")
   val judged = _judge_run(dir, _only_with_tickets("link"), "GH_TOKEN=test-token", 1, "ticket created", "1 not canonical", "", "ticket updated")
@@ -2711,10 +2718,10 @@ fn test_refresh_keeps_distinct_values_by_order (): bool = let
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/check.yml: rewritten, from the template check-pwa-before-e2e-waits.yml to the template check-pwa.yml",
     "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
-  val same = run_program("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
+  val same = run_ok("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
     _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
-  val () = (if same = 0 then () else println! ("FAIL ", dir, ": the refreshed file is not the new template filled with the old form's ten values (cmp status ", same, ")"))
-in refreshed && same = 0 end
+  val () = (if same then () else println! ("FAIL ", dir, ": the refreshed file is not the new template filled with the old form's ten values"))
+in refreshed && same end
 
 (* A form and a successor with not the same holes (the form before e2e-setup-shallow has four actions, check-pwa.yml five) are left as they
    are and said, whatever a line of successors.txt says: the fifth action has no value to take *)
@@ -2746,7 +2753,7 @@ fn test_refresh_fails_for_a_missing_successors_list (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
-  val _ = run_program("rm", args2(arg_text("-f"), join_text2(dir, "/tools/pin-audit/templates/successors.txt")))
+  val _ = run_ok("rm", args2(arg_text("-f"), join_text2(dir, "/tools/pin-audit/templates/successors.txt")))
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::tools/pin-audit/templates/successors.txt could not be read whole, so no file is refreshed", "", "", "unchanged, equal") end
 
@@ -2844,5 +2851,53 @@ fn test_check_missing_changes_file_fails (): bool = let
   val () = _fresh(dir)
 in _judge_run(dir, $L.list_vt_cons(arg_text("--check"), $L.list_vt_cons(arg_text("ok"), args2(arg_text("planted/ok.git"), arg_text("absent.txt")))), "GH_TOKEN=", 1,
      "::error title=pin audit::the list of changed files could not be read", "", "", "pass") end
+
+(* The exit status of an end, the end consumed with a failure that carries it *)
+fn _status_of (ending: $P.run_end): int = let
+  val status = exit_status_of(ending)
+  val () = discard_rope($P.run_failure_message($P.run_failure_mk($B.sized_rope_create(), ending, $B.sized_rope_create())))
+in status end
+
+(* #937: a program found nowhere on PATH is not started (ENOENT): run_ok says no, run_into is
+   Read_failed and run_keeping is ~1 with Read_failed, each with process's one message on standard output *)
+fn test_a_program_found_nowhere_is_not_started (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  var read : $B.builder(0) = $B.create()
+  val ran = run_ok("pin-audit-test-no-such-program", no_arguments())
+  val ended = run_into("pin-audit-test-no-such-program", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("pin-audit-test-no-such-program", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ~ran && ~is_whole(ended) && status = ~1 && ~is_whole(kept_ended) end
+
+(* #937: a program that exits is whole for run_ok and run_into, and run_keeping gives the status of a
+   failing exit with what it wrote *)
+fn test_a_program_that_exits_gives_its_status (): bool = let
+  var read : $B.builder(0) = $B.create()
+  var kept : $B.builder(0) = $B.create()
+  val ran = run_ok("true", no_arguments())
+  val ended = run_into("true", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("false", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ran && is_whole(ended) && status = 1 && is_whole(kept_ended) end
+
+(* #937: every kind of end of a run, and every end of a read *)
+fn test_every_end_has_its_status (): bool =
+  _status_of($P.run_not_started(2)) = ~1
+  && _status_of($P.run_exited(7)) = 7
+  && _status_of($P.run_signaled(9)) = ~1
+  && _status_of($P.run_wait_failed(4)) = ~1
+  && _status_of($P.run_wait_unexpected(4991)) = ~1
+  && _status_of($P.run_output_failed(5)) = ~1
+  && _status_of($P.run_output_too_long()) = ~1
+  && _status_of($P.run_output_unexpected(3)) = ~1
+  && is_whole(Read_whole())
+  && ~is_whole(Read_too_long())
+  && ~is_whole(Read_failed())
 
 end

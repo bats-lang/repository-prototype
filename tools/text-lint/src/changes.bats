@@ -9,7 +9,8 @@
    files under .github/workflows/. The merge base is what makes it the pull request's own
    changes: a change the base branch made after the pull request left it is not in the diff.
    git reads the paths as git -C does: the head directory and the changes file, when relative,
-   are taken from the base directory. Both runs of git share this process's streams; no shell
+   are taken from the base directory. Both runs of git are process's run_or_fail: its standard
+   output is dropped and a run that does not succeed says on standard error how it ended; no shell
    runs, and git reaches no network (the head directory is a path). *)
 
 #include "share/atspre_staload.hats"
@@ -44,205 +45,25 @@ implement range_argument (leading, bytes, start, stop) = let
   val @(array, used) = $B.to_arr(out)
 in @(array, used) end
 
-(* How a run of a program ended, each outcome its own constructor: it exited with status 0; it could
-   not be started (the spawn's errno); it exited with another status; a signal ended it (the
-   signal's number); the wait for it failed (the errno); waitpid answered a status that is neither
-   an exit nor a signal; or it could not enter the directory it was to run in (chdir's errno).
-   _put_what and _put_step match every constructor, so an end added without words or without a
-   step does not type-check. *)
-#pub datatype run_end =
-  | Run_succeeded of ()
-  | Run_not_started of (int)
-  | Run_exited of (int)
-  | Run_signaled of (int)
-  | Run_wait_failed of (int)
-  | Run_wait_unexpected of (int)
-  | Run_directory_failed of (int)
-
-(* The run's end of a waited child's outcome; the outcome is consumed *)
-#pub fn run_end_of (outcome: $P.child_outcome): run_end
-
-implement run_end_of (outcome) =
-  case+ outcome of
-  | ~$P.child_exited(code) => if code = 0 then Run_succeeded() else Run_exited(code)
-  | ~$P.child_signaled(signal) => Run_signaled(signal)
-  | ~$P.child_wait_failed(errno) => Run_wait_failed(errno)
-  | ~$P.child_wait_unexpected(status) => Run_wait_unexpected(status)
-
-(* What failed, for each end of a run that is not a success *)
-fn _put_what {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
-  case+ ending of
-  | Run_succeeded() => ()
-  | Run_not_started(errno) => let
-      val () = $B.sized_rope_bput(out, program)
-      val () = $B.sized_rope_bput(out, " could not be started, errno ")
-    in put_number(out, errno) end
-  | Run_exited(code) => let
-      val () = $B.sized_rope_bput(out, program)
-      val () = $B.sized_rope_bput(out, " exited with status ")
-    in put_number(out, code) end
-  | Run_signaled(signal) => let
-      val () = $B.sized_rope_bput(out, program)
-      val () = $B.sized_rope_bput(out, " was ended by signal ")
-    in put_number(out, signal) end
-  | Run_wait_failed(errno) => let
-      val () = $B.sized_rope_bput(out, "waiting for ")
-      val () = $B.sized_rope_bput(out, program)
-      val () = $B.sized_rope_bput(out, " failed, errno ")
-    in put_number(out, errno) end
-  | Run_wait_unexpected(status) => let
-      val () = $B.sized_rope_bput(out, "waitpid answered ")
-      val () = put_number(out, status)
-      val () = $B.sized_rope_bput(out, " for ")
-      val () = $B.sized_rope_bput(out, program)
-    in $B.sized_rope_bput(out, ", which is neither an exit nor a signal") end
-  | Run_directory_failed(errno) => let
-      val () = $B.sized_rope_bput(out, program)
-      val () = $B.sized_rope_bput(out, " could not enter its directory, errno ")
-    in put_number(out, errno) end
-
-(* The step to take, for each end of a run that is not a success *)
-fn _put_step {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
-  case+ ending of
-  | Run_succeeded() => ()
-  | Run_not_started(_) => let
-      val () = $B.sized_rope_bput(out, "check that ")
-      val () = $B.sized_rope_bput(out, program)
-    in $B.sized_rope_bput(out, " is installed and on PATH") end
-  | Run_exited(_) => let
-      val () = $B.sized_rope_bput(out, "read ")
-      val () = $B.sized_rope_bput(out, program)
-    in $B.sized_rope_bput(out, "'s error above and fix what it names") end
-  | Run_signaled(_) =>
-    $B.sized_rope_bput(out, "run the command again, and look for what killed it (the runner's memory or time limit)")
-  | Run_wait_failed(_) =>
-    $B.sized_rope_bput(out, "its outcome is not known; run the command again")
-  | Run_wait_unexpected(_) =>
-    $B.sized_rope_bput(out, "file a bug of the process package with the status")
-  | Run_directory_failed(_) =>
-    $B.sized_rope_bput(out, "check that the directory is there, relative to the one text-lint runs in")
-
-(* The line that says the end of a run of the program, appended to out: "text-lint: ", what failed,
-   ": ", the step to take, and a newline; nothing for a success *)
-#pub fn put_run_end {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void
-
-implement put_run_end (program, ending, out) =
-  case+ ending of
-  | Run_succeeded() => ()
-  | _ => let
-      val () = $B.sized_rope_bput(out, "text-lint: ")
-      val () = _put_what(program, ending, out)
-      val () = $B.sized_rope_bput(out, ": ")
-      val () = _put_step(program, ending, out)
-    in $B.sized_rope_bput(out, "\n") end
-
-(* How a started child ended: its pipes (none is one) closed and the child waited for *)
-fn _waited {sin,sout,serr:bool} (started: $P.spawn_pipes(sin, sout, serr)): run_end = let
-  val+ ~$P.spawn_pipes_mk(child, input, output, error_end) = started
-  val () = $P.pipe_end_close(input)
-  val () = $P.pipe_end_close(output)
-  val () = $P.pipe_end_close(error_end)
-in run_end_of($P.child_wait_outcome(child)) end
-
-(* The program (a name looked up on PATH) run with the arguments (the program's own name is added
-   first), its standard input and output this process's and its standard error the stream given
-   (the process package's config: inherit, or inherit_fd of an open file), and waited for: how it
-   ended *)
-#pub fn run_program_with {program_len:nat | program_len <= 4096}
-  (program: string program_len, arguments: $L.listv($P.arg_entry), errors: $P.stream_config(false)): run_end
-
-implement run_program_with (program, arguments, errors) = let
-  val @(nul | path) = $P.path_of_string_proved(program)
-  val @(frozen, view) = $A.barr_freeze(path)
-  val spawned = $P.spawn_inherit_env_with_proved(nul | view,
-    $L.list_vt_cons(text_argument(program), arguments), $L.list_vt_nil(),
-    $P.inherit(), $P.inherit(), errors)
-  val () = $A.cborrow_drop(frozen, view)
-  val () = $A.barr_free($A.barr_thaw(frozen))
-in
-  case+ spawned of
-  | ~$R.err(errno) => Run_not_started(errno)
-  | ~$R.ok(started) => _waited(started)
-end
-
-(* run_program_with, its standard error this process's *)
-#pub fn run_program {program_len:nat | program_len <= 4096}
-  (program: string program_len, arguments: $L.listv($P.arg_entry)): run_end
-
-implement run_program (program, arguments) = run_program_with(program, arguments, $P.inherit())
-
-(* The end of a run of the program: its line (put_run_end) on standard error when it is not a
-   success, and whether it is one *)
-#pub fn end_succeeded {program_len:nat} (program: string program_len, ending: run_end): bool
-
-implement end_succeeded (program, ending) = let
-  val line = $B.sized_rope_create()
-  val () = put_run_end(program, ending, line)
-  val () = print_rope_to(Standard_error(), line)
-in
-  case+ ending of
-  | Run_succeeded() => true
-  | Run_not_started(_) => false
-  | Run_exited(_) => false
-  | Run_signaled(_) => false
-  | Run_wait_failed(_) => false
-  | Run_wait_unexpected(_) => false
-  | Run_directory_failed(_) => false
-end
-
-(* run_program, and its line (put_run_end) on standard error when it did not succeed: whether it
-   succeeded *)
-#pub fn program_succeeds {program_len:nat | program_len <= 4096}
+(* A program on PATH (or a path) run with the arguments (process's run_or_fail: the program is
+   argv[0]), its standard output dropped: whether it succeeded. A run that did not succeed says
+   how it ended on standard error, with process's one message (run_failure_message). *)
+#pub fn run_ok {program_len:nat | program_len < 524288}
   (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
 
-implement program_succeeds (program, arguments) = end_succeeded(program, run_program(program, arguments))
-
-(* The directory text[start, stop) and a zero after it, with the proof of the zero, as a spawn in
-   a directory takes it *)
-fn _directory_path {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n; stop - start < 524288}
-  (text: !$A.borrow(byte, l, n), start: int start, stop: int stop)
-  : [m:agz][size:pos][cells:$A.cells][k:nat | k < size] ($P.NUL_AT(cells, size, k) | $A.barr(m, size, cells)) = let
-  var out : $B.builder(0) = $B.create()
-  val () = put_range(text, start, stop, out)
-  val () = $B.put_char(out, 0)
-  val @(array, used) = $B.into_arr(out)
-  val (cells | path) = $A.barr_of_arr(array)
-  val (set | path) = $A.barr_set(path, used - 1, 0)
-  prval length = $A.setc_len(set, cells)
-  prval zero = $A.setc_nth_same(set)
-in ($P.NUL_mk(length, zero) | path) end
-
-(* The program (a name looked up on PATH, or a path taken from the directory) run with the
-   arguments (the program's own name is added first) in the directory text[start, stop), its
-   standard input, output and error /dev/null, and waited for: how it ended *)
-#pub fn run_in_directory {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n; stop - start < 524288}
-  {program_len:nat | program_len <= 4096}
-  (text: !$A.borrow(byte, l, n), start: int start, stop: int stop, program: string program_len,
-   arguments: $L.listv($P.arg_entry)): run_end
-
-implement run_in_directory (text, start, stop, program, arguments) = let
-  val @(nul | path) = $P.path_of_string_proved(program)
-  val @(path_frozen, path_view) = $A.barr_freeze(path)
-  val @(directory_nul | directory) = _directory_path(text, start, stop)
-  val @(directory_frozen, directory_view) = $A.barr_freeze(directory)
-  val spawned = $P.spawn_in_directory_proved(nul, directory_nul | path_view, directory_view,
-    $L.list_vt_cons(text_argument(program), arguments), $L.list_vt_nil(),
-    $P.dev_null(), $P.dev_null(), $P.dev_null())
-  val () = $A.cborrow_drop(path_frozen, path_view)
-  val () = $A.barr_free($A.barr_thaw(path_frozen))
-  val () = $A.cborrow_drop(directory_frozen, directory_view)
-  val () = $A.barr_free($A.barr_thaw(directory_frozen))
-in
-  case+ spawned of
-  | ~$P.spawn_failed(errno) => Run_not_started(errno)
-  | ~$P.spawn_directory_failed(errno) => Run_directory_failed(errno)
-  | ~$P.spawn_started(started) => _waited(started)
-end
+implement run_ok (program, arguments) =
+  case+ $P.run_or_fail(program, arguments) of
+  | ~$R.ok(output) => let
+      val () = discard_rope(output)
+    in true end
+  | ~$R.err(failure) => let
+      val () = print_rope_to(Standard_error(), $P.run_failure_message(failure))
+    in false end
 
 (* The diff of the workflow files the pull request changes written to the changes file, from the
    base directory directory[directory_start, directory_stop), the head directory
    head_directory[...], the base commit base[...], the head commit head[...] and the changes file
-   changes[...]: whether both runs of git succeeded (program_succeeds says on standard error how one did not, put_run_end's line) *)
+   changes[...]: whether both runs of git succeeded (run_ok says on standard error how one did not) *)
 #pub fn workflow_changes {directory_location,head_directory_location,base_location,head_location,changes_location:agz}
   {directory_size,head_directory_size,base_size,head_size,changes_size:pos}
   {directory_start,directory_stop:nat | directory_start <= directory_stop; directory_stop <= directory_size; directory_stop - directory_start <= 4096}
@@ -259,7 +80,7 @@ end
 implement workflow_changes (directory, directory_start, directory_stop, head_directory,
   head_directory_start, head_directory_stop, base, base_start, base_stop, head, head_start, head_stop,
   changes, changes_start, changes_stop) = let
-  val fetched = program_succeeds("git",
+  val fetched = run_ok("git",
     $L.list_vt_cons(text_argument("-C"),
     $L.list_vt_cons(range_argument("", directory, directory_start, directory_stop),
     $L.list_vt_cons(text_argument("fetch"),
@@ -276,7 +97,7 @@ in
     val () = put_range(head, head_start, head_stop, range)
     val @(range_array, range_used) = $B.to_arr(range)
   in
-    program_succeeds("git",
+    run_ok("git",
       $L.list_vt_cons(text_argument("-C"),
       $L.list_vt_cons(range_argument("", directory, directory_start, directory_stop),
       $L.list_vt_cons(text_argument("diff"),

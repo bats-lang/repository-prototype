@@ -430,7 +430,6 @@ in print! (": ") end
 
 fn _clone_argv {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("git"),
   $L.list_vt_cons(arg_text("clone"),
   $L.list_vt_cons(arg_text("--quiet"),
   $L.list_vt_cons(arg_text("--depth"),
@@ -438,12 +437,11 @@ fn _clone_argv {repository_loc:agz}{repository_start,repository_end:nat | reposi
   $L.list_vt_cons(arg_text("--"),
   $L.list_vt_cons(arg_range("https://github.com/bats-lang/", repository_text, repository_start, repository_end, ".git"),
   $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_end, ""),
-    $L.list_vt_nil()))))))))
+    $L.list_vt_nil())))))))
 
 (* The records of the listing of .github/workflows in the clone *)
 fn _tree_argv {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("git"),
   $L.list_vt_cons(arg_text("-C"),
   $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_end, ""),
   $L.list_vt_cons(arg_text("ls-tree"),
@@ -451,7 +449,7 @@ fn _tree_argv {repository_loc:agz}{repository_start,repository_end:nat | reposit
   $L.list_vt_cons(arg_text("HEAD"),
   $L.list_vt_cons(arg_text(".github/workflows/"),
   $L.list_vt_cons(arg_text(".github/ISSUE_TEMPLATE/"),
-    $L.list_vt_nil()))))))))
+    $L.list_vt_nil())))))))
 
 (* Every record of listing_text[0, listing_len) from i, `<mode> <type> <object>\t<path>` and a
    zero byte (git ls-tree -z): a blob whose path ends in .yml or .yaml is a
@@ -564,23 +562,20 @@ fn _audit_clone {repository_loc,allowlist_loc:agz}{repository_start,repository_e
    allowlist_text: !$A.borrow(byte, allowlist_loc, 524288), allowlist_len: int allowlist_len,
    offenders: !$B.sized_rope, counts: tally): tally = let
   var listing : $B.builder(0) = $B.create()
-  val @(status, ended) = capture_with("git", _tree_argv(repository_text, repository_start, repository_end), no_arguments(), listing)
+  val ended = run_into("git", _tree_argv(repository_text, repository_start, repository_end), listing)
   val @(listing_array, listing_len) = $B.to_arr(listing)
   val @(listing_frozen, listing_view) = $A.freeze<byte>(listing_array)
   val counts_after =
     (case+ ended of
      | Read_whole() =>
-         if status = 0 then _require(repository_text, repository_start, repository_end, listing_view, listing_len, offenders,
+         _require(repository_text, repository_start, repository_end, listing_view, listing_len, offenders,
            _records(repository_text, repository_start, repository_end, listing_view, listing_len, 0, allowlist_text, allowlist_len, offenders, counts))
-         else let
-           val () = _repository_error(repository_text, repository_start, repository_end)
-         in (println! ("git ls-tree could not list .github/workflows (status ", status, ")"); _bump(counts, Column_repository())) end
      | Read_too_long() => let
          val () = _repository_error(repository_text, repository_start, repository_end)
        in (println! ("over the bound: the list of workflow files is longer than the 524288 bytes the audit reads"); _bump(counts, Column_over_bound())) end
      | Read_failed() => let
          val () = _repository_error(repository_text, repository_start, repository_end)
-       in (println! ("the list of workflow files could not be read"); _bump(counts, Column_repository())) end): tally
+       in (println! ("git ls-tree could not list .github/workflows"); _bump(counts, Column_repository())) end): tally
   val () = $A.drop<byte>(listing_frozen, listing_view)
   val () = $A.free<byte>($A.thaw<byte>(listing_frozen))
 in counts_after end
@@ -590,33 +585,31 @@ in counts_after end
    on PATH) runs it for a repository's own CI. The process package has no working directory, so env sets it. *)
 fn _check_pins_argv {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("env"),
   $L.list_vt_cons(arg_text("-C"),
   $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_end, ""),
   $L.list_vt_cons(arg_text("bats"),
   $L.list_vt_cons(arg_text("check-pins"),
   $L.list_vt_cons(arg_text("--discover"),
-    $L.list_vt_nil())))))) 
+    $L.list_vt_nil())))))
 
-(* bats check-pins --discover in the clone of repository_text[repository_start, repository_end): its failures (its standard error) are printed under the
-   repository's name and its standard output is shared, and a nonzero exit is a failure of the repository *)
+(* bats check-pins --discover in the clone of repository_text[repository_start, repository_end): its standard output is printed under the
+   repository's name, and a run that does not succeed prints process's message (its standard error among it) and is a failure of the repository *)
 fn _check_pins {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end, counts: tally): tally = let
   val () = println! ("   bats check-pins --discover:")
   val () = fileref_flush(stdout_ref)
   var checked : $B.builder(0) = $B.create()
-  val @(status, ended) = capture_error_with("env", _check_pins_argv(repository_text, repository_start, repository_end), no_arguments(), checked)
+  val ended = run_into("env", _check_pins_argv(repository_text, repository_start, repository_end), checked)
   val @(checked_array, checked_len) = $B.to_arr(checked)
   val @(checked_frozen, checked_view) = $A.freeze<byte>(checked_array)
   val () = print_range(checked_view, 0, checked_len)
   val () = $A.drop<byte>(checked_frozen, checked_view)
   val () = $A.free<byte>($A.thaw<byte>(checked_frozen))
-  val () = (case+ ended of | Read_whole() => () | Read_too_long() => () | Read_failed() => ())
 in
-  if status = 0 then counts
+  if is_whole(ended) then counts
   else let
     val () = _repository_error(repository_text, repository_start, repository_end)
-  in (println! ("bats check-pins --discover failed (status ", status, "): a CI input of the repository is not pinned, or the checker could not run"); _bump(counts, Column_repository())) end
+  in (println! ("bats check-pins --discover failed: a CI input of the repository is not pinned, the checker could not run, or its output is longer than the 524288 bytes the audit reads"); _bump(counts, Column_repository())) end
 end
 
 (* Audits repository_text[repository_start, repository_end): its files counted into counts *)
@@ -628,11 +621,11 @@ fn _audit_one {repository_loc,allowlist_loc:agz}{repository_start,repository_end
     val () = _repository_error(repository_text, repository_start, repository_end)
   in (println! ("the repository's name is not one the audit will put in a path"); _bump(counts, Column_repository())) end
   else let
-    val cloned = run_with("git", _clone_argv(repository_text, repository_start, repository_end), no_arguments())
+    val cloned = run_ok("git", _clone_argv(repository_text, repository_start, repository_end))
   in
-    if cloned != 0 then let
+    if ~cloned then let
       val () = _repository_error(repository_text, repository_start, repository_end)
-    in (println! ("cannot be cloned (git status ", cloned, ")"); _bump(counts, Column_repository())) end
+    in (println! ("cannot be cloned"); _bump(counts, Column_repository())) end
     else let
       val @(files_before, _, _, _, _, _, _) = counts
       val counts_pinned = _check_pins(repository_text, repository_start, repository_end, counts)
@@ -641,17 +634,6 @@ fn _audit_one {repository_loc,allowlist_loc:agz}{repository_start,repository_end
       val () = if files_after = files_before then println! ("   no workflow files") else ()
     in counts_after end
   end
-
-(* The failing names, in order, to standard output *)
-fun _print_chunks {n:nat} .<n>. (chunks: $B.rope_sized_list(n)): void =
-  case+ chunks of
-  | ~$B.rope_sized_nil() => ()
-  | ~$B.rope_sized_cons(chunk, used, rest) => let
-      val @(chunk_frozen, chunk_view) = $A.freeze<byte>(chunk)
-      val () = print_range(chunk_view, 0, used)
-      val () = $A.drop<byte>(chunk_frozen, chunk_view)
-      val () = $A.free<byte>($A.thaw<byte>(chunk_frozen))
-    in _print_chunks(rest) end
 
 (* The path audit-clones/<repository><suffix> as the array of a builder and its length *)
 fn _clone_side_path {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}{suffix_len:nat | suffix_len <= 16}
@@ -742,13 +724,12 @@ end
 
 (* The organisation's non-archived repositories: gh's own jq keeps the names *)
 fn _list_argv (): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("gh"),
   $L.list_vt_cons(arg_text("api"),
   $L.list_vt_cons(arg_text("--paginate"),
   $L.list_vt_cons(arg_text("orgs/bats-lang/repos"),
   $L.list_vt_cons(arg_text("--jq"),
   $L.list_vt_cons(arg_text(".[] | select(.archived == false) | .name"),
-    $L.list_vt_nil()))))))
+    $L.list_vt_nil())))))
 
 (* The audit of the names in names_text[0, names_len) with the allowlist allowlist_text[0, allowlist_len): the
    status of the run *)
@@ -766,17 +747,17 @@ fn _audit_all {names_loc,allowlist_loc,skip_loc,commit_loc:agz}{names_len,allowl
                      templated, " passed by a template, ", not_canonical, " not canonical, ", over_bound, " over the bound, ",
                      unreadable, " unreadable; ", repository_errors, " repository errors")
   val () = print! ("; skipped (tools/pin-audit/skipped.txt): ", skipped_count)
-  val () = _print_chunks($B.sized_rope_chunks(skipped))
+  val () = print_rope(skipped)
   val () = println! ()
   val () = println! ("== allowlist: ", entries, " entries, ", bad_entries, " failing; skip list: ", skip_entries, " entries, ", bad_skip_entries, " failing; templates: ", templates, " read, ", bad_templates, " failing")
-  val chunks = $B.sized_rope_chunks(failing)
+  val failing_text = failing
   val failed = _failures(counts) > 0 || bad_entries > 0 || bad_skip_entries > 0 || bad_templates > 0 || audited = 0 || templates = 0: bool
   val () =
     if _failures(counts) > 0 then let
       val () = print! ("== failing repositories:")
-      val () = _print_chunks(chunks)
+      val () = print_rope(failing_text)
     in println! () end
-    else $B.rope_sized_list_free(chunks)
+    else discard_rope(failing_text)
   val () = if audited = 0 then println! ("::error title=pin audit::the list held no repository") else ()
   val () = if templates = 0 then println! ("::error title=pin audit::no template was read") else ()
 in if failed then 1 else 0 end
@@ -1368,10 +1349,10 @@ in present end
 
 (* The commit of the checkout the audit runs in (git rev-parse HEAD): its 40 digits in the builder's array, else the array is empty and false *)
 fn _checkout_commit (out: !$B.builder(0) >> $B.builder_v): bool = let
-  val @(status, ended) = capture_with("git", args3(arg_text("git"), arg_text("rev-parse"), arg_text("HEAD")), no_arguments(), out)
+  val ended = run_into("git", args2(arg_text("rev-parse"), arg_text("HEAD")), out)
 in
   case+ ended of
-  | Read_whole() => status = 0
+  | Read_whole() => true
   | Read_too_long() => false
   | Read_failed() => false
 end
@@ -1419,20 +1400,16 @@ fn _run_audit {arguments_loc,commit_loc:agz}{arguments_len,named_start,named_sto
      in @(one_array, one_len, true) end
      else let
        var names : $B.builder(0) = $B.create()
-       val @(status, listed) = capture_with("gh", _list_argv(), no_arguments(), names)
+       val listed = run_into("gh", _list_argv(), names)
        val @(listed_array, listed_len) = $B.to_arr(names)
        val listed_whole =
          (case+ listed of
-          | Read_whole() =>
-              if status = 0 then true
-              else let
-                val () = println! ("::error title=pin audit::the organisation's repositories could not be listed (gh status ", status, ")")
-              in false end
+          | Read_whole() => true
           | Read_too_long() => let
               val () = println! ("::error title=pin audit::the list of the organisation's repositories is longer than the 524288 bytes the audit reads, so it would see part of it")
             in false end
           | Read_failed() => let
-              val () = println! ("::error title=pin audit::the list of the organisation's repositories could not be read")
+              val () = println! ("::error title=pin audit::the organisation's repositories could not be listed")
             in false end): bool
      in @(listed_array, listed_len, listed_whole) end): [names_loc:agz][names_len:nat | names_len <= 524288] @($A.arr(byte, names_loc, 524288), int names_len, bool)
   val @(names_fz, names_bv) = $A.freeze<byte>(names_arr)

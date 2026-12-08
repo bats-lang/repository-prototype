@@ -57,11 +57,11 @@ in () end
 
 (* A fresh dir: the templates, the stand-in gh, the gitconfig and the files the pin audit reads. The old one, if any, is removed first. *)
 fn _fresh {dir_len:nat | dir_len < 200} (dir: string dir_len): void = let
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
-  val _ = run_program("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
+  val _ = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
             args3(join_text2(dir, "/tools/pin-audit"), join_text2(dir, "/planted"), join_text2(dir, "/bin")))))
-  val _ = run_program("cp", args3(arg_text("-R"), arg_text("../pin-audit/templates"), join_text2(dir, "/tools/pin-audit/templates")))
-  val _ = run_program("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
+  val _ = run_ok("cp", args3(arg_text("-R"), arg_text("../pin-audit/templates"), join_text2(dir, "/tools/pin-audit/templates")))
+  val _ = run_ok("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
   val () = _write_text(dir, "tools/pin-audit/allowlist.txt", "# no entries\n")
   val () = _write_text(dir, "tools/pin-audit/skipped.txt", "# no entries\n")
   val () = _write_text(dir, "tools/pin-audit/required.txt", "# no entries\n")
@@ -90,15 +90,18 @@ fn _repo_path {dir_len,name_len,file_len:nat | dir_len < 200; name_len < 100; fi
 in @(arr, k) end
 
 (* git in the planted repository, with a fixed identity *)
-fn _git {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len, rest: $L.listv($P.arg_entry)): int =
-  run_program("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
+fn _git {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len, rest: $L.listv($P.arg_entry)): int = let
+  var said : $B.builder(0) = $B.create()
+  val @(status, _) = run_keeping("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
     $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
     $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
-    $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("commit.gpgsign=false"), rest)))))))))
+    $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("commit.gpgsign=false"), rest)))))))), said)
+  val () = $A.free<byte>(($B.to_arr(said)).0)
+in status end
 
 (* A new repository dir/planted/name.git with one empty commit *)
 fn _plant {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len): void = let
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
   val _ = _git(dir, name, $L.list_vt_cons(arg_text("commit"), args4(arg_text("-q"), arg_text("--allow-empty"), arg_text("-m"), arg_text("plant"))))
 in () end
 
@@ -169,7 +172,7 @@ fn _plant_file {dir_len,name_len,folder_len,template_len,minute_len:nat | dir_le
   val () = $B.bput(folder_path, ".git/")
   val () = $B.bput(folder_path, folder)
   val @(folder_array, folder_len2) = $B.to_arr(folder_path)
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len2)))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len2)))
   var file_path : $B.builder(0) = $B.create()
   val () = $B.bput(file_path, dir)
   val () = $B.bput(file_path, "/planted/")
@@ -217,10 +220,10 @@ fn _run_in {dir_len,program_len:nat | dir_len < 200; program_len < 200}
   val () = $B.bput(config_entry, dir)
   val () = $B.bput(config_entry, "/gitconfig")
   val @(config_entry_array, config_entry_len) = $B.to_arr(config_entry)
-  val result = capture_with("env",
-    $L.list_vt_cons(arg_text("env"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
-      $L.list_vt_cons(arg_text(program), options)))),
-    args2(@(path_entry_array, path_entry_len), @(config_entry_array, config_entry_len)), out)
+  val result = run_keeping("env",
+    $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
+    $L.list_vt_cons(@(path_entry_array, path_entry_len), $L.list_vt_cons(@(config_entry_array, config_entry_len),
+      $L.list_vt_cons(arg_text(program), options))))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
@@ -319,7 +322,7 @@ fn _planted_is {dir_len,name_len,rel_len,expected_len:nat | dir_len < 100; name_
   val () = $B.bput(actual, ".git/")
   val () = $B.bput(actual, rel)
   val @(actual_array, actual_len) = $B.to_arr(actual)
-  val same = run_program("cmp", args3(arg_text("-s"), join_text2(dir, expected), @(actual_array, actual_len))) = 0
+  val same = run_ok("cmp", args3(arg_text("-s"), join_text2(dir, expected), @(actual_array, actual_len)))
   val () = if same then () else println! ("FAIL ", dir, ": ", rel, " of ", name, " is not ", expected)
 in same end
 
@@ -337,9 +340,8 @@ fn _has_branch {dir_len,name_len,branch_len:nat | dir_len < 200; name_len < 100;
 fn _body_has_head {dir_len,name_len,branch_len,body_len:nat | dir_len < 100; name_len < 100; branch_len < 100; body_len < 100}
   (dir: string dir_len, name: string name_len, branch: string branch_len, body: string body_len): bool = let
   var head : $B.builder(0) = $B.create()
-  val @(status, _) = capture_with("git",
-    $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name), args2(arg_text("rev-parse"), arg_text(branch))))),
-    no_arguments(), head)
+  val ended = run_into("git",
+    $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name), args2(arg_text("rev-parse"), arg_text(branch)))), head)
   val @(head_array, head_len) = $B.to_arr(head)
   val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
   var line : $B.sized_rope = $B.sized_rope_create()
@@ -349,9 +351,9 @@ fn _body_has_head {dir_len,name_len,branch_len,body_len:nat | dir_len < 100; nam
   val _ = write_rope(join_path3(dir, "/", "head-line.txt"), line)
   val () = $A.drop<byte>(head_frozen, head_view)
   val () = $A.free<byte>($A.thaw<byte>(head_frozen))
-  val found = (status = 0 && head_len >= 40
-    && run_program("grep", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-x"), $L.list_vt_cons(arg_text("-F"),
-         args4(arg_text("-f"), join_text2(dir, "/head-line.txt"), arg_text("--"), join_text2(dir, body)))))) = 0): bool
+  val found = (is_whole(ended) && head_len >= 40
+    && run_ok("grep", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-x"), $L.list_vt_cons(arg_text("-F"),
+         args4(arg_text("-f"), join_text2(dir, "/head-line.txt"), arg_text("--"), join_text2(dir, body))))))): bool
   val () = if found then () else println! ("FAIL ", dir, ": the body has no line Head: <the head of ", branch, ">")
 in found end
 
@@ -362,8 +364,8 @@ fn _has_line {dir_len,body_len,line_len:nat | dir_len < 100; body_len < 100; lin
   val () = $B.sized_rope_bput(text, line)
   val () = $B.sized_rope_bput(text, "\n")
   val _ = write_rope(join_path3(dir, "/", "line.txt"), text)
-  val found = run_program("grep", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-x"), $L.list_vt_cons(arg_text("-F"),
-    args4(arg_text("-f"), join_text2(dir, "/line.txt"), arg_text("--"), join_text2(dir, body)))))) = 0
+  val found = run_ok("grep", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-x"), $L.list_vt_cons(arg_text("-F"),
+    args4(arg_text("-f"), join_text2(dir, "/line.txt"), arg_text("--"), join_text2(dir, body))))))
   val () = if found then () else println! ("FAIL ", dir, ": the body has no line: ", line)
 in found end
 
@@ -429,12 +431,11 @@ fn test_body_passes_the_body_lint (): bool = let
   val () = _plant(dir, "alpha")
   val ran = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0, "alpha: https://example.invalid/pull/1 ", " draft", "", "failed")
   var head : $B.builder(0) = $B.create()
-  val @(head_status, _) = capture_with("git",
-    $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, "alpha"), args2(arg_text("rev-parse"), arg_text("adopt-7"))))),
-    no_arguments(), head)
+  val head_ended = run_into("git",
+    $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, "alpha"), args2(arg_text("rev-parse"), arg_text("adopt-7")))), head)
   val @(head_array, head_len) = $B.to_arr(head)
   val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
-  val head_ok = head_status = 0 && head_len >= 40
+  val head_ok = is_whole(head_ended) && head_len >= 40
   var out : $B.builder(0) = $B.create()
   val @(lint_status, _) =
     _run_in(dir, "../../../../text-lint/dist/debug/text_lint",
@@ -461,7 +462,7 @@ fn test_second_run_is_a_noop (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "alpha")
   val first = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0, "alpha: https://example.invalid/pull/1 ", " draft", "", "failed")
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
   val second = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0,
     "alpha: - - no-op: the branch is already pushed and has the open pull request https://example.invalid/pull/1\n", "", "", "draft")
   val listed = _file_judge(dir, "gh-calls.txt",
@@ -475,9 +476,9 @@ fn test_pushed_branch_without_pull_request_is_opened (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "alpha")
   val first = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0, "alpha: https://example.invalid/pull/1 ", " draft", "", "failed")
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-pulls")))
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/adopt-clones/alpha.body.md")))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-pulls")))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/adopt-clones/alpha.body.md")))
   val second = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0, "alpha: https://example.invalid/pull/1 ", " draft", "", "no-op")
   val calls = _file_judge(dir, "gh-calls.txt",
     "gh api repos/bats-lang/alpha/pulls -X GET -f head=bats-lang:adopt-7 -f state=open --jq .[] | .html_url\ngh api repos/bats-lang/alpha/pulls -X POST -f title=Adopt canonical-files.yml at repository-prototype 0123456789abcdef0123456789abcdef01234567 -f head=adopt-7 -f base=main -F draft=true -F body=@adopt-clones/alpha.body.md --jq .html_url\n",
@@ -494,9 +495,9 @@ fn test_list_failure_is_reported (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "alpha")
   val first = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 0, "alpha: https://example.invalid/pull/1 ", " draft", "", "failed")
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), join_text2(dir, "/gh-calls.txt")))
   val () = _write_text(dir, "gh-fail", "")
-  val second = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 1, "alpha: - - failed: gh api pulls list (status 1)", "", "", "draft")
+  val second = _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 1, "alpha: - - failed: gh api pulls list", "failed: exited with status 1", "", "example.invalid")
   val calls = _file_judge(dir, "gh-calls.txt", "-X GET ", "-X POST")
 in first && second && calls end
 
@@ -653,7 +654,7 @@ fn test_minute_file_without_the_cron_line_is_refused (): bool = let
   val dir = "build/adopt-tests/minute-refused"
   val () = _fresh(dir)
   val () = _plant(dir, "alpha")
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/alpha.git/.github/workflows")))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/alpha.git/.github/workflows")))
   val () = _write_text(dir, "planted/alpha.git/.github/workflows/relock.yml", "name: relock\non:\n  schedule:\n    - cron: 'every day'\n")
   val _ = _git(dir, "alpha", args2(arg_text("add"), arg_text("-A")))
   val _ = _git(dir, "alpha", $L.list_vt_cons(arg_text("commit"), args3(arg_text("-q"), arg_text("-m"), arg_text("plant file"))))
@@ -669,13 +670,13 @@ fn test_gh_failure_is_reported (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "alpha")
   val () = _write_text(dir, "gh-fail", "")
-in _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 1, "alpha: - - failed: gh api pulls (status 1)", "", "", "draft") end
+in _judge(dir, _standard("canonical-files.yml", args1(arg_text("alpha#7"))), 1, "alpha: - - failed: gh api pulls", "failed: exited with status 1", "", "example.invalid") end
 
 (* A repository that cannot be cloned is a failure of the repository, said with its step *)
 fn test_missing_repository_fails (): bool = let
   val dir = "build/adopt-tests/missing"
   val () = _fresh(dir)
-in _judge(dir, _standard("canonical-files.yml", args1(arg_text("absent#7"))), 1, "absent: - - failed: git clone (status 128)", "", "", "draft") end
+in _judge(dir, _standard("canonical-files.yml", args1(arg_text("absent#7"))), 1, "absent: - - failed: git clone", "failed: exited with status 128", "", "draft") end
 
 (* The nearest input the dots refusal must still accept: a name with a dot between letters is an entry (it is cloned, and the clone fails) *)
 fn test_dotted_name_is_accepted (): bool = let
@@ -706,5 +707,53 @@ fn test_arguments_are_refused (): bool = let
   val dot_name = _judge(dir, _standard("canonical-files.yml", args1(arg_text(".#7"))), 2, "adopt: the name . is made only of dots", "usage: adopt", "", "failed")
   val dots_name = _judge(dir, _standard("canonical-files.yml", args2(arg_text("alpha#7"), arg_text("..#8"))), 2, "adopt: the name .. is made only of dots", "usage: adopt", "", "failed")
 in none && as_alone && as_path && short_commit && upper_commit && empty_comment && no_ticket && empty_ticket && letter_ticket && slash_name && path_template && unlisted && only_alone && dot_name && dots_name end
+
+(* The exit status of an end, the end consumed with a failure that carries it *)
+fn _status_of (ending: $P.run_end): int = let
+  val status = exit_status_of(ending)
+  val () = discard_rope($P.run_failure_message($P.run_failure_mk($B.sized_rope_create(), ending, $B.sized_rope_create())))
+in status end
+
+(* #937: a program found nowhere on PATH is not started (ENOENT): run_ok says no, run_into is
+   Read_failed and run_keeping is ~1 with Read_failed, each with process's one message on standard output *)
+fn test_a_program_found_nowhere_is_not_started (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  var read : $B.builder(0) = $B.create()
+  val ran = run_ok("adopt-test-no-such-program", no_arguments())
+  val ended = run_into("adopt-test-no-such-program", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("adopt-test-no-such-program", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ~ran && ~is_whole(ended) && status = ~1 && ~is_whole(kept_ended) end
+
+(* #937: a program that exits is whole for run_ok and run_into, and run_keeping gives the status of a
+   failing exit with what it wrote *)
+fn test_a_program_that_exits_gives_its_status (): bool = let
+  var read : $B.builder(0) = $B.create()
+  var kept : $B.builder(0) = $B.create()
+  val ran = run_ok("true", no_arguments())
+  val ended = run_into("true", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("false", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ran && is_whole(ended) && status = 1 && is_whole(kept_ended) end
+
+(* #937: every kind of end of a run, and every end of a read *)
+fn test_every_end_has_its_status (): bool =
+  _status_of($P.run_not_started(2)) = ~1
+  && _status_of($P.run_exited(7)) = 7
+  && _status_of($P.run_signaled(9)) = ~1
+  && _status_of($P.run_wait_failed(4)) = ~1
+  && _status_of($P.run_wait_unexpected(4991)) = ~1
+  && _status_of($P.run_output_failed(5)) = ~1
+  && _status_of($P.run_output_too_long()) = ~1
+  && _status_of($P.run_output_unexpected(3)) = ~1
+  && is_whole(Read_whole())
+  && ~is_whole(Read_too_long())
+  && ~is_whole(Read_failed())
 
 end
