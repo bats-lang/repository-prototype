@@ -886,3 +886,11 @@ end
 
 implement review (check, diff, limit, repository, start, stop, out) =
   _files(check, diff, limit, 0, repository, start, stop, out)
+
+(* The name of a check, as the command line names it *)
+#pub fn check_name (check: review_check): string
+
+implement check_name (check) =
+  case+ check of
+  | Check_reporting() => "reporting"
+  | Check_mutants() => "mutants"
