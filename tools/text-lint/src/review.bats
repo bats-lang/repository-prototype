@@ -483,17 +483,18 @@ fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | p
   in found + _copies_in_entries(diff, path_start, path_stop, text, changed, directory, directory_len,
     entries, entry_count, i + 1, out) end
 
-(* The copies in the directory package[0, package_len) followed by the text below: nothing when
-   it is not there; a finding when it cannot be listed *)
-fn _copies_in_directory {dl,tl,kl:agz}{dn,tn,kn:pos}{path_start,path_stop:nat | path_start <= path_stop;
-  path_stop <= dn; path_stop - path_start <= 4096}{len:nat | len <= tn}
-  {package_len:nat | package_len <= kn; package_len <= 4096}{count:nat}{below_len:nat | below_len <= 16}
+(* The copies in the directory below (src or src/bin) of the package of the file at
+   diff[path_start, path_stop), whose src/ starts at source, named as that path names it (so the
+   file itself is found as itself): nothing when it is not there; a finding when it cannot be
+   listed *)
+fn _copies_in_directory {dl,tl:agz}{dn,tn:pos}{path_start,path_stop:nat | path_start <= path_stop;
+  path_stop <= dn; path_stop - path_start <= 4096}{source:nat | path_start <= source; source <= path_stop}
+  {len:nat | len <= tn}{count:nat}{below_len:nat | below_len <= 16}
   (diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
-   text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
-   package: !$A.borrow(byte, kl, kn), package_len: int package_len, below: string below_len,
-   out: !$B.sized_rope): int = let
+   source: int source, text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
+   below: string below_len, out: !$B.sized_rope): int = let
   var directory : $B.builder(0) = $B.create()
-  val () = put_range(package, 0, package_len, directory)
+  val () = put_range(diff, path_start, source, directory)
   val () = $B.bput(directory, below)
   val @(directory_array, directory_len) = $B.to_arr(directory)
   val @(directory_frozen, directory_view) = $A.freeze<byte>(directory_array)
@@ -818,10 +819,10 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
            (if _is_test_module(diff, path_start, path_stop) then Definitions_end()
             else _changed_definitions(diff, section_start, section_stop, text, definitions_of(text, len),
               Definitions_end())): [count:nat] definitions(len, count)
-         val in_source = _copies_in_directory(diff, path_start, path_stop, text, changed, package_view,
-           package_len, "/src", out)
-         val in_binaries = _copies_in_directory(diff, path_start, path_stop, text, changed, package_view,
-           package_len, "/src/bin", out)
+         val @(source, _) = _source_start(diff, path_stop, path_start, false)
+         val in_source = _copies_in_directory(diff, path_start, path_stop, source, text, changed, "src", out)
+         val in_binaries = _copies_in_directory(diff, path_start, path_stop, source, text, changed,
+           "src/bin", out)
          val () = _free_definitions(changed)
        in @(matches + in_source + in_binaries, true) end
      | Check_mutants() =>

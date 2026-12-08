@@ -1437,11 +1437,14 @@ fn test_review_finds_a_plain_case (): bool =
 
 (* #940, reporting: prerr_color, print_color with prerr_string for print_string (#934's
    _prerr_range), is a finding that names the first; a change of color_name, which has no copy,
-   is not *)
+   is not. A package at the top of the repository (its path src/lib.bats) with both added: each
+   names the other and neither names itself *)
 fn test_review_finds_a_copied_printer (): bool =
   _review_is(Check_reporting(), "tests/review/copied-printer.diff", "tests/review", "../..", "", 1, true,
     "sample/src/lib.bats:52: a copy of the definition at sample/src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
   && _review_is(Check_reporting(), "tests/review/copied-printer-control.diff", "tests/review", "../..", "", 0, true, "")
+  && _review_is(Check_reporting(), "tests/review/copied-pair.diff", "tests/review/sample", "../../..", "", 2, true,
+    "src/lib.bats:43: a copy of the definition at src/lib.bats:52: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\nsrc/lib.bats:52: a copy of the definition at src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
 
 (* #940: a changed file that is not there is a finding, for each check *)
 fn test_review_says_a_file_is_not_read (): bool =
