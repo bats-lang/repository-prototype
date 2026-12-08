@@ -101,6 +101,38 @@ fn _put_what {program_len:nat} (program: string program_len, ending: run_end, ou
       val () = $B.sized_rope_bput(out, " could not enter its directory, errno ")
     in put_number(out, errno) end
 
+(* How the program ended, in words: the copy for standard error *)
+fn _prerr_what {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
+  case+ ending of
+  | Run_succeeded() => ()
+  | Run_not_started(errno) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " could not be started, errno ")
+    in put_number(out, errno) end
+  | Run_exited(code) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " exited with status ")
+    in put_number(out, code) end
+  | Run_signaled(signal) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " was ended by signal ")
+    in put_number(out, signal) end
+  | Run_wait_failed(errno) => let
+      val () = $B.sized_rope_bput(out, "waiting for ")
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " failed, errno ")
+    in put_number(out, errno) end
+  | Run_wait_unexpected(status) => let
+      val () = $B.sized_rope_bput(out, "waitpid answered ")
+      val () = put_number(out, status)
+      val () = $B.sized_rope_bput(out, " for ")
+      val () = $B.sized_rope_bput(out, program)
+    in $B.sized_rope_bput(out, ", which is neither an exit nor a signal") end
+  | Run_directory_failed(errno) => let
+      val () = $B.sized_rope_bput(out, program)
+      val () = $B.sized_rope_bput(out, " could not enter its directory, errno ")
+    in put_number(out, errno) end
+
 (* The step to take, for each end of a run that is not a success *)
 fn _put_step {program_len:nat} (program: string program_len, ending: run_end, out: !$B.sized_rope): void =
   case+ ending of

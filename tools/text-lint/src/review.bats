@@ -886,3 +886,11 @@ end
 
 implement review (check, diff, limit, repository, start, stop, out) =
   _files(check, diff, limit, 0, repository, start, stop, out)
+
+(* Whether the check is the failure reporting *)
+#pub fn is_reporting (check: review_check): bool
+
+implement is_reporting (check) =
+  case+ check of
+  | Check_reporting() => true
+  | _ => false
