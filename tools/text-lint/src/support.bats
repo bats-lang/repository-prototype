@@ -176,6 +176,18 @@ fun _print_chunks {chunk_count:nat} .<chunk_count>.
       val () = $A.free<byte>($A.thaw<byte>(frozen))
     in _print_chunks(stream, rest) end
 
+(* The decimal digits of number (a leading - when it is negative) appended to out *)
+#pub fn put_number (out: !$B.sized_rope, number: int): void
+
+implement put_number (out, number) = let
+  var digits : $B.builder(0) = $B.create()
+  val () = $B.put_int(digits, number)
+  val @(chunk, used) = $B.to_arr(digits)
+  val @(frozen, view) = $A.freeze<byte>(chunk)
+  val () = $B.sized_rope_copy(out, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+in $A.free<byte>($A.thaw<byte>(frozen)) end
+
 (* The rope's text to the stream *)
 #pub fn print_rope_to (stream: output_stream, text: $B.sized_rope): void
 

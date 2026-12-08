@@ -34,6 +34,7 @@
 staload "changes.sats"
 staload "event.sats"
 staload "lint.sats"
+staload "review.sats"
 staload "support.sats"
 
 fun _skip_arguments {l:agz}{n:pos}{args_len:nat | args_len <= n}
@@ -256,10 +257,64 @@ in
   end
 end
 
+(* The check of review over the changes file at args[changes_start, changes_stop), with the
+   package repository args[repository_start, repository_stop): its findings on standard output,
+   "ok" when there is none and it ran to the end *)
+fn _review {l:agz}{n:pos | n <= 4096}{changes_stop:nat | changes_stop <= n}
+  {changes_start:nat | changes_start <= changes_stop}
+  {repository_start,repository_stop:nat | repository_start <= repository_stop; repository_stop <= n}
+  (check: review_check, args: !$A.borrow(byte, l, n), changes_start: int changes_start,
+   changes_stop: int changes_stop, repository_start: int repository_start,
+   repository_stop: int repository_stop): int = let
+  val @(read, changes_array, changes_len) = _read(args, changes_start, changes_stop, "changes")
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val status =
+    (if read then let
+       val out = $B.sized_rope_create()
+       val @(count, whole) = review(check, changes_view, changes_len, args, repository_start,
+         repository_stop, out)
+       val () = print_rope(out)
+     in
+       if count = 0 && whole then let val () = println! ("ok") in 0 end
+       else 1
+     end
+     else 1): int
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+in status end
+
+(* matches or copies: the changes file and nothing after it *)
+fn _review_changes {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (check: review_check, args: !$A.borrow(byte, l, n), args_len: int args_len,
+   usage: string): int = let
+  val @(changes_start, changes_stop) = _argument(args, args_len, 2)
+  val @(extra_start, _) = _argument(args, args_len, 3)
+in
+  if changes_start >= args_len || extra_start < args_len then let
+    val () = prerrln! (usage)
+  in 2 end
+  else _review(check, args, changes_start, changes_stop, 0, 0)
+end
+
+fn _mutants {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(changes_start, changes_stop) = _argument(args, args_len, 2)
+  val @(repository_start, repository_stop) = _argument(args, args_len, 3)
+  val @(extra_start, _) = _argument(args, args_len, 4)
+in
+  if repository_start >= args_len || extra_start < args_len then let
+    val () = prerrln! ("usage: text_lint mutants CHANGES REPOSITORY")
+  in 2 end
+  else _review(Check_mutants(), args, changes_start, changes_stop, repository_start, repository_stop)
+end
+
 fn _usage (): int = let
   val () = prerrln! ("usage: text_lint body BODY HEAD [PHRASES]")
   val () = prerrln! ("       text_lint event EVENT STATUS URL [PHRASES [CHANGES BASEDIR TRIGGERS]]")
   val () = prerrln! ("       text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
+  val () = prerrln! ("       text_lint matches CHANGES")
+  val () = prerrln! ("       text_lint copies CHANGES")
+  val () = prerrln! ("       text_lint mutants CHANGES REPOSITORY")
 in 2 end
 
 fn _command {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
@@ -270,6 +325,11 @@ in
   else if span_is(args, command_start, command_stop, "body") then _body(args, args_len)
   else if span_is(args, command_start, command_stop, "event") then _event(args, args_len)
   else if span_is(args, command_start, command_stop, "changes") then _changes(args, args_len)
+  else if span_is(args, command_start, command_stop, "matches") then
+    _review_changes(Check_matches(), args, args_len, "usage: text_lint matches CHANGES")
+  else if span_is(args, command_start, command_stop, "copies") then
+    _review_changes(Check_copies(), args, args_len, "usage: text_lint copies CHANGES")
+  else if span_is(args, command_start, command_stop, "mutants") then _mutants(args, args_len)
   else _usage()
 end
 
