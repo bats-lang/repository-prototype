@@ -17,6 +17,7 @@ staload "changes.sats"
 staload "event.sats"
 staload "gated.sats"
 staload "lint.sats"
+staload "review.sats"
 staload "support.sats"
 
 fn _test_phrases (): string 29 = "tests/bodies/test-phrases.txt"
@@ -608,6 +609,214 @@ fun _phrases_read {l:agz}{n:pos}{used:nat | used <= n}{start:nat | start <= used
   in
     if raw >= used then here else here + _phrases_read(phrases, used, raw + 1)
   end
+
+(* The process's working directory changed to path: whether it was *)
+fn _entered {path_len:nat | path_len < 4096} (path: string path_len): bool = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, path)
+  val @(array, _) = $B.to_arr(text)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val changed = $F.file_chdir(view, 524288)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ changed of
+  | ~$R.ok(_) => true
+  | ~$R.err(_) => false
+end
+
+(* Whether the review check of the changes in the file (its path from tools/text-lint), run in
+   the directory place (from tools/text-lint, "." for it; back is tools/text-lint from it) with
+   the package repository repository (from the package's directory), gives that many findings,
+   runs to the end or not (whole), and writes that text *)
+fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | changes_len < 200;
+  place_len < 200; back_len < 200; repository_len < 4096}
+  (check: review_check, changes_path: string changes_len, place: string place_len,
+   back: string back_len, repository: string repository_len, count: int, whole: bool,
+   expected: string expected_len): bool = let
+  val @(changes_ok, changes_array, changes_used) = _file(changes_path)
+  var repository_text : $B.builder(0) = $B.create()
+  val () = $B.bput(repository_text, repository)
+  val @(repository_array, repository_used) = $B.to_arr(repository_text)
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val @(repository_frozen, repository_view) = $A.freeze<byte>(repository_array)
+  val entered = _entered(place)
+  val out = $B.sized_rope_create()
+  val @(found, ran) = review(check, changes_view, changes_used, repository_view, 0, repository_used, out)
+  val left = _entered(back)
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  val () = $A.drop<byte>(repository_frozen, repository_view)
+  val () = $A.free<byte>($A.thaw<byte>(repository_frozen))
+  val same = _rope_is(out, expected)
+  val () = if ~same then println! ("the review of ", changes_path, " is not: ", expected) else ()
+  val () = if found <> count then println! ("the review of ", changes_path, " found ", found) else ()
+in changes_ok && entered && left && found = count && ran = whole && same end
+
+(* Whether the line of the finding about tests/x.bats is the text *)
+fn _finding_is {expected_len:nat} (finding: finding, expected: string expected_len): bool = let
+  val @(place_array, place_len) = _text("tests/x.bats")
+  val @(place_frozen, place_view) = $A.freeze<byte>(place_array)
+  val line = $B.sized_rope_create()
+  val () = put_finding(line, place_view, 0, place_len, finding)
+  val () = $A.drop<byte>(place_frozen, place_view)
+  val () = $A.free<byte>($A.thaw<byte>(place_frozen))
+  val same = _rope_is(line, expected)
+  val () = if ~same then println! ("the finding is not: ", expected) else ()
+in same end
+
+(* A copy of the definition at tests/y.bats:7, found at line 3 *)
+fn _copied_finding (): finding = let
+  val @(other_array, other_len) = _text("tests/y.bats")
+in Copied_definition(3, other_array, other_len, 7) end
+
+(* The path (from tools/text-lint) as an array of the builder's size, a zero after it *)
+fn _path_of {path_len:nat | path_len < 200} (path: string path_len)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int path_len) = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, path)
+  val @(array, used) = $B.to_arr(text)
+in @(array, used) end
+
+(* Whether nothing is at the path after it is removed with all it holds *)
+fn _removed {path_len:nat | path_len < 200} (path: string path_len): bool = let
+  val @(array, _) = _path_of(path)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val removed = $F.file_remove_tree(view, 524288)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ removed of
+  | ~$F.TreeRemoved(_) => true
+  | ~$F.TreeAbsent() => true
+  | ~$F.TreeRefused(_) => false
+  | ~$F.TreeFailed(_) => false
+  | ~$F.TreeLeftMounts(_, _) => false
+  | ~$F.TreeLeftSome(_, _, _, _) => false
+end
+
+(* Whether the directory at the path and those before it were made *)
+fn _made {path_len:nat | path_len < 200} (path: string path_len): bool = let
+  val @(array, _) = _path_of(path)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val made = $F.file_make_directories(view, 524288, 493)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ made of
+  | ~$F.DirectoriesCreated(_) => true
+  | ~$F.DirectoryExisted() => true
+  | ~$F.MakeDirectoriesFailed(_) => false
+end
+
+(* Whether the text was written to a new file at the path *)
+fn _written {path_len:nat | path_len < 200} (path: string path_len, text: $B.sized_rope): bool = let
+  var name : $B.builder(0) = $B.create()
+  val () = $B.bput(name, path)
+  val @(array, used) = $B.to_arr(name)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val written = write_rope_new_file(view, used, text)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in written end
+
+(* A rope of the literal *)
+fn _rope_of {text_len:nat} (text: string text_len): $B.sized_rope = let
+  val rope = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(rope, text)
+in rope end
+
+(* count bytes x appended to the rope *)
+fun _put_bytes {count:nat} .<count>. (rope: !$B.sized_rope, count: int count): void =
+  if count <= 0 then () else let val () = $B.sized_rope_put(rope, 120) in _put_bytes(rope, count - 1) end
+
+(* build/review-huge/src/huge.bats: a comment of 524289 bytes, one more than text-lint reads *)
+fn _huge_made (): bool = let
+  val rope = _rope_of("(*")
+  val () = _put_bytes(rope, 524285)
+  val () = $B.sized_rope_bput(rope, "*)")
+  val ready = _removed("build/review-huge") && _made("build/review-huge/src")
+in
+  if ready then _written("build/review-huge/src/huge.bats", rope)
+  else let val () = discard_rope(rope) in false end
+end
+
+(* The file at from copied to the new file at to: whether it was read and written *)
+fn _copied {from_len,to_len:nat | from_len < 200; to_len < 200} (from: string from_len, to: string to_len): bool = let
+  val @(read, array, used) = _file(from)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val rope = $B.sized_rope_create()
+  val () = $B.sized_rope_copy(rope, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  if read then _written(to, rope)
+  else let val () = discard_rope(rope) in false end
+end
+
+(* The package copy (under build/) made fresh from a tracked fixture of tests/review: its
+   directory removed, source_directory made, and its bats.toml, bats.lock and source file copied
+   from the fixture's. The mutants tests change the copy, never the fixture, and make it again
+   first: a run that ends while an arm is changed (a mutant's stop in text-lint's own mutation
+   code, exit 97, or a kill) leaves only the copy changed, never a file git tracks, which every
+   later run would otherwise test (#940, keyword: text-lint review) *)
+fn _fresh {copy_len,directory_len,a_len,b_len,c_len,d_len,e_len,f_len:nat | copy_len < 200;
+  directory_len < 200; a_len < 200; b_len < 200; c_len < 200; d_len < 200; e_len < 200; f_len < 200}
+  (copy: string copy_len, source_directory: string directory_len,
+   toml_from: string a_len, toml_to: string b_len, lock_from: string c_len, lock_to: string d_len,
+   source_from: string e_len, source_to: string f_len): bool =
+  _removed(copy) && _made(source_directory) && _copied(toml_from, toml_to) && _copied(lock_from, lock_to)
+  && _copied(source_from, source_to)
+
+(* build/review-sample, a fresh copy of tests/review/sample *)
+fn _sample_fresh (): bool =
+  _fresh("build/review-sample", "build/review-sample/src",
+    "tests/review/sample/bats.toml", "build/review-sample/bats.toml",
+    "tests/review/sample/bats.lock", "build/review-sample/bats.lock",
+    "tests/review/sample/src/lib.bats", "build/review-sample/src/lib.bats")
+
+(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
+   repository given, src/lib.bats: the run with no change removes the file the change is then
+   written over *)
+fn _removed_made (): bool = let
+  val @(target_array, _) = _path_of("/bin/rm")
+  val @(target_frozen, target_view) = $A.freeze<byte>(target_array)
+  val @(link_array, _) = _path_of("build/review-removed/tests/dynamic/run.sh")
+  val @(link_frozen, link_view) = $A.freeze<byte>(link_array)
+  val made = _removed("build/review-removed") && _made("build/review-removed/src")
+    && _made("build/review-removed/tests/dynamic")
+    && _written("build/review-removed/bats.toml",
+      _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
+    && _written("build/review-removed/bats.lock", $B.sized_rope_create())
+    && _written("build/review-removed/src/lib.bats",
+      _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
+  val linked =
+    (if made then
+       (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
+        | ~$F.SymlinkMade() => true
+        | ~$F.SymlinkFailed(_) => false)
+     else false): bool
+  val () = $A.drop<byte>(target_frozen, target_view)
+  val () = $A.free<byte>($A.thaw<byte>(target_frozen))
+  val () = $A.drop<byte>(link_frozen, link_view)
+  val () = $A.free<byte>($A.thaw<byte>(link_frozen))
+in linked end
+
+(* The verdict as a number: 0 passed, 1 failed, 2 not judged *)
+fn _verdict_number (judged: verdict): int =
+  case+ judged of
+  | Passed() => 0
+  | Failed() => 1
+  | Not_judged() => 2
+
+(* Whether verdict_of judges the end of a run of bats as the number (_verdict_number) and says
+   the text (nothing for an end it judges) *)
+fn _verdict_is {expected_len:nat} (ending: run_end, number: int, expected: string expected_len): bool = let
+  val said = $B.sized_rope_create()
+  val judged = _verdict_number(verdict_of("bats", ending, said))
+  val same = _rope_is(said, expected)
+  val () = if ~same then println! ("verdict_of does not say: ", expected) else ()
+in judged = number && same end
 
 $UNITTEST.run begin
 
@@ -1249,5 +1458,198 @@ fn test_only_gated_triggers_are_still_refused (): bool =
     "PR body: .github/workflows/check-schedule-words.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-schedule-and-target.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+
+(* #940, the path rule: a file under a tests/ directory is a fixture, never judged; the same lines
+   with the path taken from tests/review, where no tests/ comes before the src/, are *)
+fn test_review_judges_no_file_under_tests (): bool =
+  _review_is(Check_reporting(), "tests/review/fixture-path.diff", ".", ".", "", 0, true, "")
+  && _review_is(Check_reporting(), "tests/review/default-arm.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:31: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+
+(* #940, reporting: an added arm _ of a match of constructors is a finding, with its line and step;
+   the arms of a match that names every constructor are not *)
+fn test_review_finds_a_default_arm (): bool =
+  _review_is(Check_reporting(), "tests/review/default-arm.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:31: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+  && _review_is(Check_reporting(), "tests/review/default-arm-control.diff", "tests/review", "../..", "", 0, true, "")
+
+(* #940, reporting: an added case (not case+) over constructors is a finding *)
+fn test_review_finds_a_plain_case (): bool =
+  _review_is(Check_reporting(), "tests/review/plain-case.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:36: a match of constructors opens with case or case-, which leaves a constructor out with only a warning: write case+\n")
+
+(* #940, reporting: prerr_color, print_color with prerr_string for print_string (#934's
+   _prerr_range), is a finding that names the first; a change of color_name, which has no copy,
+   is not. A package at the top of the repository (its path src/lib.bats) with both added: each
+   names the other and neither names itself *)
+fn test_review_finds_a_copied_printer (): bool =
+  _review_is(Check_reporting(), "tests/review/copied-printer.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:52: a copy of the definition at sample/src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+  && _review_is(Check_reporting(), "tests/review/copied-printer-control.diff", "tests/review", "../..", "", 0, true, "")
+  && _review_is(Check_reporting(), "tests/review/copied-pair.diff", "tests/review/sample", "../../..", "", 2, true,
+    "src/lib.bats:43: a copy of the definition at src/lib.bats:52: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\nsrc/lib.bats:52: a copy of the definition at src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+
+(* #940: a changed file that is not there is a finding, for each check *)
+fn test_review_says_a_file_is_not_read (): bool =
+  _review_is(Check_reporting(), "tests/review/missing.diff", "tests/review", "../..", "", 1, true,
+    "missing/src/lib.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+  && _review_is(Check_mutants(), "tests/review/missing.diff", "tests/review", "../..", "", 1, true,
+    "missing/src/lib.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+
+(* #940, reporting: in listing/src, a directory named directory.bats cannot be read as a file, and
+   src/bin is a file, which cannot be listed (a src that is a file could not hold the changed
+   file, so the file is its bin) *)
+fn test_review_says_what_of_the_package_it_cannot_read (): bool =
+  _review_is(Check_reporting(), "tests/review/listing.diff", "tests/review", "../..", "", 2, true,
+    "listing/src/directory.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\nlisting/src/bin: the directory cannot be listed: check that it is a directory and readable\n")
+
+(* #940: a changed file one byte longer than text-lint reads is a finding *)
+fn test_review_says_a_file_is_too_long (): bool =
+  _huge_made()
+  && _review_is(Check_reporting(), "tests/review/huge.diff", ".", ".", "", 1, true,
+    "build/review-huge/src/huge.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
+
+(* #940: a changed path of 4106 bytes is a finding, which shows its first 64 *)
+fn test_review_says_a_path_is_too_long (): bool =
+  _review_is(Check_reporting(), "tests/review/long-path.diff", ".", ".", "", 1, true,
+    "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
+
+(* The mutants check of the changes (tests/review/arms.diff) in build/review-sample (bats runs
+   there, so the repository is four directories up) *)
+fn _sample_judged {changes_len:nat | changes_len < 200} (changes: string changes_len): bool =
+  _review_is(Check_mutants(), changes, ".", ".", "../../../..", 2, true,
+    "build/review-sample/src/lib.bats:24: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\nbuild/review-sample/src/lib.bats:14: caught, with the arm's handling its words changed (a letter of each string in the other case)\nbuild/review-sample/src/lib.bats:16: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+
+(* #940, mutants: in a fresh copy of tests/review/sample, whose tests need color_name's red and
+   green arms and not its blue one nor is_red's blue one, the red arm's words changed fail a test
+   (caught) and the two blue arms are findings: color_name's with its words changed, is_red's (no
+   string) with a stop *)
+fn test_review_mutates_each_changed_arm (): bool =
+  _sample_fresh() && _sample_judged("tests/review/arms.diff")
+
+(* #940, mutants: a copy left changed by a run that ended inside a change is made again before
+   the check, so the check says what it says of a fresh copy. tools-test's mutants of text-lint
+   itself (run 48055552219) ended such a run with a stop while tests/review/sample was changed,
+   and every later run tested the changed fixture. Here the copy left is one that does not build *)
+fn test_review_mutates_a_fresh_copy_of_a_changed_one (): bool =
+  _sample_fresh() && _removed("build/review-sample/src/lib.bats")
+  && _written("build/review-sample/src/lib.bats", _rope_of("x\n"))
+  && test_review_mutates_each_changed_arm()
+
+(* #940, mutants: a package that does not build with no change, and one whose tests fail with no
+   change, are findings about the package; no arm of theirs is changed *)
+fn test_review_needs_the_package_to_pass_first (): bool =
+  _review_is(Check_mutants(), "tests/review/broken.diff", "tests/review", "../..", "../../../../..", 1, true,
+    "broken: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
+  && _review_is(Check_mutants(), "tests/review/failing.diff", "tests/review", "../..", "../../../../..", 1, true,
+    "failing: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+
+(* #940, mutants: in a fresh copy of tests/review/release, its arm with its words changed
+   type-checks (bats check passes) and does not build (bats build fails): never built, not caught *)
+fn test_review_says_a_change_that_does_not_build (): bool =
+  _fresh("build/review-release", "build/review-release/src/bin",
+    "tests/review/release/bats.toml", "build/review-release/bats.toml",
+    "tests/review/release/bats.lock", "build/review-release/bats.lock",
+    "tests/review/release/src/bin/release.bats", "build/review-release/src/bin/release.bats")
+  && _review_is(Check_mutants(), "tests/review/release.diff", ".", ".", "../../../..", 1, true,
+    "build/review-release/src/bin/release.bats:20: the package does not build with this arm's handling its words changed (a letter of each string in the other case): move the arm's handling to a function it calls, which a stop can replace\n")
+
+(* #940, mutants: a tests/static/run.sh that is not executable cannot be started (EACCES): the
+   run is not judged, its line is on standard error, and the check stops *)
+fn test_review_stops_at_a_run_it_cannot_judge (): bool =
+  _review_is(Check_mutants(), "tests/review/unrunnable.diff", "tests/review", "../..", "../../../../..", 0, false, "")
+
+(* #940, mutants: build/review-removed's run with no change removes src/lib.bats (its
+   tests/dynamic/run.sh is rm, given src/lib.bats as the repository, which a package with no
+   dependency does not read): the change cannot be written over it, nor the file put back *)
+fn test_review_says_a_file_it_cannot_write (): bool =
+  _removed_made()
+  && _review_is(Check_mutants(), "tests/review/removed.diff", ".", ".", "src/lib.bats", 2, false,
+    "build/review-removed/src/lib.bats: a change could not be written over the file: make the file writable and run the check again\nbuild/review-removed/src/lib.bats: the file could not be put back after a change, so it holds the change now: put it back with git checkout before anything else\n")
+
+(* #940: the line of every finding, made from its data by put_finding *)
+fn test_review_says_every_finding (): bool =
+  _finding_is(Default_arm(4),
+    "tests/x.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+  && _finding_is(Plain_case(9),
+    "tests/x.bats:9: a match of constructors opens with case or case-, which leaves a constructor out with only a warning: write case+\n")
+  && _finding_is(_copied_finding(),
+    "tests/x.bats:3: a copy of the definition at tests/y.bats:7: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+  && _finding_is(Mutant_survived(5, Words_mutant()),
+    "tests/x.bats:5: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+  && _finding_is(Mutant_survived(6, Stop_mutant()),
+    "tests/x.bats:6: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\n")
+  && _finding_is(Mutant_never_built(8, Stop_mutant()),
+    "tests/x.bats:8: the package does not build with this arm's handling replaced by a stop (exit 97): move the arm's handling to a function it calls, which a stop can replace\n")
+  && _finding_is(Package_not_built(),
+    "tests/x.bats: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
+  && _finding_is(Package_tests_fail(),
+    "tests/x.bats: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+  && _finding_is(File_too_long(),
+    "tests/x.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
+  && _finding_is(File_not_read(),
+    "tests/x.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+  && _finding_is(Directory_not_listed(),
+    "tests/x.bats: the directory cannot be listed: check that it is a directory and readable\n")
+  && _finding_is(Mutant_not_written(),
+    "tests/x.bats: a change could not be written over the file: make the file writable and run the check again\n")
+  && _finding_is(File_not_restored(),
+    "tests/x.bats: the file could not be put back after a change, so it holds the change now: put it back with git checkout before anything else\n")
+  && _finding_is(Path_too_long(),
+    "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
+
+(* #940: the verdict of each end of a run, the ends no run of a test gives built here: a success
+   passed; an exit or a signal failed, with no line (the run's output is not shown, so a line
+   pointing at it would name nothing); the rest are not judged, each with put_run_end's line *)
+fn test_review_judges_every_end_of_a_run (): bool =
+  _verdict_is(Run_succeeded(), 0, "")
+  && _verdict_is(Run_exited(1), 1, "")
+  && _verdict_is(Run_signaled(9), 1, "")
+  && _verdict_is(Run_not_started(2), 2,
+    "text-lint: bats could not be started, errno 2: check that bats is installed and on PATH\n")
+  && _verdict_is(Run_wait_failed(4), 2,
+    "text-lint: waiting for bats failed, errno 4: its outcome is not known; run the command again\n")
+  && _verdict_is(Run_wait_unexpected(4991), 2,
+    "text-lint: waitpid answered 4991 for bats, which is neither an exit nor a signal: file a bug of the process package with the status\n")
+  && _verdict_is(Run_directory_failed(2), 2,
+    "text-lint: bats could not enter its directory, errno 2: check that the directory is there, relative to the one text-lint runs in\n")
+
+(* #940: program_succeeds for real runs (true, false, a program found nowhere), and end_succeeded,
+   which it calls, for every end *)
+fn test_program_succeeds_only_for_a_success (): bool =
+  program_succeeds("true", $L.list_vt_nil())
+  && ~program_succeeds("false", $L.list_vt_nil())
+  && ~program_succeeds("text-lint-test-no-such-program", $L.list_vt_nil())
+  && end_succeeded("git", Run_succeeded())
+  && ~end_succeeded("git", Run_not_started(2))
+  && ~end_succeeded("git", Run_exited(1))
+  && ~end_succeeded("git", Run_signaled(9))
+  && ~end_succeeded("git", Run_wait_failed(4))
+  && ~end_succeeded("git", Run_wait_unexpected(4991))
+  && ~end_succeeded("git", Run_directory_failed(2))
+
+(* #940: a run in a directory that is not there is said with its errno (ENOENT, 2), and so is a
+   program found nowhere in one that is *)
+fn test_a_run_in_a_directory_says_how_it_failed (): bool = let
+  var missing : $B.builder(0) = $B.create()
+  val () = $B.bput(missing, "tests/review/no-such-directory")
+  val @(missing_array, missing_len) = $B.to_arr(missing)
+  val @(missing_frozen, missing_view) = $A.freeze<byte>(missing_array)
+  val not_entered = run_in_directory(missing_view, 0, missing_len, "true", $L.list_vt_nil())
+  val () = $A.drop<byte>(missing_frozen, missing_view)
+  val () = $A.free<byte>($A.thaw<byte>(missing_frozen))
+  var there : $B.builder(0) = $B.create()
+  val () = $B.bput(there, "tests/review")
+  val @(there_array, there_len) = $B.to_arr(there)
+  val @(there_frozen, there_view) = $A.freeze<byte>(there_array)
+  val not_started = run_in_directory(there_view, 0, there_len, "text-lint-test-no-such-program", $L.list_vt_nil())
+  val () = $A.drop<byte>(there_frozen, there_view)
+  val () = $A.free<byte>($A.thaw<byte>(there_frozen))
+in
+  _run_line_is("true", not_entered,
+    "text-lint: true could not enter its directory, errno 2: check that the directory is there, relative to the one text-lint runs in\n")
+  && _run_line_is("text-lint-test-no-such-program", not_started,
+    "text-lint: text-lint-test-no-such-program could not be started, errno 2: check that text-lint-test-no-such-program is installed and on PATH\n")
+end
 
 end

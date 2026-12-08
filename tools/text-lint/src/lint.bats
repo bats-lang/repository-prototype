@@ -259,18 +259,9 @@ fun _count_lf {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit
   else if byte2int0($A.read<byte>(bytes, i)) = 10 then _count_lf(bytes, limit, i + 1, count + 1)
   else _count_lf(bytes, limit, i + 1, count)
 
-fn _put_number (out: !$B.sized_rope, n: int): void = let
-  var digits : $B.builder(0) = $B.create()
-  val () = $B.put_int(digits, n)
-  val @(chunk, used) = $B.to_arr(digits)
-  val @(frozen, view) = $A.freeze<byte>(chunk)
-  val () = $B.sized_rope_copy(out, view, 0, used)
-  val () = $A.drop<byte>(frozen, view)
-in $A.free<byte>($A.thaw<byte>(frozen)) end
-
 fn _malformed (out: !$B.sized_rope, line: int): int = let
   val () = $B.sized_rope_bput(out, "PR body: line ")
-  val () = _put_number(out, line)
+  val () = put_number(out, line)
   val () = $B.sized_rope_bput(out, " of tools/text-lint/phrases.txt is not a label, a pattern, an example and a reason separated by tabs (phrases)\n")
 in 1 end
 
@@ -308,11 +299,11 @@ fun _phrases {bl,pl:agz}{bn,pn:pos}{blimit:nat | blimit <= bn}{plimit:nat | plim
              if found < 0 then 0
              else let
                val () = $B.sized_rope_bput(out, "PR body:")
-               val () = _put_number(out, 1 + _count_lf(body, found, 0, 0))
+               val () = put_number(out, 1 + _count_lf(body, found, 0, 0))
                val () = $B.sized_rope_bput(out, ": ")
                val () = $B.sized_rope_copy(out, phrases, start, t1)
                val () = $B.sized_rope_bput(out, ": a refused phrase (tools/text-lint/phrases.txt line ")
-               val () = _put_number(out, line)
+               val () = put_number(out, line)
                val () = $B.sized_rope_bput(out, "): ")
                val () = $B.sized_rope_copy(out, phrases, t3 + 1, e)
                val () = $B.sized_rope_bput(out, "\n")
