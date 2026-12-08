@@ -2059,7 +2059,16 @@ fn test_gh_failure_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-fails"
   val () = _fresh(dir)
   val () = _flag(dir, "gh-fail")
-in _judge(dir, 1, "the organisation's repositories could not be listed", "failed: exited with status 1", "", "== 0") end
+in _judge(dir, 1, "::error title=pin audit::the organisation's repositories could not be listed", "failed: exited with status 1", "", "== 0") end
+
+(* A repository with no commit is cloned and its workflow files cannot be listed (git ls-tree HEAD exits
+   128): the repository's error line, process's message for the exit, and the line of its own *)
+fn test_ls_tree_failure_is_reported (): bool = let
+  val dir = "build/pin-audit-tests/no-commit"
+  val () = _fresh(dir)
+  val () = _plant(dir, "nocommit")
+  val () = _names(dir, "nocommit\n")
+in _judge(dir, 1, "::error title=pin audit::nocommit: git ls-tree could not list .github/workflows", "failed: exited with status 128", "2 repository errors", "") end
 
 fn test_gh_list_over_bound_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-flood"
