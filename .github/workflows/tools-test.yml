@@ -6,7 +6,11 @@
 # adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories) and of the script that
 # verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
 # planted git repositories, with a stand-in bats). Each test package is built
-# first, since its tests run the binaries it builds.
+# first, since its tests run the binaries it builds. Last, the two checks of
+# #940 (keyword: text-lint review) on the bats the pull request adds: the diff
+# that git writes, then text_lint reporting on it (check 2: a default arm or a
+# case or case- of a match of constructors, a copied definition) and text_lint
+# mutants on it (check 1: an added arm whose change no test fails).
 name: tools test
 
 on:
@@ -121,3 +125,17 @@ jobs:
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
+
+      # #940 (keyword: text-lint review). Last in the job: mutants rebuilds each
+      # tool it changes, so a step after it would run the binary of its last change.
+      # The pull request's changes, from its base (fetch-depth 2: HEAD^1 is the base).
+      - name: Write the pull request's changes
+        run: git diff -U0 --output="$RUNNER_TEMP/changes.diff" HEAD^1 HEAD
+
+      - name: Check the failure reporting of the changes (check 2)
+        run: tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
+
+      - name: Check that a test needs each changed arm (check 1)
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"

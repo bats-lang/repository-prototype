@@ -22,6 +22,13 @@
 # existence tests are `hashFiles(...) != ''`, a GitHub expression, so no shell
 # decides anything. The lock: CLAUDE.md, "A library's check.yml".
 #
+# Then the two checks of #940 (keyword: text-lint review) on the bats the
+# change adds: text-lint is checked out from this repository at a commit
+# written in the step and built, git writes the diff of the change, and
+# text_lint reporting (check 2: a default arm or a case or case- of a match of
+# constructors, a copied definition) and text_lint mutants (check 1: an added
+# arm whose change no test fails) run on it.
+#
 # A draft pull request runs no job (#525, keyword: draft-ci): every job carries
 # the condition `github.event_name != 'pull_request' ||
 # !github.event.pull_request.draft` (the caller's event, as a called workflow
@@ -93,6 +100,34 @@ jobs:
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: tests/dynamic/run.sh "$REPOSITORY"
+
+      # #940 (keyword: text-lint review). A reusable workflow cannot read its own
+      # ref (CLAUDE.md), so text-lint's commit is written here: the last commit of
+      # repository-prototype that changed tools/text-lint.
+      - name: Check out text-lint
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bats-lang/repository-prototype
+          ref: d6eb165e630cda626655bc82b84c002e15250192
+          path: text-lint-checkout
+
+      - name: Build text-lint
+        working-directory: text-lint-checkout/tools/text-lint
+        env:
+          TOOLS: ${{ github.workspace }}/text-lint-checkout
+        run: bats build --repository "$TOOLS"
+
+      # The change's diff (fetch-depth 2: HEAD^1 is a pull request's base, or the commit before a push)
+      - name: Write the change's diff
+        run: git diff -U0 --output="$RUNNER_TEMP/changes.diff" HEAD^1 HEAD
+
+      - name: Check the failure reporting of the change (check 2)
+        run: text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
+
+      - name: Check that a test needs each changed arm (check 1)
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
 
   # A job's own `if` cannot call hashFiles (only a step's can), and a matrix
   # cannot be empty, so this job says whether tests/c exists as the outcome of
