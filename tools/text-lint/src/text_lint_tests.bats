@@ -809,6 +809,15 @@ fn _verdict_number (judged: verdict): int =
   | Failed() => 1
   | Not_judged() => 2
 
+(* Whether verdict_of judges the end of a run of bats as the number (_verdict_number) and says
+   the text (nothing for an end it judges) *)
+fn _verdict_is {expected_len:nat} (ending: run_end, number: int, expected: string expected_len): bool = let
+  val said = $B.sized_rope_create()
+  val judged = _verdict_number(verdict_of("bats", ending, said))
+  val same = _rope_is(said, expected)
+  val () = if ~same then println! ("verdict_of does not say: ", expected) else ()
+in judged = number && same end
+
 $UNITTEST.run begin
 
 (* the bodies that pass: no finding *)
@@ -1590,15 +1599,20 @@ fn test_review_says_every_finding (): bool =
     "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
 
 (* #940: the verdict of each end of a run, the ends no run of a test gives built here: a success
-   passed; an exit or a signal failed; the rest are not judged *)
+   passed; an exit or a signal failed, with no line (the run's output is not shown, so a line
+   pointing at it would name nothing); the rest are not judged, each with put_run_end's line *)
 fn test_review_judges_every_end_of_a_run (): bool =
-  _verdict_number(verdict_of("bats", Run_succeeded())) = 0
-  && _verdict_number(verdict_of("bats", Run_exited(1))) = 1
-  && _verdict_number(verdict_of("bats", Run_signaled(9))) = 1
-  && _verdict_number(verdict_of("bats", Run_not_started(2))) = 2
-  && _verdict_number(verdict_of("bats", Run_wait_failed(4))) = 2
-  && _verdict_number(verdict_of("bats", Run_wait_unexpected(4991))) = 2
-  && _verdict_number(verdict_of("bats", Run_directory_failed(2))) = 2
+  _verdict_is(Run_succeeded(), 0, "")
+  && _verdict_is(Run_exited(1), 1, "")
+  && _verdict_is(Run_signaled(9), 1, "")
+  && _verdict_is(Run_not_started(2), 2,
+    "text-lint: bats could not be started, errno 2: check that bats is installed and on PATH\n")
+  && _verdict_is(Run_wait_failed(4), 2,
+    "text-lint: waiting for bats failed, errno 4: its outcome is not known; run the command again\n")
+  && _verdict_is(Run_wait_unexpected(4991), 2,
+    "text-lint: waitpid answered 4991 for bats, which is neither an exit nor a signal: file a bug of the process package with the status\n")
+  && _verdict_is(Run_directory_failed(2), 2,
+    "text-lint: bats could not enter its directory, errno 2: check that the directory is there, relative to the one text-lint runs in\n")
 
 (* #940: program_succeeds for real runs (true, false, a program found nowhere), and end_succeeded,
    which it calls, for every end *)

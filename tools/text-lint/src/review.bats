@@ -590,23 +590,28 @@ in out end
   | Failed
   | Not_judged
 
-(* The verdict of the end of a run of the program *)
-#pub fn verdict_of {program_len:nat} (program: string program_len, ending: run_end): verdict
+(* The verdict of the end of a run of the program; for an end it does not judge, put_run_end's
+   line appended to said. An exit or a signal is judged here (Failed), so it has no line: the
+   run's output goes to /dev/null, and the line's step ("read bats's error above") would name
+   nothing *)
+#pub fn verdict_of {program_len:nat} (program: string program_len, ending: run_end, said: !$B.sized_rope): verdict
 
-implement verdict_of (program, ending) = let
-  val line = $B.sized_rope_create()
-  val () = put_run_end(program, ending, line)
-  val () = print_rope_to(Standard_error(), line)
-in
+implement verdict_of (program, ending, said) =
   case+ ending of
   | Run_succeeded() => Passed()
   | Run_exited(_) => Failed()
   | Run_signaled(_) => Failed()
-  | Run_not_started(_) => Not_judged()
-  | Run_wait_failed(_) => Not_judged()
-  | Run_wait_unexpected(_) => Not_judged()
-  | Run_directory_failed(_) => Not_judged()
-end
+  | Run_not_started(_) => let val () = put_run_end(program, ending, said) in Not_judged() end
+  | Run_wait_failed(_) => let val () = put_run_end(program, ending, said) in Not_judged() end
+  | Run_wait_unexpected(_) => let val () = put_run_end(program, ending, said) in Not_judged() end
+  | Run_directory_failed(_) => let val () = put_run_end(program, ending, said) in Not_judged() end
+
+(* The verdict of the end of a run of the program, its line (if any) on standard error *)
+fn _judged {program_len:nat} (program: string program_len, ending: run_end): verdict = let
+  val said = $B.sized_rope_create()
+  val judged = verdict_of(program, ending, said)
+  val () = print_rope_to(Standard_error(), said)
+in judged end
 
 (* Whether package[0, package_len) followed by the text below is there *)
 fn _is_there {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
@@ -627,7 +632,7 @@ fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{command_len:nat | command_len <= 4096}
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, command: string command_len,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
-  verdict_of("bats", run_in_directory(package, 0, package_len, "bats",
+  _judged("bats", run_in_directory(package, 0, package_len, "bats",
     $L.list_vt_cons(text_argument(command),
     $L.list_vt_cons(text_argument("--repository"),
     $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil())))))
@@ -640,7 +645,7 @@ fn _script {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_l
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, script: string script_len,
    below: string below_len, repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
   if _is_there(package, package_len, below) then
-    verdict_of(script, run_in_directory(package, 0, package_len, script,
+    _judged(script, run_in_directory(package, 0, package_len, script,
       $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil())))
   else Passed()
 
