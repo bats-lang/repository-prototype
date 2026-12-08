@@ -183,6 +183,15 @@ jobs:
         working-directory: tests/proved-sha256
         run: dist/debug/proved_sha256 ${{ github.workspace }}/dist/debug/bats
 
+      # The dependency-tests test is written in bats (bats#726): built, then run on the compiler under test
+      - name: Build the dependency-tests test
+        working-directory: tests/dependency-tests
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test dependency-tests
+        working-directory: tests/dependency-tests
+        run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -224,6 +233,7 @@ jobs:
             tests/toml-fields/work
             tests/build-jobs/work
             tests/proved-sha256/work
+            tests/dependency-tests/work
           include-hidden-files: true
           if-no-files-found: ignore
 

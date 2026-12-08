@@ -1711,6 +1711,33 @@ fn test_bats_check_before_concurrency_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of bats's check.yml (repository-prototype#945: the steps that build and run the dependency-tests test, bats#726) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_bats_check_dependency_tests_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+  val has_steps = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository", "")
+  val has_path = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "            tests/dependency-tests/work", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "dependency-tests")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-dependency-tests.yml", "0 not canonical", "::error")
+in has_steps && has_path && old_has_none && judged end
+
+(* The nearest refused input for the form before the dependency-tests steps: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_dependency_tests_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* pwa's screen-readers.yml and screen-readers-scratch.yml (repository-prototype#801, pwa#229) are templates: the reusable workflow passes with two different sets of action pins, and the scratch caller, which has no pin, passes as it is *)
 fn test_pwa_screen_readers_pass_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/pwa-screen-readers"
