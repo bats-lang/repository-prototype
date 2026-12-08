@@ -22,6 +22,12 @@
 # existence tests are `hashFiles(...) != ''`, a GitHub expression, so no shell
 # decides anything. The lock: CLAUDE.md, "A library's check.yml".
 #
+# patsopt's C is kept between runs (#928, keyword: patsopt cache): the job sets
+# BATS_CACHE_DIR, bats's own shared cache (bats's .claude/rules/shared-cache.md), and the
+# cache action only restores it before `bats check` and saves it after the last step.
+# What a restored entry is trusted for is bats's: it keys an entry by what patsopt read
+# and judges a hit itself, so a stale restore is a miss and never a wrong answer.
+#
 # Then the two checks of #940 (keyword: text-lint review) on the bats the
 # change adds: text-lint is checked out from this repository at a commit
 # written in the step and built, git writes the diff of the change, and
@@ -48,6 +54,8 @@ jobs:
   check:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +68,15 @@ jobs:
       - name: Set up bats
         id: bats
         uses: bats-lang/bats/.github/actions/setup@8e978dfe7fac83726730361329c91b0e829beaad # bats 8e978df (#287)
+
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself (#928)
+      - name: Restore patsopt's C
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
 
       - name: bats check
         env:
@@ -128,6 +145,13 @@ jobs:
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
+
+      # Saved only when every step above passed
+      - name: Save patsopt's C
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
 
   # A job's own `if` cannot call hashFiles (only a step's can), and a matrix
   # cannot be empty, so this job says whether tests/c exists as the outcome of
