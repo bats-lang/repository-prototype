@@ -259,41 +259,63 @@ implement run_ok (program, argv) =
       val () = print_rope($P.run_failure_message(failure))
     in false end
 
-(* The status of an end that is an exit, ~1 for every other end *)
-#pub fn exit_status_of (ending: !$P.run_end): int
-
-implement exit_status_of (ending) =
-  case+ ending of
-  | $P.run_not_started(_) => ~1
-  | $P.run_exited(status) => status
-  | $P.run_signaled(_) => ~1
-  | $P.run_wait_failed(_) => ~1
-  | $P.run_wait_unexpected(_) => ~1
-  | $P.run_output_failed(_) => ~1
-  | $P.run_output_too_long() => ~1
-  | $P.run_output_unexpected(_) => ~1
+(* The run_exit of a run that exited, whatever its status: the status and its standard output read
+   into out; its standard error is dropped *)
+fn _kept (exited: $P.run_exit, out: !$B.builder(0) >> $B.builder_v): @(int, read_end) =
+  case+ exited of
+  | ~$P.run_exit_mk(status, output, error_text) => let
+      val () = discard_rope(error_text)
+    in @(status, _into($B.sized_rope_chunks(output), out)) end
 
 (* A program on PATH (or a path) run with the arguments, for a caller that judges how it exited (a
    test of a tool that is to fail): its exit status, and its standard output read into out
-   whether it exited 0 or not. A run that did not end in an exit (it did not start, a signal ended
-   it, the wait or the read failed) prints process's one message on standard output and is
+   whether it exited 0 or not. A run that did not exit (it did not start, a signal ended it, the
+   wait or the read failed) prints process's one message on standard output and is
    @(~1, Read_failed()). *)
 #pub fn run_keeping {program_len:nat | program_len < 524288}
   (program: string program_len, argv: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): @(int, read_end)
 
 implement run_keeping (program, argv, out) =
-  case+ $P.run_or_fail_keeping_output(program, argv) of
-  | ~$R.ok(output) => @(0, _into($B.sized_rope_chunks(output), out))
-  | ~$R.err(~$P.run_failure_with_output_mk(command, ending, output, error_text)) => let
-      val status = exit_status_of(ending)
-    in
-      if status >= 0 then let
-        val () = discard_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, $B.sized_rope_create(), error_text)))
-      in @(status, _into($B.sized_rope_chunks(output), out)) end
-      else let
-        val () = print_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, output, error_text)))
-      in @(~1, Read_failed()) end
-    end
+  case+ $P.run_status(program, argv) of
+  | ~$R.ok(exited) => _kept(exited, out)
+  | ~$R.err(failure) => let
+      val () = print_rope($P.run_failure_message(failure))
+    in @(~1, Read_failed()) end
+
+(* The directory text with a zero after it, as the bytes of an array with the proof of that zero
+   (process's NUL_AT, made from the array package's own proofs of the cells) *)
+fn _directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
+  : [l:agz][cs:$A.cells][k:nat | k < 524288] ($P.NUL_AT(cs, 524288, k) | $A.barr(l, 524288, cs)) = let
+  var text = directory
+  val () = $B.put_char(text, 0)
+  val @(arr, length) = $B.to_arr(text)
+  val (cells | a) = $A.barr_of_arr(arr)
+  val (set | a) = $A.barr_set(a, length - 1, 0)
+  prval length_ok = $A.setc_len(set, cells)
+  prval nul_ok = $A.setc_nth_same(set)
+  prval nul = $P.NUL_mk(length_ok, nul_ok)
+in (nul | a) end
+
+(* run_keeping with the program run in the directory whose text is in the builder (a string
+   put in it, or bytes of the arguments). A directory the child could not enter prints process's
+   one message for it (run_directory_failure_message) and is @(~1, Read_failed()). *)
+#pub fn run_keeping_in {directory_len:nat | directory_len < 524288}{program_len:nat | program_len < 524288}
+  (directory: $B.builder(directory_len), program: string program_len, argv: $L.listv($P.arg_entry),
+   out: !$B.builder(0) >> $B.builder_v): @(int, read_end)
+
+implement run_keeping_in (directory, program, argv, out) = let
+  val (nul | cells) = _directory_cells(directory)
+  val @(frozen, view) = $A.barr_freeze(cells)
+  val answer = $P.run_status_in_directory_proved(nul | program, view, 524288, argv)
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in
+  case+ answer of
+  | ~$R.ok(exited) => _kept(exited, out)
+  | ~$R.err(failure) => let
+      val () = print_rope($P.run_directory_failure_message(failure))
+    in @(~1, Read_failed()) end
+end
 
 (* ============================================================
    Classes of bytes

@@ -809,9 +809,9 @@ fn _verdict_number (judged: verdict): int =
   | Failed() => 1
   | Not_judged() => 2
 
-(* Whether verdict_of judges the run that ended as ending as the number (_verdict_number) *)
-fn _verdict_is (ending: $P.run_end, number: int): bool =
-  _verdict_number(verdict_of($P.run_failure_mk($B.sized_rope_create(), ending, $B.sized_rope_create()))) = number
+(* Whether verdict_of judges an exit with the status as the number (_verdict_number) *)
+fn _exit_verdict_is (status: int, number: int): bool =
+  _verdict_number(verdict_of($R.ok($P.run_exit_mk(status, $B.sized_rope_create(), $B.sized_rope_create())))) = number
 
 $UNITTEST.run begin
 
@@ -1509,22 +1509,19 @@ fn test_review_says_every_finding (): bool =
   && _finding_is(Path_too_long(),
     "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
 
-(* #940: the verdict of each end of a failed run, the ends no run of a test gives built here: an exit
-   or a signal failed, with no line (the run's output is not shown, so a line pointing at it would
-   name nothing); the rest are not judged, each with process's message on standard error *)
-fn test_review_judges_every_end_of_a_failed_run (): bool =
-  _verdict_is($P.run_exited(1), 1)
-  && _verdict_is($P.run_exited(124), 1)
-  && _verdict_is($P.run_exited(125), 2)
-  && _verdict_is($P.run_exited(126), 2)
-  && _verdict_is($P.run_exited(127), 2)
-  && _verdict_is($P.run_signaled(9), 1)
-  && _verdict_is($P.run_not_started(2), 2)
-  && _verdict_is($P.run_wait_failed(4), 2)
-  && _verdict_is($P.run_wait_unexpected(4991), 2)
-  && _verdict_is($P.run_output_failed(5), 2)
-  && _verdict_is($P.run_output_too_long(), 2)
-  && _verdict_is($P.run_output_unexpected(3), 2)
+(* #940: the verdict of a run in a directory: an exit with status 0 passed, an exit with any other
+   status failed (with no line: the run's output is not shown, so a line pointing at it would name
+   nothing), and a directory the child could not enter is not judged, with process's message on
+   standard error. The ends that are not an exit are process's, and its message says each. *)
+fn test_review_judges_an_exit_by_its_status (): bool =
+  _exit_verdict_is(0, 0)
+  && _exit_verdict_is(1, 1)
+  && _exit_verdict_is(124, 1)
+  && _exit_verdict_is(125, 1)
+  && _exit_verdict_is(127, 1)
+  && _exit_verdict_is(255, 1)
+  && _verdict_number(verdict_of($R.err($P.run_directory_failure_mk($B.sized_rope_create(), $B.sized_rope_create(),
+       $P.run_directory_not_entered(2), $B.sized_rope_create())))) = 2
 
 (* #937: run_ok for real runs: true, false, and a program found nowhere on PATH (not started, ENOENT,
    which process's message says on standard error) *)

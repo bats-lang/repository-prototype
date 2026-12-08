@@ -584,50 +584,30 @@ fn _mutant {l:agz}{n:pos}{len:nat | len <= n}{body_start,body_stop:nat | body_st
        in $B.sized_rope_copy(out, text, body_stop, len) end): void
 in out end
 
-(* How a run is judged: it passed, it failed (an exit status other than 0, or a signal), or it
-   could not be judged (it was not started, its wait failed, ...: its line is on standard error) *)
+(* How a run is judged: it passed (it exited 0), it failed (it exited with another status), or it
+   could not be judged (it did not exit: it was not started, a signal ended it, its wait failed, ...;
+   or its directory could not be entered; process's one line for it is on standard error) *)
 #pub datatype verdict =
   | Passed
   | Failed
   | Not_judged
 
-(* Whether a run that did not succeed is judged by how it ended (Failed): an exit or a signal. The
-   run is env's (env -C sets the package's directory), which exits 125, 126 or 127 when it could
-   not change the directory or could not start the command, so those exits and every other end (a
-   wait that failed, ...) are not judged. *)
-fn _is_judged (ending: !$P.run_end): bool =
-  case+ ending of
-  | $P.run_not_started(_) => false
-  | $P.run_exited(code) => code < 125
-  | $P.run_signaled(_) => true
-  | $P.run_wait_failed(_) => false
-  | $P.run_wait_unexpected(_) => false
-  | $P.run_output_failed(_) => false
-  | $P.run_output_too_long() => false
-  | $P.run_output_unexpected(_) => false
+(* The verdict of a run in a directory: Passed for an exit with status 0 and Failed for any other
+   exit, with no line (the run's output is dropped, so process's step "read its standard error
+   above" would name nothing); Not_judged, with process's one message for it
+   (run_directory_failure_message: the command, how it ended or the directory not entered, its
+   standard error, the step) on standard error, for a run that did not exit *)
+#pub fn verdict_of (ran: $R.result($P.run_exit, $P.run_directory_failure)): verdict
 
-(* The verdict of a run that did not succeed: Failed, with no line (the run's output is dropped, so
-   process's step "read its standard error above" would name nothing), or Not_judged, with
-   process's one message for it (the command, how it ended, its standard error, the step) on
-   standard error *)
-#pub fn verdict_of (failure: $P.run_failure): verdict
-
-implement verdict_of (failure) = let
-  val ~$P.run_failure_mk(command, ending, error_text) = failure
-  val judged = _is_judged(ending)
-  val said = $P.run_failure_message($P.run_failure_mk(command, ending, error_text))
-in
-  if judged then let val () = discard_rope(said) in Failed() end
-  else let val () = print_rope_to(Standard_error(), said) in Not_judged() end
-end
-
-(* The verdict of a run of the program: passed when it succeeded, else verdict_of *)
-fn _judged (ran: $R.result($B.sized_rope, $P.run_failure)): verdict =
+implement verdict_of (ran) =
   case+ ran of
-  | ~$R.ok(output) => let
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
       val () = discard_rope(output)
-    in Passed() end
-  | ~$R.err(failure) => verdict_of(failure)
+      val () = discard_rope(error_text)
+    in if status = 0 then Passed() else Failed() end
+  | ~$R.err(failure) => let
+      val () = print_rope_to(Standard_error(), $P.run_directory_failure_message(failure))
+    in Not_judged() end
 
 (* Whether package[0, package_len) followed by the text below is there *)
 fn _is_there {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
@@ -643,20 +623,36 @@ fn _is_there {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <
   val () = $A.free<byte>($A.thaw<byte>(path_frozen))
 in there end
 
-(* bats with the command and --repository repository[start, stop), in the package's directory (env -C
-   sets it: process's run_or_fail_in_directory takes the directory as a string, and a package's is
-   bytes of the arguments) *)
+(* The program run with the arguments in the package's directory: the package's bytes with a zero
+   after them, the zero proved in the array's own cells (process's run_status_in_directory_proved
+   takes the directory as bytes, a package's being bytes of the arguments) *)
+fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}{program_len:nat | program_len < 524288}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, program: string program_len,
+   arguments: $L.listv($P.arg_entry)): verdict = let
+  var directory : $B.builder(0) = $B.create()
+  val () = put_range(package, 0, package_len, directory)
+  val () = $B.put_char(directory, 0)
+  val @(directory_array, directory_length) = $B.to_arr(directory)
+  val (cells | cell_array) = $A.barr_of_arr(directory_array)
+  val (set | cell_array) = $A.barr_set(cell_array, directory_length - 1, 0)
+  prval length_ok = $A.setc_len(set, cells)
+  prval nul_ok = $A.setc_nth_same(set)
+  prval nul = $P.NUL_mk(length_ok, nul_ok)
+  val @(frozen, view) = $A.barr_freeze(cell_array)
+  val answer = $P.run_status_in_directory_proved(nul | program, view, 524288, arguments)
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in verdict_of(answer) end
+
+(* bats with the command and --repository repository[start, stop), in the package's directory *)
 fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{command_len:nat | command_len <= 4096}
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, command: string command_len,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
-  _judged($P.run_or_fail("env",
-    $L.list_vt_cons(text_argument("-C"),
-    $L.list_vt_cons(range_argument("", package, 0, package_len),
-    $L.list_vt_cons(text_argument("bats"),
+  _in_package(package, package_len, "bats",
     $L.list_vt_cons(text_argument(command),
     $L.list_vt_cons(text_argument("--repository"),
-    $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))))))
+    $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))
 
 (* The script of the package's directory at the path script (from it; below is "/" and the
    path), with the repository, when it is there; Passed when it is not *)
@@ -666,11 +662,8 @@ fn _script {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_l
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, script: string script_len,
    below: string below_len, repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
   if _is_there(package, package_len, below) then
-    _judged($P.run_or_fail("env",
-      $L.list_vt_cons(text_argument("-C"),
-      $L.list_vt_cons(range_argument("", package, 0, package_len),
-      $L.list_vt_cons(text_argument(script),
-      $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))))
+    _in_package(package, package_len, script,
+      $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))
   else Passed()
 
 (* Step step of the package's run: 0 bats check, 1 bats build (a package with a src/bin/; bats

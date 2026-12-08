@@ -220,10 +220,11 @@ fn _run_in {dir_len,program_len:nat | dir_len < 200; program_len < 200}
   val () = $B.bput(config_entry, dir)
   val () = $B.bput(config_entry, "/gitconfig")
   val @(config_entry_array, config_entry_len) = $B.to_arr(config_entry)
-  val result = run_keeping("env",
-    $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
+  var directory : $B.builder(0) = $B.create()
+  val () = $B.bput(directory, dir)
+  val result = run_keeping_in(directory, "env",
     $L.list_vt_cons(@(path_entry_array, path_entry_len), $L.list_vt_cons(@(config_entry_array, config_entry_len),
-      $L.list_vt_cons(arg_text(program), options))))), out)
+      $L.list_vt_cons(arg_text(program), options))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
@@ -708,12 +709,6 @@ fn test_arguments_are_refused (): bool = let
   val dots_name = _judge(dir, _standard("canonical-files.yml", args2(arg_text("alpha#7"), arg_text("..#8"))), 2, "adopt: the name .. is made only of dots", "usage: adopt", "", "failed")
 in none && as_alone && as_path && short_commit && upper_commit && empty_comment && no_ticket && empty_ticket && letter_ticket && slash_name && path_template && unlisted && only_alone && dot_name && dots_name end
 
-(* The exit status of an end, the end consumed with a failure that carries it *)
-fn _status_of (ending: $P.run_end): int = let
-  val status = exit_status_of(ending)
-  val () = discard_rope($P.run_failure_message($P.run_failure_mk($B.sized_rope_create(), ending, $B.sized_rope_create())))
-in status end
-
 (* #937: a program found nowhere on PATH is not started (ENOENT): run_ok says no, run_into is
    Read_failed and run_keeping is ~1 with Read_failed, each with process's one message on standard output *)
 fn test_a_program_found_nowhere_is_not_started (): bool = let
@@ -742,17 +737,29 @@ fn test_a_program_that_exits_gives_its_status (): bool = let
   val () = $A.free<byte>(kept_array)
 in ran && is_whole(ended) && status = 1 && is_whole(kept_ended) end
 
-(* #937: every kind of end of a run, and every end of a read *)
-fn test_every_end_has_its_status (): bool =
-  _status_of($P.run_not_started(2)) = ~1
-  && _status_of($P.run_exited(7)) = 7
-  && _status_of($P.run_signaled(9)) = ~1
-  && _status_of($P.run_wait_failed(4)) = ~1
-  && _status_of($P.run_wait_unexpected(4991)) = ~1
-  && _status_of($P.run_output_failed(5)) = ~1
-  && _status_of($P.run_output_too_long()) = ~1
-  && _status_of($P.run_output_unexpected(3)) = ~1
-  && is_whole(Read_whole())
+(* #937: a failing exit keeps the standard output it wrote, with its status (run_status gives an
+   exit as an answer, its standard error dropped) *)
+fn test_a_failing_exit_keeps_its_standard_output (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  val @(status, ended) = run_keeping("sh", args2(arg_text("-c"), arg_text("echo kept; echo lost >&2; exit 3")), kept)
+  val @(kept_array, kept_length) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in status = 3 && is_whole(ended) && kept_length = 5 end
+
+(* #937: a directory the child cannot enter is not a run: run_keeping_in is ~1 with Read_failed and
+   process's one message (the directory not entered) on standard output *)
+fn test_a_directory_not_entered_is_not_whole (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  var directory : $B.builder(0) = $B.create()
+  val () = $B.bput(directory, "adopt-test-no-such-directory")
+  val @(status, ended) = run_keeping_in(directory, "true", no_arguments(), kept)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in status = ~1 && ~is_whole(ended) end
+
+(* #937: every end of a read *)
+fn test_every_end_of_a_read (): bool =
+  is_whole(Read_whole())
   && ~is_whole(Read_too_long())
   && ~is_whole(Read_failed())
 

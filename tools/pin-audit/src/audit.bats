@@ -580,17 +580,13 @@ fn _audit_clone {repository_loc,allowlist_loc:agz}{repository_start,repository_e
   val () = $A.free<byte>($A.thaw<byte>(listing_frozen))
 in counts_after end
 
-(* The argument list of `env -C <the clone> bats check-pins --discover`: the checker runs with the
-   clone as its working directory, as the compiler of this checkout's .github/bats-version (the one
-   on PATH) runs it for a repository's own CI. The process package has no working directory, so env sets it. *)
-fn _check_pins_argv {repository_loc:agz}{repository_start,repository_end:nat | repository_start <= repository_end; repository_end - repository_start <= 255; repository_end <= 524288}
-  (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("-C"),
-  $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_end, ""),
-  $L.list_vt_cons(arg_text("bats"),
+(* The argument list of `bats check-pins --discover`, which runs with the clone as its working
+   directory, as the compiler of this checkout's .github/bats-version (the one on PATH) runs it for
+   a repository's own CI *)
+fn _check_pins_argv (): $L.listv($P.arg_entry) =
   $L.list_vt_cons(arg_text("check-pins"),
   $L.list_vt_cons(arg_text("--discover"),
-    $L.list_vt_nil())))))
+    $L.list_vt_nil()))
 
 (* bats check-pins --discover in the clone of repository_text[repository_start, repository_end): its standard output is printed under the
    repository's name, and a run that does not succeed prints process's message (its standard error among it) and is a failure of the repository *)
@@ -599,7 +595,10 @@ fn _check_pins {repository_loc:agz}{repository_start,repository_end:nat | reposi
   val () = println! ("   bats check-pins --discover:")
   val () = fileref_flush(stdout_ref)
   var checked : $B.builder(0) = $B.create()
-  val ended = run_into("env", _check_pins_argv(repository_text, repository_start, repository_end), checked)
+  var clone : $B.builder(0) = $B.create()
+  val () = $B.bput(clone, "audit-clones/")
+  val () = put_range(repository_text, repository_start, repository_end, clone)
+  val ended = run_into_in(clone, "bats", _check_pins_argv(), checked)
   val @(checked_array, checked_len) = $B.to_arr(checked)
   val @(checked_frozen, checked_view) = $A.freeze<byte>(checked_array)
   val () = print_range(checked_view, 0, checked_len)
