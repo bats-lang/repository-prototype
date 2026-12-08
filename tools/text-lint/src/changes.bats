@@ -171,21 +171,31 @@ end
 
 implement run_program (program, arguments) = run_program_with(program, arguments, $P.inherit())
 
-(* run_program, and its line (put_run_end) on standard error when it did not succeed: whether it
-   succeeded *)
-#pub fn program_succeeds {program_len:nat | program_len <= 4096}
-  (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
+(* The end of a run of the program: its line (put_run_end) on standard error when it is not a
+   success, and whether it is one *)
+#pub fn end_succeeded {program_len:nat} (program: string program_len, ending: run_end): bool
 
-implement program_succeeds (program, arguments) = let
-  val ending = run_program(program, arguments)
+implement end_succeeded (program, ending) = let
   val line = $B.sized_rope_create()
   val () = put_run_end(program, ending, line)
   val () = print_rope_to(Standard_error(), line)
 in
   case+ ending of
   | Run_succeeded() => true
-  | _ => false
+  | Run_not_started(_) => false
+  | Run_exited(_) => false
+  | Run_signaled(_) => false
+  | Run_wait_failed(_) => false
+  | Run_wait_unexpected(_) => false
+  | Run_directory_failed(_) => false
 end
+
+(* run_program, and its line (put_run_end) on standard error when it did not succeed: whether it
+   succeeded *)
+#pub fn program_succeeds {program_len:nat | program_len <= 4096}
+  (program: string program_len, arguments: $L.listv($P.arg_entry)): bool
+
+implement program_succeeds (program, arguments) = end_succeeded(program, run_program(program, arguments))
 
 (* The directory text[start, stop) and a zero after it, with the proof of the zero, as a spawn in
    a directory takes it *)

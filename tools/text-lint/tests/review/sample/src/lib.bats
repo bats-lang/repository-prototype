@@ -1,6 +1,7 @@
 (* review-sample -- the package that text-lint's review tests check (bats-lang/repository-prototype#940):
    a match of three colors whose tests need the red and green arms and not the blue ones, a match
-   with a default arm, and a printer copied for standard error. Keyword: text-lint review. *)
+   with a default arm, a match that opens with case, and a printer copied for standard error.
+   Keyword: text-lint review. *)
 
 #include "share/atspre_staload.hats"
 
@@ -28,6 +29,14 @@ implement is_green (c) =
   case+ c of
   | Green() => true
   | _ => false
+
+#pub fn is_blue (c: color): bool
+
+implement is_blue (c) =
+  case c of
+  | Blue() => true
+  | Red() => false
+  | Green() => false
 
 #pub fn print_color (c: color): void
 

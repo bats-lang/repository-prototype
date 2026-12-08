@@ -1,0 +1,5 @@
+diff --git a/release/src/bin/release.bats b/release/src/bin/release.bats
+--- a/release/src/bin/release.bats
++++ b/release/src/bin/release.bats
+@@ -0,0 +20 @@
++x

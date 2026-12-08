@@ -18,9 +18,18 @@
                       in the checkout BASEDIR after a fetch of the checkout HEADDIR (changes.bats;
                       HEADDIR and CHANGES, when relative, are taken from BASEDIR). It is the
                       file CHANGES of event.
+     text_lint reporting CHANGES
+                      the findings of check 2 of review.bats (a default arm or a case or
+                      case- of a match of constructors, a copied definition) in the bats
+                      files the diff CHANGES (git diff -U0) adds to, one line each on standard
+                      output; "ok" when there is none.
+     text_lint mutants CHANGES REPOSITORY
+                      the findings of check 1 of review.bats (an added arm whose change no
+                      test fails), the package's steps run with the package repository
+                      REPOSITORY (from the package's directory); "ok" when there is none.
 
    Exit status: success when done (body: no finding; event: the status is written, whatever
-   its state), failure for a finding (body), a file that cannot be read or written or an event
+   its state), failure for a finding (body, reporting, mutants), a file that cannot be read or written or an event
    that is refused or a run of git that failed (changes), and a usage failure for a command line that is none of these. It reads the files it is given, makes no network
    call, reads no YAML and no clock; changes runs git on the two checkouts it is given, and nothing else. *)
 
@@ -283,17 +292,16 @@ fn _review {l:agz}{n:pos | n <= 4096}{changes_stop:nat | changes_stop <= n}
   val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
 in status end
 
-(* matches or copies: the changes file and nothing after it *)
-fn _review_changes {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
-  (check: review_check, args: !$A.borrow(byte, l, n), args_len: int args_len,
-   usage: string): int = let
+(* reporting: the changes file and nothing after it *)
+fn _reporting {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
   val @(changes_start, changes_stop) = _argument(args, args_len, 2)
   val @(extra_start, _) = _argument(args, args_len, 3)
 in
   if changes_start >= args_len || extra_start < args_len then let
-    val () = prerrln! (usage)
+    val () = prerrln! ("usage: text_lint reporting CHANGES")
   in 2 end
-  else _review(check, args, changes_start, changes_stop, 0, 0)
+  else _review(Check_reporting(), args, changes_start, changes_stop, 0, 0)
 end
 
 fn _mutants {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
@@ -312,8 +320,7 @@ fn _usage (): int = let
   val () = prerrln! ("usage: text_lint body BODY HEAD [PHRASES]")
   val () = prerrln! ("       text_lint event EVENT STATUS URL [PHRASES [CHANGES BASEDIR TRIGGERS]]")
   val () = prerrln! ("       text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
-  val () = prerrln! ("       text_lint matches CHANGES")
-  val () = prerrln! ("       text_lint copies CHANGES")
+  val () = prerrln! ("       text_lint reporting CHANGES")
   val () = prerrln! ("       text_lint mutants CHANGES REPOSITORY")
 in 2 end
 
@@ -325,10 +332,7 @@ in
   else if span_is(args, command_start, command_stop, "body") then _body(args, args_len)
   else if span_is(args, command_start, command_stop, "event") then _event(args, args_len)
   else if span_is(args, command_start, command_stop, "changes") then _changes(args, args_len)
-  else if span_is(args, command_start, command_stop, "matches") then
-    _review_changes(Check_matches(), args, args_len, "usage: text_lint matches CHANGES")
-  else if span_is(args, command_start, command_stop, "copies") then
-    _review_changes(Check_copies(), args, args_len, "usage: text_lint copies CHANGES")
+  else if span_is(args, command_start, command_stop, "reporting") then _reporting(args, args_len)
   else if span_is(args, command_start, command_stop, "mutants") then _mutants(args, args_len)
   else _usage()
 end

@@ -1,9 +1,9 @@
-diff --git a/tests/review/sample/src/lib.bats b/tests/review/sample/src/lib.bats
---- a/tests/review/sample/src/lib.bats
-+++ b/tests/review/sample/src/lib.bats
-@@ -0,0 +13 @@
+diff --git a/sample/src/lib.bats b/sample/src/lib.bats
+--- a/sample/src/lib.bats
++++ b/sample/src/lib.bats
+@@ -0,0 +14 @@
 +x
-@@ -0,0 +15 @@
+@@ -0,0 +16 @@
 +x
-@@ -0,0 +23 @@
+@@ -0,0 +24 @@
 +x
