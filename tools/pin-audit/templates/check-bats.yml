@@ -98,6 +98,10 @@ jobs:
     needs: affected
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.affected.result != 'success' || needs.affected.outputs.inert != 'true') }}
     runs-on: ubuntu-24.04
+    # patsopt's C is kept between runs (bats#725, keyword: patsopt cache): bats's shared cache,
+    # which keys an entry by what patsopt read and judges a hit itself (.claude/rules/shared-cache.md)
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
 
@@ -140,6 +144,16 @@ jobs:
             mkdir -p "$dir"
             unzip -o ~/repository/"$name"/"${name}_${version}.bats" -d "$dir"
           done
+
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself, so a stale restore is a miss and never a wrong answer. The
+      # action saves it after the last step, only when every step passed
+      - name: Patsopt's C of the earlier runs
+        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
 
       - name: bats check
         run: |
