@@ -1,6 +1,6 @@
-diff --git a/sample/src/lib.bats b/sample/src/lib.bats
---- a/sample/src/lib.bats
-+++ b/sample/src/lib.bats
+diff --git a/build/review-sample/src/lib.bats b/build/review-sample/src/lib.bats
+--- a/build/review-sample/src/lib.bats
++++ b/build/review-sample/src/lib.bats
 @@ -0,0 +14 @@
 +x
 @@ -0,0 +16 @@

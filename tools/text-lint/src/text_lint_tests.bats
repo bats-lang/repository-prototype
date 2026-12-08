@@ -741,6 +741,40 @@ in
   else let val () = discard_rope(rope) in false end
 end
 
+(* The file at from copied to the new file at to: whether it was read and written *)
+fn _copied {from_len,to_len:nat | from_len < 200; to_len < 200} (from: string from_len, to: string to_len): bool = let
+  val @(read, array, used) = _file(from)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val rope = $B.sized_rope_create()
+  val () = $B.sized_rope_copy(rope, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  if read then _written(to, rope)
+  else let val () = discard_rope(rope) in false end
+end
+
+(* The package copy (under build/) made fresh from a tracked fixture of tests/review: its
+   directory removed, source_directory made, and its bats.toml, bats.lock and source file copied
+   from the fixture's. The mutants tests change the copy, never the fixture, and make it again
+   first: a run that ends while an arm is changed (a mutant's stop in text-lint's own mutation
+   code, exit 97, or a kill) leaves only the copy changed, never a file git tracks, which every
+   later run would otherwise test (#940, keyword: text-lint review) *)
+fn _fresh {copy_len,directory_len,a_len,b_len,c_len,d_len,e_len,f_len:nat | copy_len < 200;
+  directory_len < 200; a_len < 200; b_len < 200; c_len < 200; d_len < 200; e_len < 200; f_len < 200}
+  (copy: string copy_len, source_directory: string directory_len,
+   toml_from: string a_len, toml_to: string b_len, lock_from: string c_len, lock_to: string d_len,
+   source_from: string e_len, source_to: string f_len): bool =
+  _removed(copy) && _made(source_directory) && _copied(toml_from, toml_to) && _copied(lock_from, lock_to)
+  && _copied(source_from, source_to)
+
+(* build/review-sample, a fresh copy of tests/review/sample *)
+fn _sample_fresh (): bool =
+  _fresh("build/review-sample", "build/review-sample/src",
+    "tests/review/sample/bats.toml", "build/review-sample/bats.toml",
+    "tests/review/sample/bats.lock", "build/review-sample/bats.lock",
+    "tests/review/sample/src/lib.bats", "build/review-sample/src/lib.bats")
+
 (* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
    repository given, src/lib.bats: the run with no change removes the file the change is then
    written over *)
@@ -1471,13 +1505,27 @@ fn test_review_says_a_path_is_too_long (): bool =
   _review_is(Check_reporting(), "tests/review/long-path.diff", ".", ".", "", 1, true,
     "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
 
-(* #940, mutants: in tests/review/sample, whose tests need color_name's red and green arms and
-   not its blue one nor is_red's blue one, the red arm's words changed fail a test (caught) and
-   the two blue arms are findings: color_name's with its words changed, is_red's (no string) with
-   a stop. bats runs in sample, so the repository is five directories up *)
+(* The mutants check of the changes (tests/review/arms.diff) in build/review-sample (bats runs
+   there, so the repository is four directories up) *)
+fn _sample_judged {changes_len:nat | changes_len < 200} (changes: string changes_len): bool =
+  _review_is(Check_mutants(), changes, ".", ".", "../../../..", 2, true,
+    "build/review-sample/src/lib.bats:24: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\nbuild/review-sample/src/lib.bats:14: caught, with the arm's handling its words changed (a letter of each string in the other case)\nbuild/review-sample/src/lib.bats:16: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+
+(* #940, mutants: in a fresh copy of tests/review/sample, whose tests need color_name's red and
+   green arms and not its blue one nor is_red's blue one, the red arm's words changed fail a test
+   (caught) and the two blue arms are findings: color_name's with its words changed, is_red's (no
+   string) with a stop *)
 fn test_review_mutates_each_changed_arm (): bool =
-  _review_is(Check_mutants(), "tests/review/arms.diff", "tests/review", "../..", "../../../../..", 2, true,
-    "sample/src/lib.bats:24: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\nsample/src/lib.bats:14: caught, with the arm's handling its words changed (a letter of each string in the other case)\nsample/src/lib.bats:16: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+  _sample_fresh() && _sample_judged("tests/review/arms.diff")
+
+(* #940, mutants: a copy left changed by a run that ended inside a change is made again before
+   the check, so the check says what it says of a fresh copy. tools-test's mutants of text-lint
+   itself (run 48055552219) ended such a run with a stop while tests/review/sample was changed,
+   and every later run tested the changed fixture. Here the copy left is one that does not build *)
+fn test_review_mutates_a_fresh_copy_of_a_changed_one (): bool =
+  _sample_fresh() && _removed("build/review-sample/src/lib.bats")
+  && _written("build/review-sample/src/lib.bats", _rope_of("x\n"))
+  && test_review_mutates_each_changed_arm()
 
 (* #940, mutants: a package that does not build with no change, and one whose tests fail with no
    change, are findings about the package; no arm of theirs is changed *)
@@ -1487,11 +1535,15 @@ fn test_review_needs_the_package_to_pass_first (): bool =
   && _review_is(Check_mutants(), "tests/review/failing.diff", "tests/review", "../..", "../../../../..", 1, true,
     "failing: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
 
-(* #940, mutants: release's arm with its words changed type-checks (bats check passes) and does not
-   build (bats build fails): never built, not caught *)
+(* #940, mutants: in a fresh copy of tests/review/release, its arm with its words changed
+   type-checks (bats check passes) and does not build (bats build fails): never built, not caught *)
 fn test_review_says_a_change_that_does_not_build (): bool =
-  _review_is(Check_mutants(), "tests/review/release.diff", "tests/review", "../..", "../../../../..", 1, true,
-    "release/src/bin/release.bats:20: the package does not build with this arm's handling its words changed (a letter of each string in the other case): move the arm's handling to a function it calls, which a stop can replace\n")
+  _fresh("build/review-release", "build/review-release/src/bin",
+    "tests/review/release/bats.toml", "build/review-release/bats.toml",
+    "tests/review/release/bats.lock", "build/review-release/bats.lock",
+    "tests/review/release/src/bin/release.bats", "build/review-release/src/bin/release.bats")
+  && _review_is(Check_mutants(), "tests/review/release.diff", ".", ".", "../../../..", 1, true,
+    "build/review-release/src/bin/release.bats:20: the package does not build with this arm's handling its words changed (a letter of each string in the other case): move the arm's handling to a function it calls, which a stop can replace\n")
 
 (* #940, mutants: a tests/static/run.sh that is not executable cannot be started (EACCES): the
    run is not judged, its line is on standard error, and the check stops *)
