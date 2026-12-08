@@ -408,9 +408,9 @@ fn _line {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n)):
 in print! (": ") end
 
 (* A step that failed: the line of the repository says so; the failure is counted (1) *)
-fn _fail {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n), step: string, status: int): int = let
+fn _fail {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n), step: string): int = let
   val () = _line(a, name)
-  val () = println! ("- - failed: ", step, " (status ", status, ")")
+  val () = println! ("- - failed: ", step)
 in 1 end
 
 (* git -C <the clone> and the arguments *)
@@ -439,31 +439,30 @@ fn _open {a_l:agz}{n:pos | n <= 4096}{rev_len:nat | rev_len <= 1000}
   val @(ns, ne) = name
   val @(ks, ke) = ticket
   var head : $B.builder(0) = $B.create()
-          val @(parsed, _) = capture_with("git", $L.list_vt_cons(arg_text("git"), _git_in(a, name, args2(arg_text("rev-parse"), arg_text(rev)))), no_arguments(), head)
+          val parsed = is_whole(run_into("git", _git_in(a, name, args2(arg_text("rev-parse"), arg_text(rev))), head))
           val @(head_array, head_len) = $B.to_arr(head)
           val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
-          val head_ok = (parsed = 0 && hex_step(head_view, head_len, 0, 40) >= 0): bool
+          val head_ok = (parsed && hex_step(head_view, head_len, 0, 40) >= 0): bool
           val result =
-            (if ~head_ok then _fail(a, name, "git rev-parse", parsed)
+            (if ~head_ok then _fail(a, name, "git rev-parse")
              else let
                val pushed =
-                 (if push then run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("push"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, ""))))) else 0): int
+                 (if push then run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("push"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, ""))))) else true): bool
              in
-               if pushed != 0 then _fail(a, name, "git push", pushed)
+               if ~pushed then _fail(a, name, "git push")
                else let
                  var stat : $B.builder(0) = $B.create()
-                 val @(shown, _) = capture_with("git", $L.list_vt_cons(arg_text("git"), _git_in(a, name, $L.list_vt_cons(arg_text("show"), args3(arg_text("--stat"), arg_text("--format="), arg_text(rev))))), no_arguments(), stat)
+                 val shown = is_whole(run_into("git", _git_in(a, name, $L.list_vt_cons(arg_text("show"), args3(arg_text("--stat"), arg_text("--format="), arg_text(rev)))), stat))
                  val @(stat_array, stat_len) = $B.to_arr(stat)
                  val @(stat_frozen, stat_view) = $A.freeze<byte>(stat_array)
                  val written =
-                   (if shown != 0 then false
+                   (if ~shown then false
                     else write_rope(_body_path(a, name), _body(a, name, ticket, template, target, commit, comment, is_issue, head_view, stat_view, stat_len))): bool
                  val result =
-                   (if ~written then _fail(a, name, "writing the body", shown)
+                   (if ~written then _fail(a, name, "writing the body")
                     else let
                       var url : $B.builder(0) = $B.create()
-                      val @(opened, _) = capture_with("gh",
-                        $L.list_vt_cons(arg_text("gh"),
+                      val opened = is_whole(run_into("gh",
                         _push2(arg_text("api"), arg_range("repos/bats-lang/", a, ns, ne, "/pulls"),
                         _push2(arg_text("-X"), arg_text("POST"),
                         _push2(arg_text("-f"), _title_field(a, template, commit),
@@ -471,14 +470,14 @@ fn _open {a_l:agz}{n:pos | n <= 4096}{rev_len:nat | rev_len <= 1000}
                         _push2(arg_text("-f"), arg_text("base=main"),
                         _push2(arg_text("-F"), arg_text("draft=true"),
                         _push2(arg_text("-F"), arg_range("body=@adopt-clones/", a, ns, ne, ".body.md"),
-                        args2(arg_text("--jq"), arg_text(".html_url")))))))))),
-                        no_arguments(), url)
+                        args2(arg_text("--jq"), arg_text(".html_url"))))))))),
+                        url))
                       val @(url_array, url_len) = $B.to_arr(url)
                       val @(url_frozen, url_view) = $A.freeze<byte>(url_array)
                       val url_stop = find_byte(url_view, url_len, 0, 10)
                       val result =
-                        (if opened != 0 then _fail(a, name, "gh api pulls", opened)
-                         else if url_stop <= 0 then _fail(a, name, "gh api pulls printed no pull request", opened)
+                        (if ~opened then _fail(a, name, "gh api pulls")
+                         else if url_stop <= 0 then _fail(a, name, "gh api pulls printed no pull request")
                          else let
                            val () = _line(a, name)
                            val () = print_range(url_view, 0, url_stop)
@@ -502,30 +501,29 @@ fn _resume {a_l:agz}{n:pos | n <= 4096}
   val @(ns, ne) = name
   val @(ks, ke) = ticket
   var found : $B.builder(0) = $B.create()
-  val @(listed, _) = capture_with("gh",
-    $L.list_vt_cons(arg_text("gh"),
+  val listed = is_whole(run_into("gh",
     _push2(arg_text("api"), arg_range("repos/bats-lang/", a, ns, ne, "/pulls"),
     _push2(arg_text("-X"), arg_text("GET"),
     _push2(arg_text("-f"), arg_range("head=bats-lang:adopt-", a, ks, ke, ""),
     _push2(arg_text("-f"), arg_text("state=open"),
-    args2(arg_text("--jq"), arg_text(".[] | .html_url"))))))),
-    no_arguments(), found)
+    args2(arg_text("--jq"), arg_text(".[] | .html_url")))))),
+    found))
   val @(found_array, found_len) = $B.to_arr(found)
   val @(found_frozen, found_view) = $A.freeze<byte>(found_array)
   val found_stop = find_byte(found_view, found_len, 0, 10)
   val result =
-    (if listed != 0 then _fail(a, name, "gh api pulls list", listed)
+    (if ~listed then _fail(a, name, "gh api pulls list")
      else if found_len > 0 then
-       (if found_stop <= 0 then _fail(a, name, "gh api pulls list printed no address", listed)
+       (if found_stop <= 0 then _fail(a, name, "gh api pulls list printed no address")
         else let
           val () = _line(a, name)
           val () = print! ("- - no-op: the branch is already pushed and has the open pull request ")
           val () = print_range(found_view, 0, found_stop)
         in (println! (); 0) end)
      else let
-       val fetched = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("fetch"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, "")))))
+       val fetched = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("fetch"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, "")))))
      in
-       if fetched != 0 then _fail(a, name, "git fetch", fetched)
+       if ~fetched then _fail(a, name, "git fetch")
        else _open(a, name, ticket, template, target, is_issue, commit, comment, "FETCH_HEAD", false)
      end): int
   val () = $A.drop<byte>(found_frozen, found_view)
@@ -537,26 +535,26 @@ fn _publish {a_l:agz}{n:pos | n <= 4096}
   (a: !$A.borrow(byte, a_l, n), name: range(n), ticket: range(n), template: range(n), target: range(n), is_issue: bool, commit: range(n), comment: range(n)): int = let
   val @(ks, ke) = ticket
   var remote : $B.builder(0) = $B.create()
-  val @(listed, _) = capture_with("git",
-    $L.list_vt_cons(arg_text("git"), _git_in(a, name, $L.list_vt_cons(arg_text("ls-remote"), args3(arg_text("--heads"), arg_text("origin"), arg_range("refs/heads/adopt-", a, ks, ke, ""))))),
-    no_arguments(), remote)
+  val listed = is_whole(run_into("git",
+    _git_in(a, name, $L.list_vt_cons(arg_text("ls-remote"), args3(arg_text("--heads"), arg_text("origin"), arg_range("refs/heads/adopt-", a, ks, ke, "")))),
+    remote))
   val @(remote_array, remote_len) = $B.to_arr(remote)
   val () = $A.free<byte>(remote_array)
 in
-  if listed != 0 then _fail(a, name, "git ls-remote", listed)
+  if ~listed then _fail(a, name, "git ls-remote")
   else if remote_len > 0 then _resume(a, name, ticket, template, target, is_issue, commit, comment)
   else let
-    val checked = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("checkout"), args3(arg_text("--quiet"), arg_text("-b"), arg_range("adopt-", a, ks, ke, "")))))
+    val checked = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("checkout"), args3(arg_text("--quiet"), arg_text("-b"), arg_range("adopt-", a, ks, ke, "")))))
   in
-    if checked != 0 then _fail(a, name, "git checkout", checked)
+    if ~checked then _fail(a, name, "git checkout")
     else let
-      val added = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("add"), args2(arg_text("--"), _relative_arg(a, target, is_issue)))))
+      val added = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("add"), args2(arg_text("--"), _relative_arg(a, target, is_issue)))))
     in
-      if added != 0 then _fail(a, name, "git add", added)
+      if ~added then _fail(a, name, "git add")
       else let
-        val committed = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("commit"), args3(arg_text("--quiet"), arg_text("-m"), _title_arg(a, template, commit)))))
+        val committed = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("commit"), args3(arg_text("--quiet"), arg_text("-m"), _title_arg(a, template, commit)))))
       in
-        if committed != 0 then _fail(a, name, "git commit", committed)
+        if ~committed then _fail(a, name, "git commit")
         else _open(a, name, ticket, template, target, is_issue, commit, comment, "HEAD", true)
       end
     end
@@ -570,13 +568,13 @@ fn _one {a_l,t_l:agz}{n:pos | n <= 4096}{tlen:nat | tlen <= 524288}
   val @(ns, ne) = name
   val @(cs, ce) = commit
   val @(ms, me) = comment
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), _clone_arg(a, name, "")))
-  val cloned = run_program("git",
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), _clone_arg(a, name, "")))
+  val cloned = run_ok("git",
     $L.list_vt_cons(arg_text("clone"), $L.list_vt_cons(arg_text("--quiet"), $L.list_vt_cons(arg_text("--depth"), $L.list_vt_cons(arg_text("1"),
     $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(arg_range("https://github.com/bats-lang/", a, ns, ne, ".git"),
     $L.list_vt_cons(_clone_arg(a, name, ""), $L.list_vt_nil()))))))))
 in
-  if cloned != 0 then _fail(a, name, "git clone", cloned)
+  if ~cloned then _fail(a, name, "git clone")
   else let
     (* the file the repository has, if any *)
     val @(target_array, target_len) = _target_path(a, name, target, is_issue)
@@ -588,7 +586,7 @@ in
     val @(existing_array, existing_len) = $B.to_arr(existing)
     val @(existing_frozen, existing_view) = $A.freeze<byte>(existing_array)
     (* the template filled, written over it, and read back *)
-    val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), _directory_arg(a, name, is_issue)))
+    val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), _directory_arg(a, name, is_issue)))
     val existing_whole = (case+ existing_ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
     val has_hole = (_hole_at(t, tlen, 0) >= 0): bool
     val @(minute_start, minute_count, minute_valid) = _minute_of(t, tlen, existing_view, existing_len, existing_whole)
@@ -611,8 +609,8 @@ in
        | Read_too_long() => ~2
        | Read_failed() => ~3): int
     val result =
-      (if ~written then _fail(a, name, "writing the file", 0)
-       else if ~again_whole then _fail(a, name, "reading the file back", 0)
+      (if ~written then _fail(a, name, "writing the file")
+       else if ~again_whole then _fail(a, name, "reading the file back")
        else if differs = ~1 then let
          val () = _line(a, name)
          val () = print! ("- - no-op: ")
