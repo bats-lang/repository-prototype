@@ -311,13 +311,13 @@ fn _directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
   : [l:agz][cs:$A.cells][k:nat | k < 524288] ($P.NUL_AT(cs, 524288, k) | $A.barr(l, 524288, cs)) = let
   var text = directory
   val () = $B.put_char(text, 0)
-  val @(arr, length) = $B.to_arr(text)
-  val (cells | a) = $A.barr_of_arr(arr)
-  val (set | a) = $A.barr_set(a, length - 1, 0)
+  val @(byte_array, length) = $B.to_arr(text)
+  val (cells | cell_array) = $A.barr_of_arr(byte_array)
+  val (set | cell_array) = $A.barr_set(cell_array, length - 1, 0)
   prval length_ok = $A.setc_len(set, cells)
   prval nul_ok = $A.setc_nth_same(set)
   prval nul = $P.NUL_mk(length_ok, nul_ok)
-in (nul | a) end
+in (nul | cell_array) end
 
 (* run_keeping with the program run in the directory whose text is in the builder (a string
    put in it, or bytes of the arguments). A directory the child could not enter prints process's

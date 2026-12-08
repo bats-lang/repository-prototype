@@ -1326,13 +1326,32 @@ in
   planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
 end
 
+(* The text_lint binary run with the arguments in the directory (a string, from tools/text-lint): its
+   answer. The directory is bytes with a zero after them, the zero proved in the array's own cells. *)
+fn _text_lint_in {directory_len:nat | directory_len < 524288}
+  (directory: string directory_len, arguments: $L.listv($P.arg_entry)): $R.result($P.run_exit, $P.run_directory_failure) = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, directory)
+  val () = $B.put_char(text, 0)
+  val @(byte_array, length) = $B.to_arr(text)
+  val (cells | cell_array) = $A.barr_of_arr(byte_array)
+  val (set | cell_array) = $A.barr_set(cell_array, length - 1, 0)
+  prval length_ok = $A.setc_len(set, cells)
+  prval nul_ok = $A.setc_nth_same(set)
+  prval nul = $P.NUL_mk(length_ok, nul_ok)
+  val @(frozen, view) = $A.barr_freeze(cell_array)
+  val answer = $P.run_status_in_directory_proved(nul | "../../dist/debug/text_lint", view, 524288, arguments)
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in answer end
+
 (* #935: the binary says on standard error that git could not be started and that the changes file
    was not written, and exits 1. dist/debug/text_lint (made by bats build) runs through env with a
    PATH that holds no git; git never starts, so its five arguments are any text under build/ and no
    repository is needed. The first lines are process's one message for a run that could not start
    (the command, errno 2, its standard error, the step to take) *)
 fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool =
-  case+ $P.run_or_fail_keeping_output("env",
+  case+ $P.run_status("env",
     $L.list_vt_cons(text_argument("PATH=/text-lint-test-no-such-directory"),
     $L.list_vt_cons(text_argument("dist/debug/text_lint"),
     $L.list_vt_cons(text_argument("changes"),
@@ -1341,13 +1360,30 @@ fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool =
     $L.list_vt_cons(text_argument("build/text-lint-no-git-base-commit"),
     $L.list_vt_cons(text_argument("build/text-lint-no-git-head-commit"),
     $L.list_vt_cons(text_argument("build/text-lint-no-git.diff"), $L.list_vt_nil()))))))))) of
-  | ~$R.ok(output) => let
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
       val () = discard_rope(output)
-      val () = println! ("dist/debug/text_lint exited with status 0 and it was to exit with status 1")
+      val () = if status = 1 then () else println! ("dist/debug/text_lint exited with status ", status, " and it was to exit with status 1")
+      val same = _rope_is(error_text, "git -C build/text-lint-no-git-base fetch --quiet --no-tags build/text-lint-no-git-head HEAD failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\ntext-lint: the changes file was not written (the message above says why)\n")
+    in status = 1 && same end
+  | ~$R.err(failure) => let
+      val () = discard_rope($P.run_failure_message(failure))
     in false end
-  | ~$R.err(~$P.run_failure_with_output_mk(command, ending, output, error_text)) => let
-      val () = discard_rope($P.run_failure_with_output_message($P.run_failure_with_output_mk(command, ending, output, $B.sized_rope_create())))
-    in _rope_is(error_text, "git -C build/text-lint-no-git-base fetch --quiet --no-tags build/text-lint-no-git-head HEAD failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\ntext-lint: the changes file was not written (the message above says why)\n") end
+
+(* #937, review: a step that could not be started says why on standard error, with process's text:
+   the unrunnable fixture's tests/static/run.sh is not executable (EACCES), and the check stops with
+   status 1. A directory the child could not enter is the other cause of the same message, printed by
+   the same line of verdict_of. *)
+fn test_review_says_on_standard_error_that_a_step_could_not_be_started (): bool =
+  case+ _text_lint_in("tests/review", $L.list_vt_cons(text_argument("mutants"),
+    $L.list_vt_cons(text_argument("unrunnable.diff"),
+    $L.list_vt_cons(text_argument("../../../../.."), $L.list_vt_nil())))) of
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
+      val () = discard_rope(output)
+      val same = _rope_is(error_text, "tests/static/run.sh ../../../../.. failed in unrunnable: could not be started, errno 13 (Permission denied)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\n")
+    in status = 1 && same end
+  | ~$R.err(failure) => let
+      val () = discard_rope($P.run_directory_failure_message(failure))
+    in false end
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same

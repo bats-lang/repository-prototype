@@ -2890,16 +2890,25 @@ fn test_a_failing_exit_keeps_its_standard_output (): bool = let
   val () = $A.free<byte>(kept_array)
 in status = 3 && is_whole(ended) && kept_length = 5 end
 
-(* #937: a directory the child cannot enter is not a run: run_keeping_in is ~1 with Read_failed and
-   process's one message (the directory not entered) on standard output *)
-fn test_a_directory_not_entered_is_not_whole (): bool = let
-  var kept : $B.builder(0) = $B.create()
-  var directory : $B.builder(0) = $B.create()
-  val () = $B.bput(directory, "pin-audit-test-no-such-directory")
-  val @(status, ended) = run_keeping_in(directory, "true", no_arguments(), kept)
-  val @(kept_array, _) = $B.to_arr(kept)
-  val () = $A.free<byte>(kept_array)
-in status = ~1 && ~is_whole(ended) end
+(* #937: each helper that runs a program says why it did not run, with process's text. dist/debug/run_probe
+   runs each helper on a program found nowhere on PATH and, for the directory forms, on a directory
+   that is not there; its standard output is the label of each helper and the message the helper
+   printed, which is read here whole, so a helper that drops its message fails this test *)
+fn test_every_helper_says_why_it_did_not_run (): bool = let
+  var said : $B.builder(0) = $B.create()
+  val @(status, ended) = run_keeping("dist/debug/run_probe", no_arguments(), said)
+  val @(said_array, length) = $B.to_arr(said)
+  val @(frozen, view) = $A.freeze<byte>(said_array)
+  val good = status = 0 && is_whole(ended)
+  && output_has(view, length, "run_ok:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_into:\n")
+  && output_has(view, length, "run_into:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_keeping:\n")
+  && output_has(view, length, "run_keeping:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_keeping_in:\n")
+  && output_has(view, length, "run_keeping_in:\ntrue failed in pin-audit-probe-no-such-directory: the directory could not be entered, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the directory exists, is a directory and may be entered\nrun_into_in:\n")
+  && output_has(view, length, "run_into_in:\ntrue failed in pin-audit-probe-no-such-directory: the directory could not be entered, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the directory exists, is a directory and may be entered\n"): bool
+  val () = if good then () else print_range(view, 0, length)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in good end
 
 (* #937: every end of a read *)
 fn test_every_end_of_a_read (): bool =
