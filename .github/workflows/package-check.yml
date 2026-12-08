@@ -108,7 +108,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bats-lang/repository-prototype
-          ref: 30841c06eee9febaf2a4179d5d066484f515f9e1
+          ref: 660a440354fb054455f0133fd2f1d8d5abacefd9
           path: text-lint-checkout
 
       - name: Build text-lint
