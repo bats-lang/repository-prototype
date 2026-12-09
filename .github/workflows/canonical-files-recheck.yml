@@ -6,7 +6,7 @@
 # (bats's relock pull request of 2026-11-10: red at 13:53Z, the line merged 2026-11-11 01:54Z, no run after it).
 #
 # What it does: on a push to the default branch that changes tools/pin-audit/allowlist.txt or a template, it
-# lists the open pull requests of the organisation (the search API, one call), and for each whose head has the
+# lists the open pull requests of the organisation (the search API, one call for each page of 100), and for each whose head has the
 # check run `canonical-files / canonical-files` concluded as failure it runs `pin_audit --check` again on that
 # same head (the head and the files of the pull request as data, never run, with the allowlist and the
 # templates of the default branch) and posts the commit status `canonical-files / canonical-files` on the head,
@@ -19,8 +19,8 @@
 # text-lint's does with GITHUB_TOKEN. The status has the check run's own name, so the pull request shows it
 # beside the old red run, and its state is the one of the newest result.
 #
-# Non-bats code of ours: three `gh api` calls with a `--jq` filter (the pull requests, the failed check runs of
-# a head, the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client, and these
+# Non-bats code of ours: three `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the failed
+# check runs of a head and the status, each with a `--jq` filter) and the list of changed paths. The avenue exhausted: bats has no HTTP client, and these
 # are GitHub's API (`gh api`, a third-party tool used as it is).
 #
 # The pull requests are the open ones of every search page (`gh api --paginate`, tools/recheck-list/pulls.jq,
@@ -95,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ secrets.token || secrets.AUDIT_TOKEN }}
           SCOPE: ${{ inputs.repository && format('repo:{0}', inputs.repository) || 'org:bats-lang' }}
         run: |
-          gh api -X GET --paginate --slurp search/issues -f "q=$SCOPE is:pr is:open archived:false" -F per_page=100 > "$RUNNER_TEMP/pages.json"
+          gh api -X GET --paginate --slurp search/issues -f "q=$SCOPE is:pr is:open archived:false" -f sort=created -f order=asc -F per_page=100 > "$RUNNER_TEMP/pages.json"
           jq -r -f tools/recheck-list/pulls.jq "$RUNNER_TEMP/pages.json" >> "$GITHUB_OUTPUT"
 
   recheck:
