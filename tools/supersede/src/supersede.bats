@@ -70,16 +70,18 @@
   | Nothing_superseded of (lint)
   | Superseded of (lint, [k:pos] id_list(k))
 
-(* Why what gh run list answered is not a listing of runs *)
-#pub datatype unreadable =
-  | Gh_could_not_list
-  | Listing_too_long
-  | Listing_empty
-  | Listing_not_json
-  | Listing_not_a_list
-  | Run_not_an_object
-  | Run_without_its_fields
-  | Run_id_not_digits
+(* Why what gh run list answered is not a listing of runs: gh did not exit 0; it wrote more
+   than 524288 bytes; or it wrote what its --json listing of runs rules out, whose first bytes
+   (at most 200) are kept to be shown *)
+#pub datavtype unreadable =
+  | Gh_could_not_list of ()
+  | Listing_too_long of ()
+  | {l:agz}{n:nat | n <= 200} Listing_unexpected of ($A.arr(byte, l, 200), int n)
+
+(* The runs of a JSON listing read, or a listing its --json rules out *)
+#pub datavtype runs_read =
+  | Runs_read of ([k:nat] run_list(k))
+  | Runs_unexpected of ()
 
 (* A listing of gh read: its runs, or why it is not a listing of runs *)
 #pub datavtype listing =
@@ -102,28 +104,6 @@
 #pub datavtype place(int) =
   | {stop:int} No_place(stop) of ()
   | {stop:int}{at:nat | at <= stop} Place_at(stop) of (int at)
-
-(* What is wrong with a listing, said: its words, and the next step *)
-#pub fn unreadable_said (reason: unreadable): @(string, string)
-
-implement unreadable_said (reason) =
-  case+ reason of
-  | Gh_could_not_list() => @("gh could not list the runs",
-      "fix what gh's message above names: the job's token needs actions: read on the repository to list its runs")
-  | Listing_too_long() => @("gh run list wrote more than 524288 bytes",
-      "run gh run list with the same --repo, --workflow, --event merge_group, --status, --limit 100 and --json databaseId,headBranch,headSha,status and see what it writes: 100 runs of four fields take far less")
-  | Listing_empty() => @("gh run list wrote nothing",
-      "run gh run list with the same arguments and see why it wrote nothing: gh writes [] when no run matches")
-  | Listing_not_json() => @("gh run list wrote what is not JSON",
-      "run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list")
-  | Listing_not_a_list() => @("gh run list wrote JSON that is not a list",
-      "run gh run list with the same arguments and see what it writes: gh's --json writes a list of runs, not another JSON value")
-  | Run_not_an_object() => @("gh run list wrote a run that is not an object",
-      "run gh run list with the same arguments and see what it writes: each run of gh's --json is an object")
-  | Run_without_its_fields() => @("gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes",
-      "run gh run list with the same arguments and see which run lacks a field: --json databaseId,headBranch,headSha,status gives each run the four, each a string or a number")
-  | Run_id_not_digits() => @("gh run list wrote a run whose databaseId is not 1 to 18 digits",
-      "run gh run list with the same arguments and see which run's databaseId is not a number of 1 to 18 digits: gh writes the id of a run as a number")
 
 (* ============================================================
    Bytes
@@ -353,10 +333,10 @@ fn _read_run {k:nat}{id_l,branch_l,head_l,status_l,sha_l:agz}{sha_c:pos}{sha_sta
   {id_len,branch_len,head_len,status_len:nat | id_len <= 524288; branch_len <= 524288; head_len <= 524288; status_len <= 524288}
   (complete: bool, id_cells: !$A.arr(byte, id_l, 524288), id_len: int id_len, branch_cells: !$A.arr(byte, branch_l, 524288), branch_len: int branch_len,
    head_cells: !$A.arr(byte, head_l, 524288), head_len: int head_len, status_cells: !$A.arr(byte, status_l, 524288), status_len: int status_len,
-   runs: run_list(k), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
+   runs: run_list(k), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): runs_read =
   if ~complete then let
     val () = _free_runs(runs)
-  in Listing_unreadable(Run_without_its_fields()) end
+  in Runs_unexpected() end
   else if id_len > 0 && id_len <= 18 && digits_end(id_cells, id_len, 0) = id_len then let
     val head = (if head_len = sha_stop - sha_start then
                   (if _same_from(head_cells, head_len, sha, sha_start, sha_stop, 0) then Head_of_the_group() else Head_of_another_group())
@@ -364,15 +344,15 @@ fn _read_run {k:nat}{id_l,branch_l,head_l,status_l,sha_l:agz}{sha_c:pos}{sha_sta
     val status = (if text_is(status_cells, status_len, "queued") then Status_queued()
                   else if text_is(status_cells, status_len, "in_progress") then Status_in_progress()
                   else Status_other()): run_status
-  in Listing_read(Run_cons(_number(id_cells, id_len, 0, 0L), parse_queue_ref(branch_cells, 0, branch_len), head, status, runs)) end
+  in Runs_read(Run_cons(_number(id_cells, id_len, 0, 0L), parse_queue_ref(branch_cells, 0, branch_len), head, status, runs)) end
   else let
     val () = _free_runs(runs)
-  in Listing_unreadable(Run_id_not_digits()) end
+  in Runs_unexpected() end
 
 (* The run of the object whose fields are given, before the runs read after it; a field it lacks
-   makes the listing unreadable *)
+   makes the listing one its --json rules out *)
 fn _run_cons {size:nat}{k:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c}
-  (fields: !$J.json_entries(size), runs: run_list(k), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing = let
+  (fields: !$J.json_entries(size), runs: run_list(k), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): runs_read = let
   var id_builder : $B.builder(0) = $B.create()
   var branch_builder : $B.builder(0) = $B.create()
   var head_builder : $B.builder(0) = $B.create()
@@ -394,30 +374,30 @@ fn _run_cons {size:nat}{k:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sh
 in read end
 
 fun _runs_of {size:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c} .<size>.
-  (items: !$J.json_list(size), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
+  (items: !$J.json_list(size), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): runs_read =
   case+ items of
-  | $J.json_list_nil() => Listing_read(Runs_end())
+  | $J.json_list_nil() => Runs_read(Runs_end())
   | $J.json_list_cons(item, rest) =>
     (case+ item of
      | $J.json_obj(fields) =>
        (case+ _runs_of(rest, sha, sha_start, sha_stop) of
-        | ~Listing_read(runs) => _run_cons(fields, runs, sha, sha_start, sha_stop)
-        | ~Listing_unreadable(why) => Listing_unreadable(why))
-     | $J.json_null() => Listing_unreadable(Run_not_an_object())
-     | $J.json_bool(_) => Listing_unreadable(Run_not_an_object())
-     | $J.json_num(_, _, _) => Listing_unreadable(Run_not_an_object())
-     | $J.json_str(_, _) => Listing_unreadable(Run_not_an_object())
-     | $J.json_arr(_) => Listing_unreadable(Run_not_an_object()))
+        | ~Runs_read(runs) => _run_cons(fields, runs, sha, sha_start, sha_stop)
+        | ~Runs_unexpected() => Runs_unexpected())
+     | $J.json_null() => Runs_unexpected()
+     | $J.json_bool(_) => Runs_unexpected()
+     | $J.json_num(_, _, _) => Runs_unexpected()
+     | $J.json_str(_, _) => Runs_unexpected()
+     | $J.json_arr(_) => Runs_unexpected())
 
 fn _listing_of_root {size:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c}
-  (root: !$J.json(size), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
+  (root: !$J.json(size), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): runs_read =
   case+ root of
   | $J.json_arr(items) => _runs_of(items, sha, sha_start, sha_stop)
-  | $J.json_null() => Listing_unreadable(Listing_not_a_list())
-  | $J.json_bool(_) => Listing_unreadable(Listing_not_a_list())
-  | $J.json_num(_, _, _) => Listing_unreadable(Listing_not_a_list())
-  | $J.json_str(_, _) => Listing_unreadable(Listing_not_a_list())
-  | $J.json_obj(_) => Listing_unreadable(Listing_not_a_list())
+  | $J.json_null() => Runs_unexpected()
+  | $J.json_bool(_) => Runs_unexpected()
+  | $J.json_num(_, _, _) => Runs_unexpected()
+  | $J.json_str(_, _) => Runs_unexpected()
+  | $J.json_obj(_) => Runs_unexpected()
 
 fun _copy_cells {l,to_l:agz}{c,to_c:pos}{len:nat | len <= c; len <= to_c}{i:nat | i <= len} .<len - i>.
   (text: !$A.arr(byte, l, c), copy: !$A.arr(byte, to_l, to_c), len: int len, i: int i): void =
@@ -431,8 +411,15 @@ fun _copy_cells {l,to_l:agz}{c,to_c:pos}{len:nat | len <= c; len <= to_c}{i:nat 
 #pub fn listing_of_text {l,sha_l:agz}{c,sha_c:pos}{len:nat | len <= c; len <= 524288}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c}
   (text: !$A.arr(byte, l, c), len: int len, sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing
 
+(* What gh wrote, text[0, len), refused: its first bytes kept *)
+fn _unexpected {l:agz}{c:pos}{len:nat | len <= c} (text: !$A.arr(byte, l, c), len: int len): listing = let
+  val shown = (if len <= 200 then len else 200): [n:nat | n <= 200; n <= len] int n
+  val first = $A.alloc<byte>(200)
+  val () = _copy_cells(text, first, shown, 0)
+in Listing_unreadable(Listing_unexpected(first, shown)) end
+
 implement listing_of_text (text, len, sha, sha_start, sha_stop) =
-  if len <= 0 then Listing_unreadable(Listing_empty())
+  if len <= 0 then _unexpected(text, 0)
   else let
     val exact = $A.alloc<byte>(len)
     val () = _copy_cells(text, exact, len, 0)
@@ -442,10 +429,14 @@ implement listing_of_text (text, len, sha, sha_start, sha_stop) =
        | ~$R.ok(root) => let
            val runs = _listing_of_root(root, sha, sha_start, sha_stop)
            val () = $J.json_free(root)
-         in runs end
+         in
+           case+ runs of
+           | ~Runs_read(read) => Listing_read(read)
+           | ~Runs_unexpected() => _unexpected(text, len)
+         end
        | ~$R.err(failure) => let
            val _ = $J.parse_error_pos(failure)
-         in Listing_unreadable(Listing_not_json()) end): listing
+         in _unexpected(text, len) end): listing
     val () = $A.drop<byte>(frozen, view)
     val () = $A.free<byte>($A.thaw<byte>(frozen))
   in read end
@@ -671,11 +662,22 @@ fn _act {k:nat}{l:agz}{repository_start,repository_stop,workflow_start,workflow_
   | ~Superseded(group_run, ids) =>
     _cancel_each(ids, args, repository_start, repository_stop, pull_request, group_run)
 
-(* A listing that is not one, said with what to do *)
-fn _say_unreadable (which: string, reason: unreadable): void = let
-  val @(words, next_step) = unreadable_said(reason)
-  val () = println! ("supersede: ", which, ": ", words, ": nothing is cancelled")
-in println! ("next step: ", next_step) end
+(* A listing that is not one, said with what to do: when gh did not exit 0, process's message with
+   gh's standard error and its next step are above *)
+fn _say_unreadable (which: string, reason: unreadable): void =
+  case+ reason of
+  | ~Gh_could_not_list() =>
+    println! ("supersede: ", which, ": gh could not list the runs, as its message above says: nothing is cancelled")
+  | ~Listing_too_long() => let
+      val () = println! ("supersede: ", which, ": gh run list wrote more than 524288 bytes: nothing is cancelled")
+    in println! ("next step: run gh run list with the same arguments and see what it writes: 100 runs of four fields take far less") end
+  | ~Listing_unexpected(first, shown) => let
+      val () = println! ("supersede: ", which, ": gh run list wrote what its --json listing of runs rules out: nothing is cancelled")
+      val () = print! ("its first bytes (at most 200): ")
+      val () = print_text(first, 0, shown)
+      val () = println! ()
+      val () = $A.free<byte>(first)
+    in println! ("next step: compare that with gh's --json databaseId,headBranch,headSha,status (a list of objects with those four fields, the id a number) and change supersede for the gh that wrote it") end
 
 (* Both listings read, then the rule: the exit status *)
 fn _with_queue_ref {l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |

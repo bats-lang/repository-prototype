@@ -2,7 +2,7 @@
    `bats test` in tools/supersede after `bats build`. Keyword: supersede tests.
 
    In this process: the parse of a head branch (parse_queue_ref), the read of what gh run list
-   writes (listing_of_text: every way it is not a listing of runs, each with its words) and the
+   writes (listing_of_text: every way it is not a listing of runs, each refused with its first bytes kept) and the
    rule (decide) on listings planted as JSON.
 
    Run as a program: each case writes the listings gh is to print (gh-runs-queued.json,
@@ -34,19 +34,6 @@ staload "supersede.sats"
 #define GROUP_SHA "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define PR7 "gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc"
 
-(* What each listing that is not one is said with, and its next step *)
-#define EMPTY_WORDS "gh run list wrote nothing"
-#define EMPTY_STEP "run gh run list with the same arguments and see why it wrote nothing: gh writes [] when no run matches"
-#define NOT_JSON_WORDS "gh run list wrote what is not JSON"
-#define NOT_JSON_STEP "run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list"
-#define NOT_A_LIST_WORDS "gh run list wrote JSON that is not a list"
-#define NOT_A_LIST_STEP "run gh run list with the same arguments and see what it writes: gh's --json writes a list of runs, not another JSON value"
-#define NOT_AN_OBJECT_WORDS "gh run list wrote a run that is not an object"
-#define NOT_AN_OBJECT_STEP "run gh run list with the same arguments and see what it writes: each run of gh's --json is an object"
-#define WITHOUT_FIELDS_WORDS "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes"
-#define WITHOUT_FIELDS_STEP "run gh run list with the same arguments and see which run lacks a field: --json databaseId,headBranch,headSha,status gives each run the four, each a string or a number"
-#define ID_NOT_DIGITS_WORDS "gh run list wrote a run whose databaseId is not 1 to 18 digits"
-#define ID_NOT_DIGITS_STEP "run gh run list with the same arguments and see which run's databaseId is not a number of 1 to 18 digits: gh writes the id of a run as a number"
 
 fn _drop_ref (branch: queue_ref): void =
   case+ branch of
@@ -99,29 +86,46 @@ fn _listing {json_len:nat | json_len <= 4096} (json: string json_len): listing =
   val () = $A.free<byte>(sha_cells)
 in read end
 
-(* Whether the JSON text is refused with the words why and the next step *)
-fn _refused {json_len,why_len,step_len:nat | json_len <= 4096} (json: string json_len, why: string why_len, step: string step_len): bool =
+(* Whether the bytes first[0, shown) are the first bytes of the text, at most 200 *)
+fun _shows_from {l:agz}{shown:nat | shown <= 200}{text_len:nat}{i:nat | i <= shown} .<shown - i>.
+  (first: !$A.arr(byte, l, 200), shown: int shown, text: string text_len, text_length: int text_len, i: int i): bool =
+  if i >= shown then true
+  else if text_length <= i then false
+  else if byte2int0($A.get<byte>(first, i)) = char2int0(string_get_at(text, i)) then _shows_from(first, shown, text, text_length, i + 1)
+  else false
+
+(* Whether the JSON text is refused as a listing gh's --json rules out, its first bytes kept *)
+fn _refused {json_len:nat | json_len <= 4096} (json: string json_len): bool =
   case+ _listing(json) of
   | ~Listing_read(runs) => let
       val () = _drop_runs(runs)
       val () = println! ("FAIL: read as runs: ", json)
     in false end
-  | ~Listing_unreadable(reason) => let
-      val @(words, next_step) = unreadable_said(reason)
-    in
-      if words = why && next_step = step then true
-      else let
-        val () = println! ("FAIL: ", json, " refused with: ", words, "; next step: ", next_step)
-      in false end
-    end
+  | ~Listing_unreadable(reason) =>
+    (case+ reason of
+     | ~Listing_unexpected(first, shown) => let
+         val json_length = g1u2i(string1_length(json))
+         val want = (if json_length <= 200 then json_length else 200): int
+         val right = shown = want && _shows_from(first, shown, json, json_length, 0)
+         val () = $A.free<byte>(first)
+         val () = if right then () else println! ("FAIL: ", json, " refused with other bytes")
+       in right end
+     | ~Gh_could_not_list() => let val () = println! ("FAIL: ", json, " refused as gh's failure") in false end
+     | ~Listing_too_long() => let val () = println! ("FAIL: ", json, " refused as too long") in false end)
+
+fn _drop_reason (reason: unreadable): void =
+  case+ reason of
+  | ~Gh_could_not_list() => ()
+  | ~Listing_too_long() => ()
+  | ~Listing_unexpected(first, _) => $A.free<byte>(first)
 
 (* The decision on the runs of the JSON text, for pull request 7 *)
 fn _decision {json_len:nat | json_len <= 4096} (json: string json_len): decision =
   case+ _listing(json) of
   | ~Listing_read(runs) => decide(runs, 7)
   | ~Listing_unreadable(reason) => let
-      val @(words, _) = unreadable_said(reason)
-      val () = println! ("FAIL: not read: ", words)
+      val () = _drop_reason(reason)
+      val () = println! ("FAIL: not read: ", json)
     in No_group_run() end
 
 (* Whether the ids are the two expected ones *)
@@ -365,40 +369,40 @@ fn test_other_branches_are_not_queue_refs (): bool =
   && _is_not_queue_ref("gh-readonly-queue/main/pr-7-0123456789ABCDEF0123456789abcdef01234567")
   && _is_not_queue_ref("gh-readonly-queue/main/br-7-0123456789abcdef0123456789abcdef01234567")
 
-(* What is not JSON, or not a list, is refused with its words *)
+(* What is not JSON, or not a list, is refused, its first bytes kept *)
 fn test_a_listing_that_is_not_a_list_is_refused (): bool =
-  _refused("", EMPTY_WORDS, EMPTY_STEP)
-  && _refused("[{]", NOT_JSON_WORDS, NOT_JSON_STEP)
-  && _refused("null", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
-  && _refused("true", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
-  && _refused("1", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
-  && _refused("\"runs\"", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
-  && _refused("{}", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
+  _refused("")
+  && _refused("[{]")
+  && _refused("null")
+  && _refused("true")
+  && _refused("1")
+  && _refused("\"runs\"")
+  && _refused("{}")
 
 (* A run that is not an object is refused, after runs that are read too *)
 fn test_a_run_that_is_not_an_object_is_refused (): bool =
-  _refused("[null]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
-  && _refused("[false]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
-  && _refused("[1]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
-  && _refused("[\"run\"]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
-  && _refused("[[]]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
-  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"},null]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  _refused("[null]")
+  && _refused("[false]")
+  && _refused("[1]")
+  && _refused("[\"run\"]")
+  && _refused("[[]]")
+  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"},null]")
 
 (* A run whose field is missing, or is not a string or a number, is refused; the runs after it,
    of a queue ref and not, are dropped *)
 fn test_a_run_without_its_fields_is_refused (): bool =
-  _refused("[{\"databaseId\":1,\"headBranch\":null,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
-  && _refused("[{\"databaseId\":1,\"headBranch\":true,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
-  && _refused("[{\"databaseId\":1,\"headBranch\":[],\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
-  && _refused("[{\"databaseId\":1,\"headBranch\":{},\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
-  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
-  && _refused("[{\"databaseId\":1,\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":2,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":3,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  _refused("[{\"databaseId\":1,\"headBranch\":null,\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":1,\"headBranch\":true,\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":1,\"headBranch\":[],\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":1,\"headBranch\":{},\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\"}]")
+  && _refused("[{\"databaseId\":1,\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":2,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":3,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
 
 (* A databaseId that is not 1 to 18 digits is refused *)
 fn test_a_run_id_that_is_not_digits_is_refused (): bool =
-  _refused("[{\"databaseId\":\"12a\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
-  && _refused("[{\"databaseId\":\"\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
-  && _refused("[{\"databaseId\":1234567890123456789,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
+  _refused("[{\"databaseId\":\"12a\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":\"\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
+  && _refused("[{\"databaseId\":1234567890123456789,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]")
 
 (* The rule: the group's run is its highest id (500, not 200); 400 and 300 are cancelled, in the
    order listed; never a finished run (450), another pull request's (350), a branch that is not a
@@ -473,7 +477,7 @@ fn test_a_failed_listing_of_queued_runs_stops (): bool = let
   val ready = _fresh(dir, "-", "[]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the queued runs: gh could not list the runs: nothing is cancelled\nnext step: fix what gh's message above names: the job's token needs actions: read on the repository to list its runs\n",
+    "supersede: the queued runs: gh could not list the runs, as its message above says: nothing is cancelled\n",
     "its standard error:\ngh stand-in: there is no gh-runs-queued.json\n")
 end
 
@@ -484,7 +488,7 @@ fn test_a_failed_listing_of_runs_in_progress_stops (): bool = let
     "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"},{\"databaseId\":200,\"headBranch\":\"main\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]", "-")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the runs in progress: gh could not list the runs: nothing is cancelled\nnext step: fix what gh's message above names: the job's token needs actions: read on the repository to list its runs\n",
+    "supersede: the runs in progress: gh could not list the runs, as its message above says: nothing is cancelled\n",
     "its standard error:\ngh stand-in: there is no gh-runs-in_progress.json\n")
 end
 
@@ -494,7 +498,7 @@ fn test_a_listing_that_is_not_json_stops (): bool = let
   val ready = _fresh(dir, "[{]", "[]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote what is not JSON: nothing is cancelled\nnext step: run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list\n", "-")
+    "supersede: the queued runs: gh run list wrote what its --json listing of runs rules out: nothing is cancelled\nits first bytes (at most 200): [{]\nnext step: compare that with gh's --json databaseId,headBranch,headSha,status (a list of objects with those four fields, the id a number) and change supersede for the gh that wrote it\n", "-")
 end
 
 (* A listing of more than 524288 bytes stops it *)
@@ -505,7 +509,7 @@ fn test_a_listing_too_long_stops (): bool = let
     $L.list_vt_cons(arg_text("bs=1000"), $L.list_vt_cons(arg_text("count=600"), $L.list_vt_nil())))), false)
 in
   ready && written && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote more than 524288 bytes: nothing is cancelled\nnext step: run gh run list with the same --repo, --workflow, --event merge_group, --status, --limit 100 and --json databaseId,headBranch,headSha,status and see what it writes: 100 runs of four fields take far less\n", "-")
+    "supersede: the queued runs: gh run list wrote more than 524288 bytes: nothing is cancelled\nnext step: run gh run list with the same arguments and see what it writes: 100 runs of four fields take far less\n", "-")
 end
 
 (* A ref that is not a queue ref stops it before gh is called *)
