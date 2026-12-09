@@ -43,8 +43,9 @@
 # The tools are this repository at tools-ref, never the pull request's: the caller names a
 # pinned commit or its base commit. The pull request's text reaches the tool in the event's file
 # only, never through a shell; the pull request's head is checked out as data (its history, for
-# the diff of its workflow files), never run. On pull_request the token of a fork's or a
-# Dependabot pull request is read-only, so its status is not posted (#895).
+# the diff of its workflow files), never run. On pull_request the token of a fork's pull request
+# is read-only, so its status is not posted; a Dependabot pull request's is raised by the
+# caller's permissions (statuses: write), so its status is posted (#895).
 # A newer edit of the same pull request cancels the older run, so the last body decides.
 name: text-lint-check
 
