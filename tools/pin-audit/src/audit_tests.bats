@@ -1475,6 +1475,51 @@ fn test_quire_check_matrix_jobs_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Whether the template at the path, read whole, holds the one text and lacks the other *)
+fn _template_has_lacks {path_len,has_len,lacks_len:nat | path_len < 4096}
+  (template_path: string path_len, has: string has_len, lacks: string lacks_len): bool = let
+  var template : $B.builder(0) = $B.create()
+  val @(ended, _) = read_constant(template_path, template)
+  val @(template_array, template_len) = $B.to_arr(template)
+  val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
+  val whole = (case+ ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
+  val good = whole && output_has(template_view, template_len, has) && output_lacks(template_view, template_len, lacks): bool
+  val () = $A.drop<byte>(template_frozen, template_view)
+  val () = $A.free<byte>($A.thaw<byte>(template_frozen))
+  val () = if good then () else println! ("FAIL ", template_path, ": read whole: ", whole, ", wanted to hold: ", has, " | and to lack: ", lacks)
+in good end
+
+(* Quire's check.yml with the e2e-setup calls of quire#1152 (quire#1257) on the matrix-jobs form of quire's main: neither
+   call has `playwright-minimum`, and today's form (check-quire-matrix-jobs-before-e2e-tool-built.yml) still has it, kept
+   for one cycle and removed by bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_has_no_playwright_minimum (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-matrix-jobs-e2e-tool-built.yml", "is gen-pwa test's own floor (keyword: the fake clock)", "playwright-minimum")
+  val old_form = _template_has_lacks("templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
+in new_form && old_form end
+
+(* Quire#1257's form and today's form of quire's main each pass by their own template's name *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-e2e-tool-built-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "tool-built")
+  val () = _fill(dir, "tool-built", "check.yml", "templates/check-quire-matrix-jobs-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "tool-built")
+  val () = _commit(dir, "matrix-jobs")
+  val () = _names(dir, "tool-built\nmatrix-jobs\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 29528, the `s` of `stall-tools`) is not canonical *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-e2e-tool-built-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-matrix-jobs-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 29528)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
