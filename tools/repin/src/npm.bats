@@ -80,24 +80,12 @@ in
   in published_ok end
 end
 
-fun _validate_lines {l:agz}{n:pos}{times_len:nat | times_len <= n}{i:nat | i <= times_len}
-  .<times_len - i>.
-  (times: !$A.borrow(byte, l, n), times_len: int times_len, i: int i, number: int): int =
-  if i >= times_len then 0
-  else let
-    val stop = find_byte(times, times_len, i, 10)
-  in
-    if ~_times_line_ok(times, i, stop) then number
-    else if stop >= times_len then 0
-    else _validate_lines(times, times_len, stop + 1, number + 1)
-  end
-
 (* The number (from 1) of the first line of times[0, times_len) that is not a times line, else
    0. The last line needs no newline; a blank line is not a times line. *)
 #pub fn validate_times {l:agz}{n:pos}{times_len:nat | times_len <= n}
   (times: !$A.borrow(byte, l, n), times_len: int times_len): int
 
-implement validate_times (times, times_len) = _validate_lines(times, times_len, 0, 1)
+implement validate_times (times, times_len) = first_bad_line(times, times_len, _times_line_ok)
 
 (* ============================================================
    Choosing a version
