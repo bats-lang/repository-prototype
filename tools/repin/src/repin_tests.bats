@@ -320,21 +320,55 @@ fn _mode_of {path_len:nat | path_len < 300} (path: string path_len): int = let
   val () = $A.free<byte>($A.thaw<byte>(frozen))
 in mode end
 
-(* `repin actions` over the directory with the releases file at now: its status and its
-   records *)
+(* `repin actions` over the directory with the releases file at now: its status, its
+   records and the words of its failures *)
 fn _run {dir_len,releases_len:nat | dir_len < 300; releases_len < 300}
-  (dir: string dir_len, releases: string releases_len, now: lint): @(int, $B.sized_rope) = let
+  (dir: string dir_len, releases: string releases_len, now: lint)
+  : @(int, $B.sized_rope, $B.sized_rope) = let
   var arguments : $B.builder(0) = $B.create()
   val () = $B.bput(arguments, dir)
   val () = $B.bput(arguments, releases)
   val @(arguments_array, arguments_used) = $B.to_arr(arguments)
   val @(arguments_frozen, arguments_view) = $A.freeze<byte>(arguments_array)
   val records = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
   val status = run_actions(arguments_view, 0, g1u2i(string1_length(dir)),
-    g1u2i(string1_length(dir)), arguments_used, now, records)
+    g1u2i(string1_length(dir)), arguments_used, now, records, errors)
   val () = $A.drop<byte>(arguments_frozen, arguments_view)
   val () = $A.free<byte>($A.thaw<byte>(arguments_frozen))
-in @(status, records) end
+in @(status, records, errors) end
+
+(* `repin git-specs` over the directory with the heads file: its status, its moves and the
+   words of its failures (keyword: repin git spec) *)
+fn _run_git_specs {dir_len,heads_len:nat | dir_len < 300; heads_len < 300}
+  (dir: string dir_len, heads: string heads_len): @(int, $B.sized_rope, $B.sized_rope) = let
+  var arguments : $B.builder(0) = $B.create()
+  val () = $B.bput(arguments, dir)
+  val () = $B.bput(arguments, heads)
+  val @(arguments_array, arguments_used) = $B.to_arr(arguments)
+  val @(arguments_frozen, arguments_view) = $A.freeze<byte>(arguments_array)
+  val moves = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
+  val status = run_git_specs(arguments_view, 0, g1u2i(string1_length(dir)),
+    g1u2i(string1_length(dir)), arguments_used, moves, errors)
+  val () = $A.drop<byte>(arguments_frozen, arguments_view)
+  val () = $A.free<byte>($A.thaw<byte>(arguments_frozen))
+in @(status, moves, errors) end
+
+(* `repin git-spec-repositories` over the directory: its status, its lines and the words of
+   its failures *)
+fn _run_spec_repositories {dir_len:nat | dir_len < 300}
+  (dir: string dir_len): @(int, $B.sized_rope, $B.sized_rope) = let
+  var arguments : $B.builder(0) = $B.create()
+  val () = $B.bput(arguments, dir)
+  val @(arguments_array, arguments_used) = $B.to_arr(arguments)
+  val @(arguments_frozen, arguments_view) = $A.freeze<byte>(arguments_array)
+  val out = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
+  val status = run_git_spec_repositories(arguments_view, 0, arguments_used, out, errors)
+  val () = $A.drop<byte>(arguments_frozen, arguments_view)
+  val () = $A.free<byte>($A.thaw<byte>(arguments_frozen))
+in @(status, out, errors) end
 
 (* The records, written to a file and read back as `repin table` reads them, are the
    table (#410) *)
@@ -1409,11 +1443,15 @@ fn test_actions_a_refused_file_leaves_every_file_as_it_was (): bool = let
   val () = _make_file("build/repin-tests/refused/releases.txt",
     "actions/checkout v4.4.0 11d5960a326750d5838078e36cf38b85af677262 1790208000\n\
 actions/checkout v4.5.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1791763200\n", 420)
-  val @(status, records) = _run("build/repin-tests/refused/workflows",
+  val @(status, records, errors) = _run("build/repin-tests/refused/workflows",
       "build/repin-tests/refused/releases.txt", _now())
   val () = discard_rope(records)
+  val errors_ok = _rope_is(errors, "repin: refused, not a plain uses line of a pin: \
+build/repin-tests/refused/workflows/b.yml:1: \
+      - uses: \"actions/checkout@11d5960a326750d5838078e36cf38b85af677262\" # v4.4.0\n")
 in
-  status = 1 && _file_is("build/repin-tests/refused/workflows/a.yml", moving)
+  status = 1 && errors_ok
+  && _file_is("build/repin-tests/refused/workflows/a.yml", moving)
   && _file_is("build/repin-tests/refused/workflows/b.yml", refused)
 end
 
@@ -1432,14 +1470,15 @@ fn test_actions_files_are_rewritten_in_place (): bool = let
   val () = _make_file("build/repin-tests/moved/releases.txt",
     "actions/checkout v4.4.0 11d5960a326750d5838078e36cf38b85af677262 1790208000\n\
 actions/checkout v4.5.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1791763200\n", 420)
-  val @(status, records) = _run("build/repin-tests/moved/workflows",
+  val @(status, records, errors) = _run("build/repin-tests/moved/workflows",
       "build/repin-tests/moved/releases.txt", _now())
+  val errors_ok = _rope_is(errors, "")
   val records_ok = _rope_is(records,
     "action\tactions/checkout\tv4.4.0\tv4.5.0\t12\tmoved\n\
 action\tactions/checkout\tv4.5.0\tv4.5.0\t12\tcurrent\n\
 action\tactions/checkout\tv4.4.0\tv4.5.0\t12\tmoved\n")
 in
-  status = 0 && records_ok && _file_is("build/repin-tests/moved/workflows/a.yml",
+  status = 0 && errors_ok && records_ok && _file_is("build/repin-tests/moved/workflows/a.yml",
       "      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.5.0\n")
   && _mode_of("build/repin-tests/moved/workflows/a.yml") = 493
   && _file_is("build/repin-tests/moved/workflows/b.yml", current)
@@ -1457,24 +1496,128 @@ fn test_actions_bad_releases_file_writes_nothing (): bool = let
   val () = _make_file("build/repin-tests/bad-releases/workflows/a.yml", moving, 420)
   val () = _make_file("build/repin-tests/bad-releases/releases.txt", "actions/checkout v4.5.0\n",
       420)
-  val @(status, records) = _run("build/repin-tests/bad-releases/workflows",
+  val @(status, records, errors) = _run("build/repin-tests/bad-releases/workflows",
       "build/repin-tests/bad-releases/releases.txt", _now())
   val () = discard_rope(records)
-in status = 1 && _file_is("build/repin-tests/bad-releases/workflows/a.yml", moving) end
+  val errors_ok = _rope_is(errors, "repin: line 1 of the releases is not a release\n")
+in
+  status = 1 && errors_ok
+  && _file_is("build/repin-tests/bad-releases/workflows/a.yml", moving)
+end
 
 (* A directory or a releases file that is not there is a failure *)
 fn test_actions_missing_directory_and_missing_releases_fail (): bool = let
   val () = _mkdir("build/repin-tests")
   val () = _mkdir("build/repin-tests/missing")
   val () = _make_file("build/repin-tests/missing/releases.txt", "", 420)
-  val @(no_directory, records) = _run("build/repin-tests/missing/nowhere",
+  val @(no_directory, records, directory_errors) = _run("build/repin-tests/missing/nowhere",
       "build/repin-tests/missing/releases.txt", _now())
   val () = discard_rope(records)
   val () = _mkdir("build/repin-tests/missing/workflows")
-  val @(no_releases, records2) = _run("build/repin-tests/missing/workflows",
+  val @(no_releases, records2, releases_errors) = _run("build/repin-tests/missing/workflows",
       "build/repin-tests/missing/absent.txt", _now())
   val () = discard_rope(records2)
-in no_directory = 1 && no_releases = 1 end
+  val directory_ok = _rope_is(directory_errors, "repin: cannot read the workflow directory: not found\n")
+  val releases_ok = _rope_is(releases_errors, "repin: cannot read the releases: not found\n")
+in no_directory = 1 && directory_ok && no_releases = 1 && releases_ok end
+
+(* A releases file over 524288 bytes is said and writes nothing *)
+fn test_actions_releases_over_the_bound_fail (): bool = let
+  val () = _mkdir("build/repin-tests")
+  val () = _mkdir("build/repin-tests/long-releases")
+  val () = _mkdir("build/repin-tests/long-releases/workflows")
+  val () = _make_file("build/repin-tests/long-releases/releases.txt", "", 420)
+  val () = _append_repeated("build/repin-tests/long-releases/releases.txt", "xxxxxxxx", 65537)
+  val @(status, records, errors) = _run("build/repin-tests/long-releases/workflows",
+      "build/repin-tests/long-releases/releases.txt", _now())
+  val () = discard_rope(records)
+  val errors_ok = _rope_is(errors, "repin: the releases file is over 524288 bytes\n")
+in status = 1 && errors_ok end
+
+(* The git specs of a directory move to their heads in place, the moves are said and a file
+   with nothing to move is left; the repositories are listed (keyword: repin git spec, #982) *)
+fn test_git_specs_directory_moves_and_lists (): bool = let
+  val () = _mkdir("build/repin-tests")
+  val () = _mkdir("build/repin-tests/specs")
+  val () = _mkdir("build/repin-tests/specs/workflows")
+  val spec = "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n"
+  val plain = "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n"
+  val () = _make_file("build/repin-tests/specs/workflows/a.yml", spec, 420)
+  val () = _make_file("build/repin-tests/specs/workflows/b.yaml", plain, 420)
+  val () = _make_file("build/repin-tests/specs/heads.txt",
+    "dev-skill-up/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n", 420)
+  val @(listed, repositories, list_errors) = _run_spec_repositories("build/repin-tests/specs/workflows")
+  val repositories_ok = _rope_is(repositories, "dev-skill-up/pitboss\n")
+  val list_errors_ok = _rope_is(list_errors, "")
+  val @(status, moves, errors) = _run_git_specs("build/repin-tests/specs/workflows",
+      "build/repin-tests/specs/heads.txt")
+  val errors_ok = _rope_is(errors, "")
+  val moves_ok = _rope_is(moves, "dev-skill-up/pitboss dev-skill-up/pitboss \
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d 076b703d023dd2a20aef306f992d8bbf4c2eec82\n")
+in
+  listed = 0 && repositories_ok && list_errors_ok && status = 0 && errors_ok && moves_ok
+  && _file_is("build/repin-tests/specs/workflows/a.yml",
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+076b703d023dd2a20aef306f992d8bbf4c2eec82\" pitboss\n")
+  && _file_is("build/repin-tests/specs/workflows/b.yaml", plain)
+end
+
+(* A git spec whose repository has no head is said with its file, line number and line, and
+   no file is written, not even one that would move *)
+fn test_git_specs_directory_with_no_head_writes_nothing (): bool = let
+  val () = _mkdir("build/repin-tests")
+  val () = _mkdir("build/repin-tests/headless")
+  val () = _mkdir("build/repin-tests/headless/workflows")
+  val moving = "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n"
+  val headless = "jobs:\n        run: pipx run --spec \"git+https://github.com/other/tool@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" tool\n"
+  val () = _make_file("build/repin-tests/headless/workflows/a.yml", moving, 420)
+  val () = _make_file("build/repin-tests/headless/workflows/b.yml", headless, 420)
+  val () = _make_file("build/repin-tests/headless/heads.txt",
+    "dev-skill-up/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n", 420)
+  val @(status, moves, errors) = _run_git_specs("build/repin-tests/headless/workflows",
+      "build/repin-tests/headless/heads.txt")
+  val () = discard_rope(moves)
+  val errors_ok = _rope_is(errors, "repin: no head for the repository of this git spec (give it a line of HEADS): \
+build/repin-tests/headless/workflows/b.yml:2: \
+        run: pipx run --spec \"git+https://github.com/other/tool@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" tool\n")
+in
+  status = 1 && errors_ok
+  && _file_is("build/repin-tests/headless/workflows/a.yml", moving)
+  && _file_is("build/repin-tests/headless/workflows/b.yml", headless)
+end
+
+(* A heads file that is not head lines, is not there or is over 524288 bytes is said, and
+   nothing is written *)
+fn test_git_specs_bad_heads_files_fail (): bool = let
+  val () = _mkdir("build/repin-tests")
+  val () = _mkdir("build/repin-tests/bad-heads")
+  val () = _mkdir("build/repin-tests/bad-heads/workflows")
+  val moving = "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n"
+  val () = _make_file("build/repin-tests/bad-heads/workflows/a.yml", moving, 420)
+  val () = _make_file("build/repin-tests/bad-heads/short.txt", "dev-skill-up/pitboss 076b703d\n", 420)
+  val () = _make_file("build/repin-tests/bad-heads/long.txt", "", 420)
+  val () = _append_repeated("build/repin-tests/bad-heads/long.txt", "xxxxxxxx", 65537)
+  val @(short_status, short_moves, short_errors) = _run_git_specs("build/repin-tests/bad-heads/workflows",
+      "build/repin-tests/bad-heads/short.txt")
+  val () = discard_rope(short_moves)
+  val @(absent_status, absent_moves, absent_errors) = _run_git_specs("build/repin-tests/bad-heads/workflows",
+      "build/repin-tests/bad-heads/absent.txt")
+  val () = discard_rope(absent_moves)
+  val @(long_status, long_moves, long_errors) = _run_git_specs("build/repin-tests/bad-heads/workflows",
+      "build/repin-tests/bad-heads/long.txt")
+  val () = discard_rope(long_moves)
+  val short_ok = _rope_is(short_errors, "repin: line 1 of the heads is not `<owner>/<repo> <40 hex>`\n")
+  val absent_ok = _rope_is(absent_errors, "repin: cannot read the heads: not found\n")
+  val long_ok = _rope_is(long_errors, "repin: the heads file is over 524288 bytes\n")
+in
+  short_status = 1 && short_ok && absent_status = 1 && absent_ok && long_status = 1 && long_ok
+  && _file_is("build/repin-tests/bad-heads/workflows/a.yml", moving)
+end
 
 
 (* ============================================================

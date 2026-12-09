@@ -140,8 +140,10 @@ fn _actions {l:agz}{n:pos | n <= 4096}
 in
   if now_ok then let
     val records = $B.sized_rope_create()
+    val errors = $B.sized_rope_create()
     val status =
-      run_actions(args, dir_start, dir_stop, releases_start, releases_stop, now, records)
+      run_actions(args, dir_start, dir_stop, releases_start, releases_stop, now, records, errors)
+    val () = print_rope_error(errors)
     val () = if status = 0 then print_rope(records) else discard_rope(records)
   in status end
   else let val () = prerrln! ("repin: NOW is 1 to 12 digits") in 1 end
@@ -156,7 +158,9 @@ fn _git_specs {l:agz}{n:pos | n <= 4096}
   (args: !$A.borrow(byte, l, n), dir_start: int dir_start, dir_stop: int dir_stop,
    heads_start: int heads_start, heads_stop: int heads_stop): int = let
   val moves = $B.sized_rope_create()
-  val status = run_git_specs(args, dir_start, dir_stop, heads_start, heads_stop, moves)
+  val errors = $B.sized_rope_create()
+  val status = run_git_specs(args, dir_start, dir_stop, heads_start, heads_stop, moves, errors)
+  val () = print_rope_error(errors)
   val () = if status = 0 then print_rope(moves) else discard_rope(moves)
 in status end
 
@@ -166,7 +170,9 @@ fn _git_spec_repositories {l:agz}{n:pos | n <= 4096}
   {dir_stop:nat | dir_stop <= n}{dir_start:nat | dir_start <= dir_stop}
   (args: !$A.borrow(byte, l, n), dir_start: int dir_start, dir_stop: int dir_stop): int = let
   val repositories = $B.sized_rope_create()
-  val status = run_git_spec_repositories(args, dir_start, dir_stop, repositories)
+  val errors = $B.sized_rope_create()
+  val status = run_git_spec_repositories(args, dir_start, dir_stop, repositories, errors)
+  val () = print_rope_error(errors)
   val () = if status = 0 then print_rope(repositories) else discard_rope(repositories)
 in status end
 
