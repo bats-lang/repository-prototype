@@ -3,7 +3,8 @@
 # (tools/repin, #410 and #411: the age rule, the table, the action pins), of the pull request body
 # lint (tools/text-lint, #487: the checks of the form on fixture bodies and events), of the removed-input
 # check (tools/input-overlap, #544: the inputs of an action and a reusable workflow), of the program that
-# adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories) and of the script that
+# adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories), of the program that
+# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh) and of the script that
 # verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
 # planted git repositories, with a stand-in bats). Each test package is built
 # first, since its tests run the binaries it builds. Last, the two checks of
@@ -126,6 +127,18 @@ jobs:
 
       - name: Test the template adoption program
         working-directory: tools/adopt
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Build the supersede program and its stand-in gh
+        working-directory: tools/supersede
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the supersede program
+        working-directory: tools/supersede
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
