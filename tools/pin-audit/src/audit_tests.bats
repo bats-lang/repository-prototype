@@ -1520,6 +1520,39 @@ fn test_quire_check_matrix_jobs_e2e_tool_built_one_byte_changed_fails (): bool =
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml once the five tool test steps of the job `build` (review churn, run id, job clock, sync clients,
+   record generator) have no `if: steps.app.outcome == 'success'` (quire#1370, bats-lang/repository-prototype#992): the
+   step `app` is in the job `checked`, and a step id is local to its job, so in `build` the condition was always false and the
+   five steps never ran. The form of quire's main (check-quire-matrix-jobs-before-e2e-tool-built.yml) is kept for one cycle and
+   removed by bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_build_tool_tests_have_no_app_condition (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-build-tool-tests.yml", "name: Record generator tests\n        working-directory: tools/record-gen", "name: Review churn tests\n        if:")
+  val old_form = _template_has_lacks("templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "name: Review churn tests\n        if: steps.app.outcome == 'success'", "name: Record generator tests\n        working-directory: tools/record-gen")
+in new_form && old_form end
+
+(* The form of quire#1370 and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_build_tool_tests_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "tool-tests")
+  val () = _fill(dir, "tool-tests", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "tool-tests")
+  val () = _commit(dir, "matrix-jobs")
+  val () = _names(dir, "tool-tests\nmatrix-jobs\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1370: one byte changed (offset 18727, the `w` of `working-directory` of the step `Run id tests`) is not canonical *)
+fn test_quire_check_build_tool_tests_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 18727)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
