@@ -6,7 +6,9 @@
    likewise. Every file is first rewritten in memory; only when none has a refused line
    (actions.bats) is any file written, and only a file with a moved pin is, over itself
    (its permission bits stay). The move records of the pins examined, in order, are
-   appended to the records the caller prints. *)
+   appended to the records the caller prints. The same walk moves the git specs by a heads
+   file (`repin git-specs`) and lists their repositories (`repin git-spec-repositories`):
+   keyword repin git spec, bats-lang/repository-prototype#982. *)
 
 #include "share/atspre_staload.hats"
 
@@ -39,14 +41,27 @@ fun _line_start {l:agz}{n:pos}{text_len:nat | text_len <= n}{i:nat | i <= text_l
     if stop >= text_len then i else _line_start(text, text_len, stop + 1, number + 1, target)
   end
 
+(* What a walk over the workflow files does: move the action pins by the releases at the time now,
+   move the git specs by the heads (keyword: repin git spec), or list the repositories of the
+   git specs. Every caller matches all three (case+). *)
+datatype walk_job =
+  | Job_actions
+  | Job_git_specs
+  | Job_git_spec_repositories
+
 (* The refusal, on standard error: the file, the line number and the line *)
 fn _say_refused {path_loc:agz}{path_size:pos}{path_len:nat | path_len <= path_size}
   {text_loc:agz}{text_size:pos}{text_len:nat | text_len <= text_size}
   (path: !$A.borrow(byte, path_loc, path_size), path_len: int path_len,
-   text: !$A.borrow(byte, text_loc, text_size), text_len: int text_len, number: int): void = let
+   text: !$A.borrow(byte, text_loc, text_size), text_len: int text_len, number: int,
+   job: walk_job): void = let
   val start = _line_start(text, text_len, 0, 1, number)
   val stop = find_byte(text, text_len, start, 10)
-  val () = prerr! ("repin: refused, not a plain uses line of a pin: ")
+  val () =
+    (case+ job of
+     | Job_actions() => prerr! ("repin: refused, not a plain uses line of a pin: ")
+     | Job_git_specs() => prerr! ("repin: no head for the repository of this git spec (give it a line of HEADS): ")
+     | Job_git_spec_repositories() => prerr! ("repin: refused: "))
   val () = _err_range(path, 0, path_len)
   val () = prerr! (":", number, ": ")
   val () = _err_range(text, start, stop)
@@ -62,7 +77,7 @@ fn _process_file {path_loc:agz}{path_size:pos}
   {releases_len:nat | releases_len <= releases_size}
   (path: !$A.borrow(byte, path_loc, path_size), path_len: int path_len,
    releases: !$A.borrow(byte, releases_loc, releases_size), releases_len: int releases_len,
-   now: lint, write: bool, records: !$B.sized_rope)
+   now: lint, job: walk_job, write: bool, records: !$B.sized_rope)
   : int = let
   var text : $B.builder(0) = $B.create()
   val @(ended, words) = read_file(path, path_len, text)
@@ -83,10 +98,17 @@ fn _process_file {path_loc:agz}{path_size:pos}
      | Read_whole() => let
          val out = $B.sized_rope_create()
          val @(bad, changed) =
-           rewrite_actions(text_view, text_len, releases, releases_len, now, out, records)
+           (case+ job of
+            | Job_actions() =>
+                rewrite_actions(text_view, text_len, releases, releases_len, now, out, records)
+            | Job_git_specs() =>
+                rewrite_git_specs(text_view, text_len, releases, releases_len, out, records)
+            | Job_git_spec_repositories() => let
+                val () = git_spec_repositories(text_view, text_len, records)
+              in @(0, false) end): @(int, bool)
        in
          if bad > 0 then let
-           val () = _say_refused(path, path_len, text_view, text_len, bad)
+           val () = _say_refused(path, path_len, text_view, text_len, bad, job)
            val () = discard_rope(out)
          in 1 end
          else if write && changed then
@@ -111,7 +133,7 @@ fn _process_entry {entry_count:nat}{i:nat | i < entry_count}
   (entries: !$F.entries(entry_count), i: int i,
    dir: !$A.borrow(byte, dir_loc, dir_size), dir_len: int dir_len,
    releases: !$A.borrow(byte, releases_loc, releases_size), releases_len: int releases_len,
-   now: lint, write: bool, records: !$B.sized_rope)
+   now: lint, job: walk_job, write: bool, records: !$B.sized_rope)
   : int = let
   val name_buffer = $A.alloc<byte>(1024)
   val name_len = $F.entries_name(entries, i, name_buffer, 1024)
@@ -130,7 +152,7 @@ fn _process_entry {entry_count:nat}{i:nat | i < entry_count}
        val @(path_array, path_len) = $B.to_arr(path)
        val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
        val status =
-         _process_file(path_view, path_len, releases, releases_len, now, write, records)
+         _process_file(path_view, path_len, releases, releases_len, now, job, write, records)
        val () = $A.drop<byte>(path_frozen, path_view)
        val () = $A.free<byte>($A.thaw<byte>(path_frozen))
      in status end): int
@@ -145,14 +167,14 @@ fun _each_entry {entry_count:nat}{i:nat | i <= entry_count}
   (entries: !$F.entries(entry_count), entry_count: int entry_count, i: int i,
    dir: !$A.borrow(byte, dir_loc, dir_size), dir_len: int dir_len,
    releases: !$A.borrow(byte, releases_loc, releases_size), releases_len: int releases_len,
-   now: lint, write: bool, records: !$B.sized_rope)
+   now: lint, job: walk_job, write: bool, records: !$B.sized_rope)
   : int =
   if i >= entry_count then 0
   else let
     val failed =
-      _process_entry(entries, i, dir, dir_len, releases, releases_len, now, write, records)
+      _process_entry(entries, i, dir, dir_len, releases, releases_len, now, job, write, records)
     val rest = _each_entry(entries, entry_count, i + 1, dir, dir_len, releases, releases_len,
-      now, write, records)
+      now, job, write, records)
   in failed + rest end
 
 (* The writing pass, unless the first failed: how many files did not go well *)
@@ -163,10 +185,10 @@ fn _write_pass {entry_count:nat}
   (first: int, entries: !$F.entries(entry_count), entry_count: int entry_count,
    dir: !$A.borrow(byte, dir_loc, dir_size), dir_len: int dir_len,
    releases: !$A.borrow(byte, releases_loc, releases_size), releases_len: int releases_len,
-   now: lint, records: !$B.sized_rope)
+   now: lint, job: walk_job, records: !$B.sized_rope)
   : int =
   if first > 0 then 1
-  else _each_entry(entries, entry_count, 0, dir, dir_len, releases, releases_len, now, true,
+  else _each_entry(entries, entry_count, 0, dir, dir_len, releases, releases_len, now, job, true,
     records)
 
 (* Both passes over the entries of the directory: whether every file went well *)
@@ -176,7 +198,7 @@ fn _rewrite_directory {dir_loc:agz}{dir_size:pos}
   {releases_len:nat | releases_len <= releases_size}
   (dir: !$A.borrow(byte, dir_loc, dir_size), dir_len: int dir_len,
    releases: !$A.borrow(byte, releases_loc, releases_size), releases_len: int releases_len,
-   now: lint, records: !$B.sized_rope)
+   now: lint, job: walk_job, records: !$B.sized_rope)
   : int =
   case+ list_directory(dir, dir_len) of
   | ~$R.err(failure) => let
@@ -185,11 +207,11 @@ fn _rewrite_directory {dir_loc:agz}{dir_size:pos}
   | ~$R.ok(entries) => let
       val count = $F.entries_count(entries)
       val scratch = $B.sized_rope_create()
-      val first = _each_entry(entries, count, 0, dir, dir_len, releases, releases_len, now,
+      val first = _each_entry(entries, count, 0, dir, dir_len, releases, releases_len, now, job,
         false, scratch)
       val () = discard_rope(scratch)
       val second = _write_pass(first, entries, count, dir, dir_len, releases, releases_len,
-        now, records)
+        now, job, records)
       val () = $F.entries_free(entries)
     in if second > 0 then 1 else 0 end
 
@@ -233,12 +255,83 @@ implement run_actions (args, dir_start, dir_stop, releases_start, releases_stop,
          if bad > 0 then let
            val () = prerrln! ("repin: line ", bad, " of the releases is not a release")
          in 1 end
-         else _rewrite_directory(dir_view, dir_len, releases_view, releases_len, now, records)
+         else _rewrite_directory(dir_view, dir_len, releases_view, releases_len, now, Job_actions(), records)
        end): int
   val () = $A.drop<byte>(releases_frozen, releases_view)
   val () = $A.free<byte>($A.thaw<byte>(releases_frozen))
   val () = $A.drop<byte>(path_frozen, path_view)
   val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+  val () = $A.drop<byte>(dir_frozen, dir_view)
+  val () = $A.free<byte>($A.thaw<byte>(dir_frozen))
+in status end
+
+(* Moves the git specs of the workflow files of the directory args[dir_start, dir_stop) to the
+   commits of the heads file args[heads_start, heads_stop) (keyword: repin git spec, #982): 0
+   when it went well, with each move appended to moves, else 1 (said on standard error) with no
+   file written when a spec's repository has no head or the heads file is not head lines. *)
+#pub fn run_git_specs {args_loc:agz}{args_size:pos}{dir_stop:nat | dir_stop <= args_size}
+  {dir_start:nat | dir_start <= dir_stop; dir_stop - dir_start <= 4096}
+  {heads_stop:nat | heads_stop <= args_size}
+  {heads_start:nat | heads_start <= heads_stop; heads_stop - heads_start <= 4096}
+  (args: !$A.borrow(byte, args_loc, args_size), dir_start: int dir_start, dir_stop: int dir_stop,
+   heads_start: int heads_start, heads_stop: int heads_stop, moves: !$B.sized_rope): int
+
+implement run_git_specs (args, dir_start, dir_stop, heads_start, heads_stop, moves) = let
+  var dir_builder : $B.builder(0) = $B.create()
+  val () = put_range(args, dir_start, dir_stop, dir_builder)
+  val @(dir_array, dir_len) = $B.to_arr(dir_builder)
+  val @(dir_frozen, dir_view) = $A.freeze<byte>(dir_array)
+  var heads_path : $B.builder(0) = $B.create()
+  val () = put_range(args, heads_start, heads_stop, heads_path)
+  val @(path_array, path_len) = $B.to_arr(heads_path)
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  var heads_builder : $B.builder(0) = $B.create()
+  val @(ended, words) = read_file(path_view, path_len, heads_builder)
+  val @(heads_array, heads_len) = $B.to_arr(heads_builder)
+  val @(heads_frozen, heads_view) = $A.freeze<byte>(heads_array)
+  val status =
+    (case+ ended of
+     | Read_failed() => let
+         val () = prerrln! ("repin: cannot read the heads: ", words)
+       in 1 end
+     | Read_too_long() => let
+         val () = prerrln! ("repin: the heads file is over 524288 bytes")
+       in 1 end
+     | Read_whole() => let
+         val bad = validate_heads(heads_view, heads_len)
+       in
+         if bad > 0 then let
+           val () = prerrln! ("repin: line ", bad, " of the heads is not `<owner>/<repo> <40 hex>`")
+         in 1 end
+         else _rewrite_directory(dir_view, dir_len, heads_view, heads_len, 0L, Job_git_specs(), moves)
+       end): int
+  val () = $A.drop<byte>(heads_frozen, heads_view)
+  val () = $A.free<byte>($A.thaw<byte>(heads_frozen))
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+  val () = $A.drop<byte>(dir_frozen, dir_view)
+  val () = $A.free<byte>($A.thaw<byte>(dir_frozen))
+in status end
+
+(* The `<owner>/<repo>` of each git spec of the workflow files of the directory args[dir_start,
+   dir_stop), a line each, appended to out: 0, else 1 (said on standard error) *)
+#pub fn run_git_spec_repositories {args_loc:agz}{args_size:pos}{dir_stop:nat | dir_stop <= args_size}
+  {dir_start:nat | dir_start <= dir_stop; dir_stop - dir_start <= 4096}
+  (args: !$A.borrow(byte, args_loc, args_size), dir_start: int dir_start, dir_stop: int dir_stop,
+   out: !$B.sized_rope): int
+
+implement run_git_spec_repositories (args, dir_start, dir_stop, out) = let
+  var dir_builder : $B.builder(0) = $B.create()
+  val () = put_range(args, dir_start, dir_stop, dir_builder)
+  val @(dir_array, dir_len) = $B.to_arr(dir_builder)
+  val @(dir_frozen, dir_view) = $A.freeze<byte>(dir_array)
+  var none : $B.builder(0) = $B.create()
+  val () = $B.bput(none, "-")
+  val @(none_array, none_len) = $B.to_arr(none)
+  val @(none_frozen, none_view) = $A.freeze<byte>(none_array)
+  val status = _rewrite_directory(dir_view, dir_len, none_view, 0, 0L, Job_git_spec_repositories(), out)
+  val () = $A.drop<byte>(none_frozen, none_view)
+  val () = $A.free<byte>($A.thaw<byte>(none_frozen))
   val () = $A.drop<byte>(dir_frozen, dir_view)
   val () = $A.free<byte>($A.thaw<byte>(dir_frozen))
 in status end

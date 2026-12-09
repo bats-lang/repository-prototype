@@ -88,6 +88,12 @@
 # A dispatch with `refusal` runs only that case: the calls of the other jobs
 # share concurrency groups with the pull request's run and would cancel each
 # other's pending jobs.
+# The git specs of tools (#982, area: repin git spec): `git-specs` relocks
+# tests/relock-pins/git-specs/workflows, quire's two pitboss lines with the archived
+# bats-lang/callback in their place, and `git-specs-check` requires both lines to move
+# to callback's main (its git ls-remote), nothing else in the patch, and the move listed
+# under `### Workflows`. This repository's runs build repin from the run's own commit,
+# so the case runs the repin of the pull request.
 name: relock-pins test
 
 on:
@@ -96,6 +102,7 @@ on:
       - '.github/workflows/relock-pins.yml'
       - '.github/workflows/relock-pins-test.yml'
       - 'tests/relock-pins/**'
+      - 'tools/repin/**'
   workflow_dispatch:
     inputs:
       refusal:
@@ -378,6 +385,52 @@ jobs:
       actions-now: '1700000000'
       publish: 'false'
       branch-prefix: relock-test-actions/
+
+  git-specs:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/git-specs/workflows
+      publish: 'false'
+      branch-prefix: relock-test-git-specs/
+
+  git-specs-check:
+    needs: git-specs
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.git-specs.outputs.changed }}
+      PATCH: ${{ needs.git-specs.outputs.patch }}
+      BODY: ${{ needs.git-specs.outputs.body }}
+    steps:
+      - name: Each git spec moved to its repository's main and is listed with the workflow pins
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the git specs did not move (changed=$CHANGED)"; exit 1; }
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/git-specs.patch"
+          printf '%s' "$BODY" | base64 -d > "$RUNNER_TEMP/git-specs-body.md"
+          cat "$RUNNER_TEMP/git-specs.patch"
+          head=$(git ls-remote https://github.com/bats-lang/callback.git refs/heads/main | cut -f1)
+          [ -n "$head" ] || { echo "::error::no main in bats-lang/callback"; exit 1; }
+          old=7aee0c0cbb6c5cc58415f41344b8d49586625a4d
+          for verb in check-ready recheck-ready; do
+            grep -Fxq -- "-      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$old\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line is not in the patch at $old"; exit 1; }
+            grep -Fxq -- "+      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$head\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line did not move to callback's main $head"; exit 1; }
+          done
+          [ "$(grep -c '^diff --git ' "$RUNNER_TEMP/git-specs.patch")" -eq 1 ] \
+            || { echo "::error::the patch changes another file than the fixture caller"; exit 1; }
+          grep -Fq -- "- \`bats-lang/callback\`: \`$old\` → \`$head\`" "$RUNNER_TEMP/git-specs-body.md" \
+            || { echo "::error::the move is not listed under ### Workflows"; cat "$RUNNER_TEMP/git-specs-body.md"; exit 1; }
+          [ "$(grep -c -F -- "- \`bats-lang/callback\`:" "$RUNNER_TEMP/git-specs-body.md")" -eq 1 ] \
+            || { echo "::error::the move is listed more than once"; exit 1; }
+          echo "both git spec lines moved from $old to $head, and the body lists the move once"
 
   actions-current:
     if: inputs.refusal == ''
@@ -1031,7 +1084,7 @@ jobs:
             cp tests/relock-pins/repin/*.txt "$work/$name/checkout/tests/relock-pins/repin/"
             python3 -I "$work/make.py" "$work/$name/tmp/repin/files.tar" "$@"
             status=0
-            (cd "$work/$name/checkout" && BATS_REPOSITORY="$GITHUB_WORKSPACE" RUNNER_TEMP="$work/$name/tmp" REPIN_PATHS="$paths" REPIN_MAX_BYTES="$cap" bash "$work/take.sh") \
+            (cd "$work/$name/checkout" && BATS_REPOSITORY="$GITHUB_WORKSPACE" REPIN="$GITHUB_WORKSPACE/tools/repin/dist/debug/repin" RUNNER_TEMP="$work/$name/tmp" REPIN_PATHS="$paths" REPIN_MAX_BYTES="$cap" bash "$work/take.sh") \
               > "$work/$name/out" 2>&1 || status=$?
             cat "$work/$name/out"
             if [ "$expect" = ok ]; then

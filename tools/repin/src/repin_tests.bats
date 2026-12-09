@@ -1078,6 +1078,138 @@ fn test_refused_git_spec_other_places (): bool =
         run: pipx run --spec \"git+https://github.com/a/b@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" \
 --spec \"git+ssh://github.com/c/d@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n")
 
+(* ============================================================
+   The git specs moved to their heads (keyword: repin git spec, #982)
+   ============================================================ *)
+
+(* The text with its git specs moved by the heads: the number of the first line with no head,
+   the new text, the moves and whether a line changed, each compared with the expected *)
+fn _git_specs_are {text_len,heads_len:nat | text_len < 4096; heads_len < 4096}
+  {out_len,moves_len:nat}
+  (text: string text_len, heads: string heads_len, expected_bad: int,
+   expected_text: string out_len, expected_moves: string moves_len, expected_changed: bool)
+  : bool = let
+  val @(text_array, text_used) = _text_array(text)
+  val @(text_frozen, text_view) = $A.freeze<byte>(text_array)
+  val @(heads_array, heads_used) = _text_array(heads)
+  val @(heads_frozen, heads_view) = $A.freeze<byte>(heads_array)
+  val out = $B.sized_rope_create()
+  val moves = $B.sized_rope_create()
+  val @(bad, changed) = rewrite_git_specs(text_view, text_used, heads_view, heads_used, out, moves)
+  val () = $A.drop<byte>(text_frozen, text_view)
+  val () = $A.free<byte>($A.thaw<byte>(text_frozen))
+  val () = $A.drop<byte>(heads_frozen, heads_view)
+  val () = $A.free<byte>($A.thaw<byte>(heads_frozen))
+in
+  if expected_bad > 0 then let
+    val () = discard_rope(out)
+    val () = discard_rope(moves)
+  in bad = expected_bad end
+  else let
+    val same_text = _rope_is(out, expected_text)
+    val same_moves = _rope_is(moves, expected_moves)
+  in bad = 0 && same_text && same_moves && changed = expected_changed end
+end
+
+(* The repositories of the git specs of the text, compared with the expected lines *)
+fn _spec_repositories_are {text_len:nat | text_len < 4096}{expected_len:nat}
+  (text: string text_len, expected: string expected_len): bool = let
+  val @(text_array, text_used) = _text_array(text)
+  val @(text_frozen, text_view) = $A.freeze<byte>(text_array)
+  val out = $B.sized_rope_create()
+  val () = git_spec_repositories(text_view, text_used, out)
+  val () = $A.drop<byte>(text_frozen, text_view)
+  val () = $A.free<byte>($A.thaw<byte>(text_frozen))
+in _rope_is(out, expected) end
+
+(* The number of the first line of the heads that is not a head line *)
+fn _bad_head {heads_len:nat | heads_len < 4096} (heads: string heads_len): int = let
+  val @(heads_array, heads_used) = _text_array(heads)
+  val @(heads_frozen, heads_view) = $A.freeze<byte>(heads_array)
+  val bad = validate_heads(heads_view, heads_used)
+  val () = $A.drop<byte>(heads_frozen, heads_view)
+  val () = $A.free<byte>($A.thaw<byte>(heads_frozen))
+in bad end
+
+(* quire's two pitboss lines move to pitboss's head and the move is said for each; a `uses:`
+   line, a line between the pin-rewrite markers and a line with no pin are copied *)
+fn test_git_specs_move_to_the_head (): bool =
+  _git_specs_are(
+    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss check-ready bats-lang/quire \"$PULL\"\n\
+# pin-rewrite begin\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n\
+# pin-rewrite end\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss/sub@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss recheck-ready\n",
+    "bats-lang/bats aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\
+dev-skill-up/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n",
+    0,
+    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+076b703d023dd2a20aef306f992d8bbf4c2eec82\" pitboss check-ready bats-lang/quire \"$PULL\"\n\
+# pin-rewrite begin\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n\
+# pin-rewrite end\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss/sub@\
+076b703d023dd2a20aef306f992d8bbf4c2eec82\" pitboss recheck-ready\n",
+    "dev-skill-up/pitboss dev-skill-up/pitboss 7aee0c0cbb6c5cc58415f41344b8d49586625a4d \
+076b703d023dd2a20aef306f992d8bbf4c2eec82\n\
+dev-skill-up/pitboss/sub dev-skill-up/pitboss 7aee0c0cbb6c5cc58415f41344b8d49586625a4d \
+076b703d023dd2a20aef306f992d8bbf4c2eec82\n",
+    true)
+
+(* A spec already at its head is copied, with no move, and the text is unchanged *)
+fn test_git_specs_at_the_head_are_kept (): bool =
+  _git_specs_are(
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+076b703d023dd2a20aef306f992d8bbf4c2eec82\" pitboss\n",
+    "dev-skill-up/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n",
+    0,
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+076b703d023dd2a20aef306f992d8bbf4c2eec82\" pitboss\n",
+    "", false)
+
+(* A spec whose repository has no head is refused by its line number; a head of another owner
+   with the same repository name is not its head *)
+fn test_git_specs_with_no_head_are_refused (): bool =
+  _git_specs_are(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n",
+    "other/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n", 2, "", "", false)
+  && _git_specs_are(
+    "jobs:\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n",
+    "dev-skill-up/pitbos 076b703d023dd2a20aef306f992d8bbf4c2eec82\n", 2, "", "", false)
+
+(* Each spec's repository is listed, once for each spec, and a spelling that is no git spec
+   (another scheme, a `uses:` line) is not *)
+fn test_git_spec_repositories_are_listed (): bool =
+  _spec_repositories_are(
+    "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss\n\
+        run: pipx run --spec \"git+https://github.com/o/r/path@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" r\n\
+        run: pipx run --spec \"git+ssh://github.com/a/b@7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" b\n\
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n\
+        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@\
+7aee0c0cbb6c5cc58415f41344b8d49586625a4d\" pitboss",
+    "dev-skill-up/pitboss\no/r\ndev-skill-up/pitboss\n")
+
+(* A heads line is `<owner>/<repo> <40 hex>` and nothing else *)
+fn test_heads_lines_are_checked (): bool =
+  _bad_head("a/b 076b703d023dd2a20aef306f992d8bbf4c2eec82\nc/d 076b703d023dd2a20aef306f992d8bbf4c2eec82") = 0
+  && _bad_head("a/b 076b703d023dd2a20aef306f992d8bbf4c2eec82\n\n") = 2
+  && _bad_head("a/b 076b703d023dd2a20aef306f992d8bbf4c2eec8\n") = 1
+  && _bad_head("a/b 076b703d023dd2a20aef306f992d8bbf4c2eec82 x\n") = 1
+  && _bad_head("a/b/c 076b703d023dd2a20aef306f992d8bbf4c2eec82\n") = 1
+  && _bad_head("a/b 076B703d023dd2a20aef306f992d8bbf4c2eec82\n") = 1
+
 (* A line whose ground before the token is not `[spaces][- ]uses: `: refused by the
    prefix alone. Spellings: commented out, another key before `uses:`, no space after the dash. *)
 fn test_refused_prefix_spellings (): bool =
