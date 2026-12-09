@@ -121,17 +121,21 @@ jobs:
       # #940 (keyword: text-lint review). A reusable workflow cannot read its own
       # ref (CLAUDE.md), so text-lint's commit is written here: the last commit of
       # repository-prototype that changed tools/text-lint.
+      # Outside the work tree (#988): actions/checkout takes no path outside the workspace, and a
+      # directory inside it is untracked, which `bats upload` (run by a package's tests/static/run.sh
+      # under text_lint mutants) refuses as a dirty work tree.
       - name: Check out text-lint
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bats-lang/repository-prototype
-          ref: 28b78a0c5aee67bc2d6d629375e7cf8d0c3532eb
-          path: text-lint-checkout
+        env:
+          TEXT_LINT_COMMIT: 28b78a0c5aee67bc2d6d629375e7cf8d0c3532eb
+        run: |
+          git init -q "$RUNNER_TEMP/text-lint-checkout"
+          git -C "$RUNNER_TEMP/text-lint-checkout" fetch -q --depth 1 https://github.com/bats-lang/repository-prototype "$TEXT_LINT_COMMIT"
+          git -C "$RUNNER_TEMP/text-lint-checkout" checkout -q --detach FETCH_HEAD
 
       - name: Build text-lint
-        working-directory: text-lint-checkout/tools/text-lint
+        working-directory: ${{ runner.temp }}/text-lint-checkout/tools/text-lint
         env:
-          TOOLS: ${{ github.workspace }}/text-lint-checkout
+          TOOLS: ${{ runner.temp }}/text-lint-checkout
         run: bats build --repository "$TOOLS"
 
       # The change's diff (fetch-depth 2: HEAD^1 is a pull request's base, or the commit before a push)
@@ -139,12 +143,12 @@ jobs:
         run: git diff -U0 --output="$RUNNER_TEMP/changes.diff" HEAD^1 HEAD
 
       - name: Check the failure reporting of the change (check 2)
-        run: text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
+        run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
 
       - name: Check that a test needs each changed arm (check 1)
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
-        run: text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
+        run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
 
       # Saved only when every step above passed
       - name: Save patsopt's C
