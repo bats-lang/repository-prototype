@@ -181,7 +181,7 @@ implement read_file (path, path_len, out) =
   | ~$R.ok(fd) => let
       val ended = _drain(fd, out)
       val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-    in @(ended, "") end
+    in @(ended, "a read of it failed") end
 
 fun _print_chunks {chunk_count:nat} .<chunk_count>.
   (chunks: $B.rope_sized_list(chunk_count), to: stream): void =

@@ -1590,6 +1590,44 @@ in
   && _file_is("build/repin-tests/headless/workflows/b.yml", headless)
 end
 
+(* A workflow file that cannot be read (a directory named as one) and one over 524288 bytes
+   are each said with their path, and nothing is written *)
+fn test_git_specs_unreadable_and_long_workflow_files_fail (): bool = let
+  val () = _mkdir("build/repin-tests")
+  val () = _mkdir("build/repin-tests/unreadable")
+  val () = _mkdir("build/repin-tests/unreadable/workflows")
+  val () = _mkdir("build/repin-tests/unreadable/workflows/d.yml")
+  val () = _mkdir("build/repin-tests/long-file")
+  val () = _mkdir("build/repin-tests/long-file/workflows")
+  val () = _make_file("build/repin-tests/long-file/workflows/a.yml", "", 420)
+  val () = _append_repeated("build/repin-tests/long-file/workflows/a.yml", "xxxxxxxx", 65537)
+  val () = _make_file("build/repin-tests/unreadable/heads.txt",
+    "dev-skill-up/pitboss 076b703d023dd2a20aef306f992d8bbf4c2eec82\n", 420)
+  val @(unreadable_status, unreadable_moves, unreadable_errors) =
+    _run_git_specs("build/repin-tests/unreadable/workflows", "build/repin-tests/unreadable/heads.txt")
+  val () = discard_rope(unreadable_moves)
+  val @(long_status, long_moves, long_errors) =
+    _run_git_specs("build/repin-tests/long-file/workflows", "build/repin-tests/unreadable/heads.txt")
+  val () = discard_rope(long_moves)
+  val unreadable_ok = _rope_is(unreadable_errors,
+    "repin: cannot read build/repin-tests/unreadable/workflows/d.yml: a read of it failed\n")
+  val long_ok = _rope_is(long_errors,
+    "repin: over 524288 bytes: build/repin-tests/long-file/workflows/a.yml\n")
+in unreadable_status = 1 && unreadable_ok && long_status = 1 && long_ok end
+
+(* The text of a rope reaches standard error and a range reaches standard output (each a
+   newline here, so the test's own output is unchanged but for a blank line) *)
+fn test_texts_are_printed_to_each_stream (): bool = let
+  val text = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(text, "\n")
+  val () = print_rope_error(text)
+  val @(newline_array, newline_used) = _text_array("\n")
+  val @(newline_frozen, newline_view) = $A.freeze<byte>(newline_array)
+  val () = print_range(newline_view, 0, 1)
+  val () = $A.drop<byte>(newline_frozen, newline_view)
+  val () = $A.free<byte>($A.thaw<byte>(newline_frozen))
+in newline_used = 1 end
+
 (* A heads file that is not head lines, is not there or is over 524288 bytes is said, and
    nothing is written *)
 fn test_git_specs_bad_heads_files_fail (): bool = let
