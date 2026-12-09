@@ -44,8 +44,8 @@
 # pinned commit or its base commit. The pull request's text reaches the tool in the event's file
 # only, never through a shell; the pull request's head is checked out as data (its history, for
 # the diff of its workflow files), never run. On pull_request the token of a fork's pull request
-# is read-only, so its status is not posted. GitHub says the permissions key raises a Dependabot
-# run's token, and the caller and this file set statuses: write; a status set so is #895.
+# is read-only, so its status is not posted. The caller's permissions key raises a Dependabot
+# run's token, and this file posts its status (bats-lang/relock-scratch#104, run 48369577811).
 # A newer edit of the same pull request cancels the older run, so the last body decides.
 name: text-lint-check
 

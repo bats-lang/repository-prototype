@@ -1,5 +1,5 @@
 diff --git a/tests/relock-pins/refresh/.github/workflows/text-lint.yml b/tests/relock-pins/refresh/.github/workflows/text-lint.yml
-index 02791da..8fa1aad 100644
+index 02791da..e0702ef 100644
 --- a/tests/relock-pins/refresh/.github/workflows/text-lint.yml
 +++ b/tests/relock-pins/refresh/.github/workflows/text-lint.yml
 @@ -3,10 +3,13 @@
@@ -7,8 +7,8 @@ index 02791da..8fa1aad 100644
  # head, set again on every edit of the body. The work is the shared text-lint-check.yml,
  # called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).
 +# It runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since
-+# 2026-12-02 (bats-lang/repository-prototype#879). A fork's pull request has a read-only token there; GitHub
-+# says the permissions key raises a Dependabot run's, and a status set so through this call is #895.
++# 2026-12-02 (bats-lang/repository-prototype#879). A fork's pull request has a read-only token there; the
++# permissions key raises a Dependabot run's, and this call sets its status (bats-lang/relock-scratch#104).
  name: text-lint
  
  on:
