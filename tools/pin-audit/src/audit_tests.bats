@@ -2615,6 +2615,16 @@ fn test_check_canonical_files_caller_passes (): bool = let
 in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
      ".github/workflows/canonical-files.yml: pass, equal to the template canonical-files.yml with its holes filled", "1 passed by a template", "", "::error") end
 
+(* The caller of the recheck (bats-lang/repository-prototype#967, keyword: recheck own token), filled, passes by its own name *)
+fn test_check_canonical_files_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-recheck-caller"
+  val () = _fresh(dir)
+  val () = _plant(dir, "ok")
+  val () = _fill(dir, "ok", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/canonical-files-recheck.yml\n")
+in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
+     ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml with its holes filled", "1 passed by a template", "", "::error") end
+
 (* A fixture's scratch caller of text-lint-check.yml (bats-lang/repository-prototype#805, keyword: text-lint scratch):
    relock-scratch#64's scratch-803-text-lint.yml, byte for byte, passes by the template text-lint-scratch.yml *)
 fn test_check_text_lint_scratch_passes (): bool = let

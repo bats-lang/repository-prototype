@@ -5,23 +5,32 @@
 # request that was red for a hash the allowlist did not list yet stayed red after the line was merged
 # (bats's relock pull request of 2026-11-10: red at 13:53Z, the line merged 2026-11-11 01:54Z, no run after it).
 #
-# What it does: on a push to the default branch that changes tools/pin-audit/allowlist.txt or a template, it
-# lists the open pull requests of the organisation (the search API, one call for each page of 100), and for each whose head has the
-# check run `canonical-files / canonical-files` concluded as failure it runs `pin_audit --check` again on that
-# same head (the head and the files of the pull request as data, never run, with the allowlist and the
-# templates of the default branch) and posts the commit status `canonical-files / canonical-files` on the head,
-# with this run as its target. No job of the old run is re-run (a re-run is not allowed) and no push to the
-# pull request is needed. A pull request whose check is not red gets no status.
+# What it does: it lists the open pull requests of one repository (the search API, one call for each page of
+# 100), and for each whose head has the check run `canonical-files / canonical-files` concluded as failure it
+# runs `pin_audit --check` again on that same head (the head and the files of the pull request as data, never
+# run, with the allowlist and the templates of the default branch) and posts the commit status
+# `canonical-files / canonical-files` on the head, with this run as its target. No job of the old run is
+# re-run (a re-run is not allowed) and no push to the pull request is needed. A pull request whose check is
+# not red gets no status, and neither does a head whose newest such status already names the newest commit
+# that changed tools/pin-audit (it was checked against these files already).
 #
-# Why a commit status and not a check run: a check run can be created only by the app that owns it (GITHUB_TOKEN
-# of the repository the run is in), so a run here cannot post one on a head in another repository; a commit
-# status takes the token AUDIT_TOKEN (statuses: write and pull requests: read in every repository), as
-# text-lint's does with GITHUB_TOKEN. The status has the check run's own name, so the pull request shows it
-# beside the old red run, and its state is the one of the newest result.
+# Where it runs (#967): in the repository whose pull requests it checks, with that repository's own
+# GITHUB_TOKEN, given statuses: write by its caller. Each repository calls it from the caller template
+# tools/pin-audit/templates/canonical-files-recheck.yml, every three hours; this repository runs it on the push that
+# changes the allowlist or a template, for its own pull requests. A run of one repository cannot post a
+# status in another: GITHUB_TOKEN reaches only its own repository, AUDIT_TOKEN (#408) holds Issues and
+# Metadata only (the 403 of #967), and no token of this repository can start a workflow in another
+# (repository_dispatch needs Contents: write there, workflow_dispatch Actions: write, workflow_run fires
+# only for workflows of the same repository).
 #
-# Non-bats code of ours: three `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the failed
-# check runs of a head and the status, each with a `--jq` filter) and the list of changed paths. The avenue exhausted: bats has no HTTP client, and these
-# are GitHub's API (`gh api`, a third-party tool used as it is).
+# Why a commit status and not a check run: a check run can be created only by the app that owns it, and a
+# commit status is what text-lint posts with GITHUB_TOKEN too. The status has the check run's own name, so
+# the pull request shows it beside the old red run, and its state is the one of the newest result.
+#
+# Non-bats code of ours: five `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the
+# head; the newest change of tools/pin-audit; the failed check runs and the statuses of a head, each with a
+# `--jq` filter; the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client,
+# and these are GitHub's API (`gh api`, a third-party tool used as it is).
 #
 # The pull requests are the open ones of every search page (`gh api --paginate`, tools/recheck-list/pulls.jq,
 # #853). A matrix has at most 256 entries, so more than that fails the step (the jq `error`), never a silent cut.
@@ -29,8 +38,8 @@
 # Safe: the pull request's files are checked out as data and read, never run; the token holds no right to
 # write code. Fork pull requests are checked as the check does, by the head commit in the base repository.
 #
-# Another repository calls it (the fixture bats-lang/relock-scratch does, for the test of #669) by commit with
-# the inputs below; `repository` limits the search to one repository and `token` replaces AUDIT_TOKEN.
+# A caller passes the inputs below by commit (the fixture bats-lang/relock-scratch names itself as the data
+# repository, for the test of #669); `token` replaces the caller's GITHUB_TOKEN.
 #
 # Called on: workflow_call, push.
 name: canonical-files-recheck
@@ -59,17 +68,17 @@ on:
         type: string
         default: ''
       repository:
-        description: Limit the search to this repository (owner/name); every repository of bats-lang when empty.
+        description: The repository (owner/name) whose pull requests are checked (the repository the run is in when empty).
         required: false
         type: string
         default: ''
     secrets:
       token:
-        description: A token with statuses write and pull requests read on the repositories searched (AUDIT_TOKEN when absent).
+        description: A token with statuses write and pull requests read on the repository checked (the caller's GITHUB_TOKEN when absent).
         required: false
 
-# A called workflow's token cannot exceed these, so a caller that passes its own GITHUB_TOKEN as `token`
-# (the fixture does) is given what the status and the lookups need.
+# A called workflow's token cannot exceed these, so the caller's GITHUB_TOKEN (passed as `token` or not)
+# is given what the status and the lookups need.
 permissions:
   contents: read
   statuses: write
@@ -92,8 +101,8 @@ jobs:
       - name: List the open pull requests
         id: list
         env:
-          GH_TOKEN: ${{ secrets.token || secrets.AUDIT_TOKEN }}
-          SCOPE: ${{ inputs.repository && format('repo:{0}', inputs.repository) || 'org:bats-lang' }}
+          GH_TOKEN: ${{ secrets.token || github.token }}
+          SCOPE: repo:${{ inputs.repository || github.repository }}
         run: |
           gh api -X GET --paginate --slurp search/issues -f "q=$SCOPE is:pr is:open archived:false" -f sort=created -f order=asc -F per_page=100 > "$RUNNER_TEMP/pages.json"
           jq -r -f tools/recheck-list/pulls.jq "$RUNNER_TEMP/pages.json" >> "$GITHUB_OUTPUT"
@@ -107,8 +116,10 @@ jobs:
       matrix:
         pull: ${{ fromJSON(needs.list.outputs.pulls) }}
     env:
-      GH_TOKEN: ${{ secrets.token || secrets.AUDIT_TOKEN }}
+      GH_TOKEN: ${{ secrets.token || github.token }}
       TOOLS_REF: ${{ inputs.tools-ref || github.sha }}
+      DATA_REPOSITORY: ${{ inputs.data-repository || 'bats-lang/repository-prototype' }}
+      DATA_REF: ${{ inputs.data-ref || 'main' }}
     steps:
       - name: Find the head of the pull request
         id: head
@@ -116,6 +127,10 @@ jobs:
           REPOSITORY: ${{ matrix.pull.repository }}
           PULL_REQUEST: ${{ matrix.pull.number }}
         run: gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq '"sha=" + .head.sha' >> "$GITHUB_OUTPUT"
+
+      - name: Find the newest change of the allowlist and the templates
+        id: data
+        run: gh api "repos/$DATA_REPOSITORY/commits?sha=$DATA_REF&path=tools/pin-audit&per_page=1" --jq '"sha=" + .[0].sha' >> "$GITHUB_OUTPUT"
 
       # `check_name` is the caller's job and the called job, as the pull request shows the check.
       - name: Count the failed runs of canonical-files on the head
@@ -125,8 +140,18 @@ jobs:
           HEAD_SHA: ${{ steps.head.outputs.sha }}
         run: gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=canonical-files%20%2F%20canonical-files&per_page=100" --jq '"failed=" + ([.check_runs[] | select(.conclusion == "failure")] | length | tostring)' >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The statuses come newest first; the description of a status this workflow posted names the commit it checked against.
+      - name: Find whether the head was checked against that change already
         if: steps.red.outputs.failed != '0'
+        id: checked
+        env:
+          REPOSITORY: ${{ matrix.pull.repository }}
+          HEAD_SHA: ${{ steps.head.outputs.sha }}
+          DATA_SHA: ${{ steps.data.outputs.sha }}
+        run: gh api "repos/$REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" --jq '"already=" + ([.[] | select(.context == "canonical-files / canonical-files")][0].description // "" | contains(env.DATA_SHA) | tostring)' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         with:
           repository: bats-lang/repository-prototype
           ref: ${{ env.TOOLS_REF }}
@@ -134,21 +159,21 @@ jobs:
           fetch-depth: 2
 
       - name: Set up bats
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         uses: bats-lang/bats/.github/actions/setup@8e978dfe7fac83726730361329c91b0e829beaad # bats main, PR #287 (bats has no version tags)
         with:
           require-lock: 'false'
           commit: ${{ env.TOOLS_REF }}
 
       - name: Build the audit
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         working-directory: tools/pin-audit
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
 
       - name: Check out the head as data
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.pull.repository }}
@@ -158,23 +183,23 @@ jobs:
 
       # The allowlist and the templates, as data (canonical-files-check.yml has the reason).
       - name: Check out the allowlist and the templates as data
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ inputs.data-repository || 'bats-lang/repository-prototype' }}
-          ref: ${{ inputs.data-ref || 'main' }}
+          repository: ${{ env.DATA_REPOSITORY }}
+          ref: ${{ steps.data.outputs.sha }}
           path: main
           persist-credentials: false
 
       - name: List the paths the pull request changes
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         env:
           REPOSITORY: ${{ matrix.pull.repository }}
           PULL_REQUEST: ${{ matrix.pull.number }}
         run: gh api --paginate "repos/$REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[].filename' > "$RUNNER_TEMP/changes.txt"
 
       - name: Check the changed files again
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         id: check
         continue-on-error: true
         env:
@@ -182,10 +207,11 @@ jobs:
         run: env -C main "$GITHUB_WORKSPACE/tools/pin-audit/dist/debug/pin_audit" --check "$REPOSITORY_NAME" "$GITHUB_WORKSPACE/head" "$RUNNER_TEMP/changes.txt"
 
       - name: Post the result on the head
-        if: steps.red.outputs.failed != '0'
+        if: steps.red.outputs.failed != '0' && steps.checked.outputs.already == 'false'
         env:
           REPOSITORY: ${{ matrix.pull.repository }}
           HEAD_SHA: ${{ steps.head.outputs.sha }}
           STATE: ${{ steps.check.outcome == 'success' && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: gh api -X POST "repos/$REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context='canonical-files / canonical-files' -f target_url="$RUN_URL" -f description='Checked again after the allowlist or a template changed (repository-prototype#669)'
+          DESCRIPTION: Checked again at ${{ env.DATA_REPOSITORY }}@${{ steps.data.outputs.sha }} (#669)
+        run: gh api -X POST "repos/$REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context='canonical-files / canonical-files' -f target_url="$RUN_URL" -f description="$DESCRIPTION"
