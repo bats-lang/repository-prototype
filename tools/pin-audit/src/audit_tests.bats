@@ -1843,6 +1843,51 @@ fn test_library_relock_canonical_files_line_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* A repository with the library relock caller and the recheck caller, each from its template, passes the file audit and
+   bats check-pins --discover: the relock caller lists the recheck's pin in workflow-pins (repository-prototype#974, keyword: relock recheck pin) *)
+fn test_library_relock_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/relock-recheck-caller"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of the library relock caller (repository-prototype#974: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_library_relock_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/before-canonical-files-recheck"
+  val () = _fresh(dir)
+  val () = _plant(dir, "library")
+  val () = _fill(dir, "library", "relock.yml", "templates/relock-before-canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "library")
+  val () = _names(dir, "library\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller the old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_library_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/before-canonical-files-recheck-adopted"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-before-canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new library form with one byte of the recheck's workflow-pins line changed (offset 935 of the template, inside `bats-lang`) is neither form *)
+fn test_library_relock_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/canonical-files-recheck-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "relock.yml", "templates/relock.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 935)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of the compiler's relock caller (repository-prototype#599: the check-aggregate action in workflow-pins) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_regenerating_relock_check_aggregate_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/regenerate-aggregate-forms"
