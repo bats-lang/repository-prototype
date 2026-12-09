@@ -154,24 +154,12 @@ in
   in published_ok end
 end
 
-fun _validate_lines {l:agz}{n:pos}{releases_len:nat | releases_len <= n}{i:nat | i <= releases_len}
-  .<releases_len - i>.
-  (releases: !$A.borrow(byte, l, n), releases_len: int releases_len, i: int i, number: int): int =
-  if i >= releases_len then 0
-  else let
-    val stop = find_byte(releases, releases_len, i, 10)
-  in
-    if ~_release_line_ok(releases, i, stop) then number
-    else if stop >= releases_len then 0
-    else _validate_lines(releases, releases_len, stop + 1, number + 1)
-  end
-
 (* The number (from 1) of the first line of releases[0, releases_len) that is not a release
    line, else 0. The last line needs no newline; a blank line is not a release line. *)
 #pub fn validate_releases {l:agz}{n:pos}{releases_len:nat | releases_len <= n}
   (releases: !$A.borrow(byte, l, n), releases_len: int releases_len): int
 
-implement validate_releases (releases, releases_len) = _validate_lines(releases, releases_len, 0, 1)
+implement validate_releases (releases, releases_len) = first_bad_line(releases, releases_len, _release_line_ok)
 
 (* ============================================================
    Choosing a release
@@ -659,24 +647,12 @@ in
   else _repo_ok(heads, start, space) && _hex_bytes(heads, space + 1, stop)
 end
 
-fun _validate_heads {l:agz}{n:pos}{heads_len:nat | heads_len <= n}{i:nat | i <= heads_len}
-  .<heads_len - i>.
-  (heads: !$A.borrow(byte, l, n), heads_len: int heads_len, i: int i, number: int): int =
-  if i >= heads_len then 0
-  else let
-    val stop = find_byte(heads, heads_len, i, 10)
-  in
-    if ~_head_line_ok(heads, i, stop) then number
-    else if stop >= heads_len then 0
-    else _validate_heads(heads, heads_len, stop + 1, number + 1)
-  end
-
 (* The number (from 1) of the first line of heads[0, heads_len) that is not a head line, else
    0. The last line needs no newline; a blank line is not a head line. *)
 #pub fn validate_heads {l:agz}{n:pos}{heads_len:nat | heads_len <= n}
   (heads: !$A.borrow(byte, l, n), heads_len: int heads_len): int
 
-implement validate_heads (heads, heads_len) = _validate_heads(heads, heads_len, 0, 1)
+implement validate_heads (heads, heads_len) = first_bad_line(heads, heads_len, _head_line_ok)
 
 (* The commit of the line of heads for the repository text[repo_start, repo_stop): whether
    there is one, and where it is *)

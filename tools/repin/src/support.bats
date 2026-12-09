@@ -68,6 +68,30 @@ fun _find_byte {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limi
 
 implement find_byte (bytes, limit, start, wanted) = _find_byte(bytes, limit, start, wanted)
 
+fun _first_bad_line {l:agz}{n:pos}{text_len:nat | text_len <= n}{i:nat | i <= text_len}
+  .<text_len - i>.
+  (text: !$A.borrow(byte, l, n), text_len: int text_len, i: int i, number: int,
+   line_ok: {stop:nat | stop <= n}{start:nat | start <= stop}
+     (!$A.borrow(byte, l, n), int start, int stop) -<fun1> bool): int =
+  if i >= text_len then 0
+  else let
+    val stop = find_byte(text, text_len, i, 10)
+  in
+    if ~line_ok(text, i, stop) then number
+    else if stop >= text_len then 0
+    else _first_bad_line(text, text_len, stop + 1, number + 1, line_ok)
+  end
+
+(* The number (from 1) of the first line of text[0, text_len) that line_ok refuses, else 0.
+   The last line needs no newline; a blank line is a line line_ok is given (the releases, the
+   heads and the times files of repin are each checked so) *)
+#pub fn first_bad_line {l:agz}{n:pos}{text_len:nat | text_len <= n}
+  (text: !$A.borrow(byte, l, n), text_len: int text_len,
+   line_ok: {stop:nat | stop <= n}{start:nat | start <= stop}
+     (!$A.borrow(byte, l, n), int start, int stop) -<fun1> bool): int
+
+implement first_bad_line (text, text_len, line_ok) = _first_bad_line(text, text_len, 0, 1, line_ok)
+
 fun _lit_from {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit}{literal_len:nat}
   {at:nat | at <= literal_len} .<literal_len - at>.
   (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i, literal: string literal_len,
