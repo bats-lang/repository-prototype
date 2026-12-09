@@ -23,8 +23,8 @@
 # a head, the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client, and these
 # are GitHub's API (`gh api`, a third-party tool used as it is).
 #
-# The pull requests are the open ones of the first search page (100): more than that fails the step (the jq
-# `error`), never a silent cut. A matrix has at most 256 entries, so that is the bound too.
+# The pull requests are the open ones of every search page (`gh api --paginate`, tools/recheck-list/pulls.jq,
+# #853). A matrix has at most 256 entries, so more than that fails the step (the jq `error`), never a silent cut.
 #
 # Safe: the pull request's files are checked out as data and read, never run; the token holds no right to
 # write code. Fork pull requests are checked as the check does, by the head commit in the base repository.
@@ -82,13 +82,21 @@ jobs:
     outputs:
       pulls: ${{ steps.list.outputs.pulls }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bats-lang/repository-prototype
+          ref: ${{ inputs.tools-ref || github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/recheck-list
+
       - name: List the open pull requests
         id: list
         env:
           GH_TOKEN: ${{ secrets.token || secrets.AUDIT_TOKEN }}
           SCOPE: ${{ inputs.repository && format('repo:{0}', inputs.repository) || 'org:bats-lang' }}
         run: |
-          gh api -X GET search/issues -f "q=$SCOPE is:pr is:open archived:false" -F per_page=100 --jq 'if .total_count > 100 then error("more than 100 open pull requests") else "pulls=" + ([.items[] | (.repository_url | sub("^.*/repos/"; "")) as $r | {repository: $r, name: ($r | sub("^.*/"; "")), number: .number}] | tojson) end' >> "$GITHUB_OUTPUT"
+          gh api -X GET --paginate --slurp search/issues -f "q=$SCOPE is:pr is:open archived:false" -F per_page=100 > "$RUNNER_TEMP/pages.json"
+          jq -r -f tools/recheck-list/pulls.jq "$RUNNER_TEMP/pages.json" >> "$GITHUB_OUTPUT"
 
   recheck:
     needs: list

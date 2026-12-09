@@ -77,6 +77,19 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
 
+      # The matrix of canonical-files-recheck (#853): every page of the search, 250 open pull requests on three
+      # pages (100, 100, 50) as gh api --paginate --slurp writes them, and one more than a matrix holds.
+      - name: Test the list of pull requests of canonical-files-recheck
+        run: |
+          pages() { jq -n --argjson count "$1" '[range(0; $count; 100) as $first | {total_count: $count, items: [range($first; ([$first + 100, $count] | min)) | {number: ., repository_url: "https://api.github.com/repos/bats-lang/repository-\(. % 7)"}]}]'; }
+          pages 250 | jq -r -f tools/recheck-list/pulls.jq > "$RUNNER_TEMP/pulls-250.txt"
+          cat "$RUNNER_TEMP/pulls-250.txt" | cut -c 1-200
+          jq -R -e 'ltrimstr("pulls=") | fromjson | (length == 250) and (.[0].number == 0) and (.[249].number == 249) and (.[249].name == "repository-4")' "$RUNNER_TEMP/pulls-250.txt" || { echo "::error::the list of 250 pull requests is not all of them in order"; exit 1; }
+          echo '[{"total_count": 0, "items": []}]' | jq -r -f tools/recheck-list/pulls.jq | grep -qx 'pulls=\[\]' || { echo "::error::no open pull request is not the empty list"; exit 1; }
+          pages 257 | jq -r -f tools/recheck-list/pulls.jq 2> "$RUNNER_TEMP/pulls-257.err" && { echo "::error::257 pull requests were listed, a matrix holds 256"; exit 1; }
+          cat "$RUNNER_TEMP/pulls-257.err"
+          grep -qx 'jq: error (at <stdin>:[0-9]*): 257 open pull requests, and a matrix has at most 256 entries' "$RUNNER_TEMP/pulls-257.err" || { echo "::error::the refusal of 257 pull requests does not say why"; exit 1; }
+
       - name: Build the pull request body lint
         working-directory: tools/text-lint
         env:
