@@ -27,7 +27,7 @@
 # commit status is what text-lint posts with GITHUB_TOKEN too. The status has the check run's own name, so
 # the pull request shows it beside the old red run, and its state is the one of the newest result.
 #
-# Non-bats code of ours: five `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the
+# Non-bats code of ours: six `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the
 # head; the newest change of tools/pin-audit; the failed check runs and the statuses of a head, each with a
 # `--jq` filter; the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client,
 # and these are GitHub's API (`gh api`, a third-party tool used as it is).
