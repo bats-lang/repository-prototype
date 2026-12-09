@@ -34,6 +34,20 @@ staload "supersede.sats"
 #define GROUP_SHA "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define PR7 "gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc"
 
+(* What each listing that is not one is said with, and its next step *)
+#define EMPTY_WORDS "gh run list wrote nothing"
+#define EMPTY_STEP "run gh run list with the same arguments and see why it wrote nothing: gh writes [] when no run matches"
+#define NOT_JSON_WORDS "gh run list wrote what is not JSON"
+#define NOT_JSON_STEP "run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list"
+#define NOT_A_LIST_WORDS "gh run list wrote JSON that is not a list"
+#define NOT_A_LIST_STEP "run gh run list with the same arguments and see what it writes: gh's --json writes a list of runs, not another JSON value"
+#define NOT_AN_OBJECT_WORDS "gh run list wrote a run that is not an object"
+#define NOT_AN_OBJECT_STEP "run gh run list with the same arguments and see what it writes: each run of gh's --json is an object"
+#define WITHOUT_FIELDS_WORDS "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes"
+#define WITHOUT_FIELDS_STEP "run gh run list with the same arguments and see which run lacks a field: --json databaseId,headBranch,headSha,status gives each run the four, each a string or a number"
+#define ID_NOT_DIGITS_WORDS "gh run list wrote a run whose databaseId is not 1 to 18 digits"
+#define ID_NOT_DIGITS_STEP "run gh run list with the same arguments and see which run's databaseId is not a number of 1 to 18 digits: gh writes the id of a run as a number"
+
 fn _drop_ref (branch: queue_ref): void =
   case+ branch of
   | ~Queue_ref(_) => ()
@@ -51,17 +65,26 @@ fun _drop_ids {k:nat} .<k>. (ids: id_list(k)): void =
   | ~Ids_end() => ()
   | ~Id_cons(_, rest) => _drop_ids(rest)
 
-(* The pull request of the branch text parsed, ~1 when it is not a queue ref *)
-fn _pull_request_of {text_len:nat | text_len <= 4096} (text: string text_len): int = let
+(* The branch text parsed *)
+fn _parsed {text_len:nat | text_len <= 4096} (text: string text_len): queue_ref = let
   var out : $B.builder(0) = $B.create()
   val () = $B.bput(out, text)
   val @(cells, length) = $B.to_arr(out)
-  val number =
-    (case+ parse_queue_ref(cells, 0, length) of
-     | ~Queue_ref(pull_request) => pull_request
-     | ~Not_a_queue_ref() => ~1): int
+  val branch = parse_queue_ref(cells, 0, length)
   val () = $A.free<byte>(cells)
-in number end
+in branch end
+
+(* Whether the branch text is a queue ref of the pull request *)
+fn _is_queue_ref_of {text_len:nat | text_len <= 4096} (text: string text_len, pull_request: int): bool =
+  case+ _parsed(text) of
+  | ~Queue_ref(number) => number = pull_request
+  | ~Not_a_queue_ref() => false
+
+(* Whether the branch text is not a queue ref *)
+fn _is_not_queue_ref {text_len:nat | text_len <= 4096} (text: string text_len): bool =
+  case+ _parsed(text) of
+  | ~Queue_ref(_) => false
+  | ~Not_a_queue_ref() => true
 
 (* The listing read from the JSON text, with the group's sha *)
 fn _listing {json_len:nat | json_len <= 4096} (json: string json_len): listing = let
@@ -76,34 +99,38 @@ fn _listing {json_len:nat | json_len <= 4096} (json: string json_len): listing =
   val () = $A.free<byte>(sha_cells)
 in read end
 
-(* Whether the JSON text is refused with the words why *)
-fn _refused {json_len,why_len:nat | json_len <= 4096} (json: string json_len, why: string why_len): bool =
+(* Whether the JSON text is refused with the words why and the next step *)
+fn _refused {json_len,why_len,step_len:nat | json_len <= 4096} (json: string json_len, why: string why_len, step: string step_len): bool =
   case+ _listing(json) of
   | ~Listing_read(runs) => let
       val () = _drop_runs(runs)
       val () = println! ("FAIL: read as runs: ", json)
     in false end
-  | ~Listing_unreadable(said) =>
-    if said = why then true
-    else let
-      val () = println! ("FAIL: ", json, " refused with: ", said)
-    in false end
+  | ~Listing_unreadable(reason) => let
+      val @(words, next_step) = unreadable_said(reason)
+    in
+      if words = why && next_step = step then true
+      else let
+        val () = println! ("FAIL: ", json, " refused with: ", words, "; next step: ", next_step)
+      in false end
+    end
 
 (* The decision on the runs of the JSON text, for pull request 7 *)
 fn _decision {json_len:nat | json_len <= 4096} (json: string json_len): decision =
   case+ _listing(json) of
   | ~Listing_read(runs) => decide(runs, 7)
-  | ~Listing_unreadable(said) => let
-      val () = println! ("FAIL: not read: ", said)
+  | ~Listing_unreadable(reason) => let
+      val @(words, _) = unreadable_said(reason)
+      val () = println! ("FAIL: not read: ", words)
     in No_group_run() end
 
-(* Whether the ids are the expected ones, the last ~1 when there is one *)
+(* Whether the ids are the two expected ones *)
 fn _ids_are {k:nat} (ids: id_list(k), first: lint, second: lint): bool =
   case+ ids of
   | ~Ids_end() => false
   | ~Id_cons(one, rest) =>
     (case+ rest of
-     | ~Ids_end() => one = first && second = ~1L
+     | ~Ids_end() => false
      | ~Id_cons(two, more) => let
          val none_more = (case+ more of | ~Ids_end() => true | ~Id_cons(_, others) => let val () = _drop_ids(others) in false end): bool
        in one = first && two = second && none_more end)
@@ -229,15 +256,21 @@ fun _chunks_into {count:nat}{m:nat | m <= 524288} .<count>.
       val () = $A.free<byte>(chunk)
     in _chunks_into(rest, out) end
 
-(* supersede run in dir with the arguments, bin first on PATH: its exit status (~1 when it did not
-   exit), its standard output in out *)
-fn _supersede {dir_len:nat | dir_len < 200} (dir: string dir_len, arguments: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): int = let
+(* How a program run by a test ended: its exit status, or it did not run to an exit *)
+datavtype ended =
+  | Exited of (int)
+  | Not_exited
+
+(* The program (a path from dir) run in dir with the arguments, bin first on PATH: how it ended,
+   its standard output in out *)
+fn _run_in {dir_len,program_len:nat | dir_len < 200; program_len < 4096}
+  (dir: string dir_len, program: string program_len, arguments: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): ended = let
   var directory : $B.builder(0) = $B.create()
   val () = $B.bput(directory, dir)
   val (nul | cells) = _directory_cells(directory)
   val @(frozen, view) = $A.barr_freeze(cells)
   val answer = $P.run_status_in_directory_proved(nul | "env", view, 524288,
-    $L.list_vt_cons(arg_text("PATH=bin:/usr/bin:/bin"), $L.list_vt_cons(arg_text("../../../dist/debug/supersede"), arguments)))
+    $L.list_vt_cons(arg_text("PATH=bin:/usr/bin:/bin"), $L.list_vt_cons(arg_text(program), arguments)))
   val () = $A.cborrow_drop(frozen, view)
   val () = $A.barr_free($A.barr_thaw(frozen))
 in
@@ -247,11 +280,23 @@ in
      | ~$P.run_exit_mk(status, output, error_text) => let
          val () = $B.rope_sized_list_free($B.sized_rope_chunks(error_text))
          val () = _chunks_into($B.sized_rope_chunks(output), out)
-       in status end)
+       in Exited(status) end)
   | ~$R.err(failure) => let
       val () = $B.rope_sized_list_free($B.sized_rope_chunks($P.run_directory_failure_message(failure)))
-    in ~1 end
+    in Not_exited() end
 end
+
+(* Whether the program ended with the exit status want; a run that did not end so says how it ended *)
+fn _exited_with {dir_len:nat}(dir: string dir_len, made: ended, want: int): bool =
+  case+ made of
+  | ~Exited(status) =>
+    if status = want then true
+    else let
+      val () = println! ("FAIL ", dir, ": exited ", status, " (", want, " wanted)")
+    in false end
+  | ~Not_exited() => let
+      val () = println! ("FAIL ", dir, ": did not run to an exit (", want, " wanted)")
+    in false end
 
 (* The four arguments of a case: the repository and workflow the stand-in answers, the ref, the sha *)
 fn _arguments {ref_len,sha_len:nat | ref_len <= 4096; sha_len <= 4096} (ref: string ref_len, sha: string sha_len): $L.listv($P.arg_entry) =
@@ -261,8 +306,10 @@ fn _arguments {ref_len,sha_len:nat | ref_len <= 4096; sha_len <= 4096} (ref: str
 fun _has_from {l:agz}{len:nat | len <= 524288}{i:nat | i <= len}{needle_len:pos} .<len - i>.
   (text: !$A.arr(byte, l, 524288), len: int len, i: int i, needle: string needle_len): bool =
   if i >= len then false
-  else if literal_at(text, len, i, needle) >= 0 then true
-  else _has_from(text, len, i + 1, needle)
+  else
+    (case+ literal_at(text, len, i, needle) of
+     | ~Place_at(_) => true
+     | ~No_place() => _has_from(text, len, i + 1, needle))
 
 (* Whether the output text[0, len) is exactly whole when exact, else holds whole and also *)
 fn _output_is {l:agz}{len:nat | len <= 524288}{whole_len,also_len:pos}
@@ -271,10 +318,10 @@ fn _output_is {l:agz}{len:nat | len <= 524288}{whole_len,also_len:pos}
 
 (* A case that failed says what it saw *)
 fn _report {l:agz}{len:nat | len <= 524288}{dir_len:nat}
-  (good: bool, text: !$A.arr(byte, l, 524288), len: int len, dir: string dir_len, status: int, want: int): void =
+  (good: bool, text: !$A.arr(byte, l, 524288), len: int len, dir: string dir_len): void =
   if good then ()
   else let
-    val () = println! ("FAIL ", dir, ": supersede exited ", status, " (", want, " wanted), its output:")
+    val () = println! ("FAIL ", dir, ": supersede's output:")
   in print_text(text, 0, len) end
 
 (* Runs supersede in dir with the arguments and judges it: the exit status is want; the output is
@@ -282,11 +329,12 @@ fn _report {l:agz}{len:nat | len <= 524288}{dir_len:nat}
 fn _judge {dir_len:nat | dir_len < 200}{whole_len,also_len:pos}
   (dir: string dir_len, arguments: $L.listv($P.arg_entry), want: int, exact: bool, whole: string whole_len, also: string also_len): bool = let
   var out : $B.builder(0) = $B.create()
-  val status = _supersede(dir, arguments, out)
+  val made = _run_in(dir, "../../../dist/debug/supersede", arguments, out)
   val @(text, len) = $B.to_arr(out)
+  val status_right = _exited_with(dir, made, want)
   val output_right = _output_is(exact, text, len, whole, also)
-  val good = status = want && output_right
-  val () = _report(good, text, len, dir, status, want)
+  val good = status_right && output_right
+  val () = _report(good, text, len, dir)
   val () = $A.free<byte>(text)
 in good end
 
@@ -299,58 +347,58 @@ $UNITTEST.run begin
 
 (* A queue ref names its pull request; a base may hold a slash *)
 fn test_a_queue_ref_names_its_pull_request (): bool =
-  _pull_request_of("gh-readonly-queue/main/pr-886-0123456789abcdef0123456789abcdef01234567") = 886
-  && _pull_request_of("gh-readonly-queue/release/2.0/pr-12-0123456789abcdef0123456789abcdef01234567") = 12
-  && _pull_request_of("gh-readonly-queue/main/pr-123456789-0123456789abcdef0123456789abcdef01234567") = 123456789
+  _is_queue_ref_of("gh-readonly-queue/main/pr-886-0123456789abcdef0123456789abcdef01234567", 886)
+  && _is_queue_ref_of("gh-readonly-queue/release/2.0/pr-12-0123456789abcdef0123456789abcdef01234567", 12)
+  && _is_queue_ref_of("gh-readonly-queue/main/pr-123456789-0123456789abcdef0123456789abcdef01234567", 123456789)
 
 (* Every other branch is not a queue ref: another branch, no base, no number, a number of ten
    digits, no dash after it, a sha of 39 digits, of 41, with a capital, another word than pr *)
 fn test_other_branches_are_not_queue_refs (): bool =
-  _pull_request_of("main") = ~1
-  && _pull_request_of("gh-readonly-queue/pr-7-0123456789abcdef0123456789abcdef01234567") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr--0123456789abcdef0123456789abcdef01234567") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-1234567890-0123456789abcdef0123456789abcdef01234567") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-7") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-7x0123456789abcdef0123456789abcdef01234567") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef0123456") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef012345678") = ~1
-  && _pull_request_of("gh-readonly-queue/main/pr-7-0123456789ABCDEF0123456789abcdef01234567") = ~1
-  && _pull_request_of("gh-readonly-queue/main/br-7-0123456789abcdef0123456789abcdef01234567") = ~1
+  _is_not_queue_ref("main")
+  && _is_not_queue_ref("gh-readonly-queue/pr-7-0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr--0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-1234567890-0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-7")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-7x0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef0123456")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef012345678")
+  && _is_not_queue_ref("gh-readonly-queue/main/pr-7-0123456789ABCDEF0123456789abcdef01234567")
+  && _is_not_queue_ref("gh-readonly-queue/main/br-7-0123456789abcdef0123456789abcdef01234567")
 
 (* What is not JSON, or not a list, is refused with its words *)
 fn test_a_listing_that_is_not_a_list_is_refused (): bool =
-  _refused("", "gh run list wrote nothing")
-  && _refused("[{]", "gh run list wrote what is not JSON")
-  && _refused("null", "gh run list wrote JSON that is not a list")
-  && _refused("true", "gh run list wrote JSON that is not a list")
-  && _refused("1", "gh run list wrote JSON that is not a list")
-  && _refused("\"runs\"", "gh run list wrote JSON that is not a list")
-  && _refused("{}", "gh run list wrote JSON that is not a list")
+  _refused("", EMPTY_WORDS, EMPTY_STEP)
+  && _refused("[{]", NOT_JSON_WORDS, NOT_JSON_STEP)
+  && _refused("null", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
+  && _refused("true", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
+  && _refused("1", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
+  && _refused("\"runs\"", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
+  && _refused("{}", NOT_A_LIST_WORDS, NOT_A_LIST_STEP)
 
 (* A run that is not an object is refused, after runs that are read too *)
 fn test_a_run_that_is_not_an_object_is_refused (): bool =
-  _refused("[null]", "gh run list wrote a run that is not an object")
-  && _refused("[false]", "gh run list wrote a run that is not an object")
-  && _refused("[1]", "gh run list wrote a run that is not an object")
-  && _refused("[\"run\"]", "gh run list wrote a run that is not an object")
-  && _refused("[[]]", "gh run list wrote a run that is not an object")
-  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"},null]", "gh run list wrote a run that is not an object")
+  _refused("[null]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  && _refused("[false]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  && _refused("[1]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  && _refused("[\"run\"]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  && _refused("[[]]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
+  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"},null]", NOT_AN_OBJECT_WORDS, NOT_AN_OBJECT_STEP)
 
 (* A run whose field is missing, or is not a string or a number, is refused; the runs after it,
    of a queue ref and not, are dropped *)
 fn test_a_run_without_its_fields_is_refused (): bool =
-  _refused("[{\"databaseId\":1,\"headBranch\":null,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
-  && _refused("[{\"databaseId\":1,\"headBranch\":true,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
-  && _refused("[{\"databaseId\":1,\"headBranch\":[],\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
-  && _refused("[{\"databaseId\":1,\"headBranch\":{},\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
-  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
-  && _refused("[{\"databaseId\":1,\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":2,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":3,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes")
+  _refused("[{\"databaseId\":1,\"headBranch\":null,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  && _refused("[{\"databaseId\":1,\"headBranch\":true,\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  && _refused("[{\"databaseId\":1,\"headBranch\":[],\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  && _refused("[{\"databaseId\":1,\"headBranch\":{},\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  && _refused("[{\"databaseId\":1,\"headBranch\":\"main\",\"headSha\":\"aaaa\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
+  && _refused("[{\"databaseId\":1,\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":2,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaa\",\"status\":\"queued\"},{\"databaseId\":3,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", WITHOUT_FIELDS_WORDS, WITHOUT_FIELDS_STEP)
 
 (* A databaseId that is not 1 to 18 digits is refused *)
 fn test_a_run_id_that_is_not_digits_is_refused (): bool =
-  _refused("[{\"databaseId\":\"12a\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run whose databaseId is not 1 to 18 digits")
-  && _refused("[{\"databaseId\":\"\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run whose databaseId is not 1 to 18 digits")
-  && _refused("[{\"databaseId\":1234567890123456789,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", "gh run list wrote a run whose databaseId is not 1 to 18 digits")
+  _refused("[{\"databaseId\":\"12a\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
+  && _refused("[{\"databaseId\":\"\",\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
+  && _refused("[{\"databaseId\":1234567890123456789,\"headBranch\":\"main\",\"headSha\":\"aaaa\",\"status\":\"queued\"}]", ID_NOT_DIGITS_WORDS, ID_NOT_DIGITS_STEP)
 
 (* The rule: the group's run is its highest id (500, not 200); 400 and 300 are cancelled, in the
    order listed; never a finished run (450), another pull request's (350), a branch that is not a
@@ -425,7 +473,7 @@ fn test_a_failed_listing_of_queued_runs_stops (): bool = let
   val ready = _fresh(dir, "-", "[]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the queued runs: gh could not list the runs: nothing is cancelled\n",
+    "supersede: the queued runs: gh could not list the runs: nothing is cancelled\nnext step: fix what gh's message above names: the job's token needs actions: read on the repository to list its runs\n",
     "its standard error:\ngh stand-in: there is no gh-runs-queued.json\n")
 end
 
@@ -436,7 +484,7 @@ fn test_a_failed_listing_of_runs_in_progress_stops (): bool = let
     "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"},{\"databaseId\":200,\"headBranch\":\"main\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]", "-")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the runs in progress: gh could not list the runs: nothing is cancelled\n",
+    "supersede: the runs in progress: gh could not list the runs: nothing is cancelled\nnext step: fix what gh's message above names: the job's token needs actions: read on the repository to list its runs\n",
     "its standard error:\ngh stand-in: there is no gh-runs-in_progress.json\n")
 end
 
@@ -446,7 +494,7 @@ fn test_a_listing_that_is_not_json_stops (): bool = let
   val ready = _fresh(dir, "[{]", "[]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote what is not JSON: nothing is cancelled\n", "-")
+    "supersede: the queued runs: gh run list wrote what is not JSON: nothing is cancelled\nnext step: run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list\n", "-")
 end
 
 (* A listing of more than 524288 bytes stops it *)
@@ -457,7 +505,7 @@ fn test_a_listing_too_long_stops (): bool = let
     $L.list_vt_cons(arg_text("bs=1000"), $L.list_vt_cons(arg_text("count=600"), $L.list_vt_nil())))), false)
 in
   ready && written && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote more than 524288 bytes: nothing is cancelled\n", "-")
+    "supersede: the queued runs: gh run list wrote more than 524288 bytes: nothing is cancelled\nnext step: run gh run list with the same --repo, --workflow, --event merge_group, --status, --limit 100 and --json databaseId,headBranch,headSha,status and see what it writes: 100 runs of four fields take far less\n", "-")
 end
 
 (* A ref that is not a queue ref stops it before gh is called *)
@@ -466,7 +514,7 @@ fn test_a_ref_that_is_not_a_queue_ref_stops (): bool = let
   val ready = _fresh(dir, "-", "-")
 in
   ready && _judge(dir, _arguments("main", GROUP_SHA), 1, true,
-    "supersede: main is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled\n", "-")
+    "supersede: main is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
 end
 
 (* Three arguments, or five, are not taken *)
@@ -478,5 +526,23 @@ fn test_other_arguments_are_not_taken (): bool = let
   val five = _judge(dir, $L.list_vt_cons(arg_text("extra"), _arguments(PR7, GROUP_SHA)),
     2, true, "usage: supersede REPOSITORY WORKFLOW QUEUE_REF GROUP_SHA\n", "-")
 in ready && three && five end
+
+(* The stand-in gh refuses a call supersede does not make (exit 3): another command, and a cancel
+   of another repository *)
+fn test_the_stand_in_refuses_other_calls (): bool = let
+  val dir = "build/supersede-tests/stand-in"
+  val ready = _fresh(dir, "-", "-")
+  var view_out : $B.builder(0) = $B.create()
+  val view = _run_in(dir, "bin/gh", $L.list_vt_cons(arg_text("run"), $L.list_vt_cons(arg_text("view"), $L.list_vt_cons(arg_text("300"), $L.list_vt_nil()))), view_out)
+  val @(view_text, _) = $B.to_arr(view_out)
+  val () = $A.free<byte>(view_text)
+  var cancel_out : $B.builder(0) = $B.create()
+  val cancel = _run_in(dir, "bin/gh", $L.list_vt_cons(arg_text("run"), $L.list_vt_cons(arg_text("cancel"), $L.list_vt_cons(arg_text("300"),
+    $L.list_vt_cons(arg_text("--repo"), $L.list_vt_cons(arg_text("other/repository"), $L.list_vt_nil()))))), cancel_out)
+  val @(cancel_text, _) = $B.to_arr(cancel_out)
+  val () = $A.free<byte>(cancel_text)
+  val view_right = _exited_with(dir, view, 3)
+  val cancel_right = _exited_with(dir, cancel, 3)
+in ready && view_right && cancel_right end
 
 end

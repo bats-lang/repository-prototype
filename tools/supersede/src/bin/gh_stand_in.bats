@@ -63,27 +63,33 @@ in
   in 1 end
 end
 
-(* The call whose arguments are text[0, len), joined by spaces, answered: the exit status *)
-fn _status_of {l:agz}{len:nat | len <= 524288} (text: !$A.arr(byte, l, 524288), len: int len): int = let
-  val cancel_start = literal_at(text, len, 0, "run cancel ")
-  val status =
-    (if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status queued --limit 100 --json databaseId,headBranch,headSha,status") then _list("queued")
-     else if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status in_progress --limit 100 --json databaseId,headBranch,headSha,status") then _list("in_progress")
-     else if cancel_start >= 0 then let
-       val id_end = digits_end(text, len, cancel_start)
-     in
-       if id_end > cancel_start && literal_at(text, len, id_end, " --repo example/repository") = len then _cancel(text, cancel_start, id_end)
-       else 3
-     end
-     else 3): int
+(* A call it does not answer, refused: exit 3 *)
+fn _unanswered {l:agz}{len:nat | len <= 524288} (text: !$A.arr(byte, l, 524288), len: int len): int = let
+  val () = prerr! ("gh stand-in: a call it does not answer: gh ")
+  val () = prerr_text(text, 0, len)
+  val () = prerrln! ()
+in 3 end
+
+(* The call run cancel whose id starts at cancel_start of text[0, len), answered: the exit status *)
+fn _cancel_call {l:agz}{len:nat | len <= 524288}{cancel_start:nat | cancel_start <= len}
+  (text: !$A.arr(byte, l, 524288), len: int len, cancel_start: int cancel_start): int = let
+  val id_end = digits_end(text, len, cancel_start)
+  val repository_end = literal_at(text, len, id_end, " --repo example/repository")
 in
-  if status = 3 then let
-    val () = prerr! ("gh stand-in: a call it does not answer: gh ")
-    val () = prerr_text(text, 0, len)
-    val () = prerrln! ()
-  in 3 end
-  else status
+  case+ repository_end of
+  | ~Place_at(after) =>
+    if id_end > cancel_start && after = len then _cancel(text, cancel_start, id_end) else _unanswered(text, len)
+  | ~No_place() => _unanswered(text, len)
 end
+
+(* The call whose arguments are text[0, len), joined by spaces, answered: the exit status *)
+fn _status_of {l:agz}{len:nat | len <= 524288} (text: !$A.arr(byte, l, 524288), len: int len): int =
+  if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status queued --limit 100 --json databaseId,headBranch,headSha,status") then _list("queued")
+  else if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status in_progress --limit 100 --json databaseId,headBranch,headSha,status") then _list("in_progress")
+  else
+    (case+ literal_at(text, len, 0, "run cancel ") of
+     | ~Place_at(cancel_start) => _cancel_call(text, len, cancel_start)
+     | ~No_place() => _unanswered(text, len))
 
 (* The call answered: the exit status *)
 fn _answer {l:agz}{count:nat | count <= 4096} (args: !$A.arr(byte, l, 4096), count: int count): int = let

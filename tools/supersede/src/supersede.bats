@@ -18,8 +18,8 @@
    function of the parsed runs alone.
 
    Exit status: 0 when both listings were read, whatever was cancelled; 1 when gh could not
-   list the runs or wrote what is not a listing of runs, or QUEUE_REF is not a queue ref; 2 for
-   arguments it does not take. *)
+   list the runs or wrote what is not a listing of runs, or QUEUE_REF is not a queue ref (a line
+   that says which, and a line with the next step); 2 for arguments it does not take. *)
 
 #include "share/atspre_staload.hats"
 
@@ -70,10 +70,60 @@
   | Nothing_superseded of (lint)
   | Superseded of (lint, [k:pos] id_list(k))
 
+(* Why what gh run list answered is not a listing of runs *)
+#pub datatype unreadable =
+  | Gh_could_not_list
+  | Listing_too_long
+  | Listing_empty
+  | Listing_not_json
+  | Listing_not_a_list
+  | Run_not_an_object
+  | Run_without_its_fields
+  | Run_id_not_digits
+
 (* A listing of gh read: its runs, or why it is not a listing of runs *)
 #pub datavtype listing =
   | Listing_read of ([k:nat] run_list(k))
-  | Listing_unreadable of (string)
+  | Listing_unreadable of (unreadable)
+
+(* How gh run list ended: it listed (its output fit), it did not exit 0, or its output did not fit *)
+#pub datatype gh_answer =
+  | Gh_listed
+  | Gh_failed
+  | Gh_too_long
+
+(* The run of the requested group found in the listings: none, or the highest id of a run whose
+   head is the group's *)
+#pub datavtype found_run =
+  | Found_no_run
+  | Found_run of (lint)
+
+(* A place in a text of stop bytes: none, or where (at most stop) *)
+#pub datavtype place(int) =
+  | {stop:int} No_place(stop) of ()
+  | {stop:int}{at:nat | at <= stop} Place_at(stop) of (int at)
+
+(* What is wrong with a listing, said: its words, and the next step *)
+#pub fn unreadable_said (reason: unreadable): @(string, string)
+
+implement unreadable_said (reason) =
+  case+ reason of
+  | Gh_could_not_list() => @("gh could not list the runs",
+      "fix what gh's message above names: the job's token needs actions: read on the repository to list its runs")
+  | Listing_too_long() => @("gh run list wrote more than 524288 bytes",
+      "run gh run list with the same --repo, --workflow, --event merge_group, --status, --limit 100 and --json databaseId,headBranch,headSha,status and see what it writes: 100 runs of four fields take far less")
+  | Listing_empty() => @("gh run list wrote nothing",
+      "run gh run list with the same arguments and see why it wrote nothing: gh writes [] when no run matches")
+  | Listing_not_json() => @("gh run list wrote what is not JSON",
+      "run gh run list with the same arguments and see what it writes: gh's --json writes a JSON list")
+  | Listing_not_a_list() => @("gh run list wrote JSON that is not a list",
+      "run gh run list with the same arguments and see what it writes: gh's --json writes a list of runs, not another JSON value")
+  | Run_not_an_object() => @("gh run list wrote a run that is not an object",
+      "run gh run list with the same arguments and see what it writes: each run of gh's --json is an object")
+  | Run_without_its_fields() => @("gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes",
+      "run gh run list with the same arguments and see which run lacks a field: --json databaseId,headBranch,headSha,status gives each run the four, each a string or a number")
+  | Run_id_not_digits() => @("gh run list wrote a run whose databaseId is not 1 to 18 digits",
+      "run gh run list with the same arguments and see which run's databaseId is not a number of 1 to 18 digits: gh writes the id of a run as a number")
 
 (* ============================================================
    Bytes
@@ -86,24 +136,26 @@ fun _literal_from {l:agz}{c:pos}{stop:nat | stop <= c}{i:nat | i <= stop}{litera
   else if byte2int0($A.get<byte>(text, i)) = char2int0(string_get_at(literal, m)) then _literal_from(text, stop, i + 1, literal, literal_len, m + 1)
   else false
 
-(* The place after the literal when text[0, stop) has it at start, else ~1 *)
+(* The place after the literal when text[0, stop) has it at start, else none *)
 #pub fn literal_at {l:agz}{c:pos}{stop:nat | stop <= c}{start:nat | start <= stop}{literal_len:pos}
-  (text: !$A.arr(byte, l, c), stop: int stop, start: int start, literal: string literal_len)
-  : [after:int | after < 0 || (after == start + literal_len && after <= stop)] int after
+  (text: !$A.arr(byte, l, c), stop: int stop, start: int start, literal: string literal_len): place(stop)
 
 implement literal_at (text, stop, start, literal) = let
   val literal_len = g1u2i(string1_length(literal))
 in
   if start + literal_len <= stop then
-    (if _literal_from(text, stop, start, literal, literal_len, 0) then start + literal_len else ~1)
-  else ~1
+    (if _literal_from(text, stop, start, literal, literal_len, 0) then Place_at(start + literal_len) else No_place())
+  else No_place()
 end
 
 (* Whether text[0, len) is the literal *)
 #pub fn text_is {l:agz}{c:pos}{len:nat | len <= c}{literal_len:pos}
   (text: !$A.arr(byte, l, c), len: int len, literal: string literal_len): bool
 
-implement text_is (text, len, literal) = literal_at(text, len, 0, literal) = len
+implement text_is (text, len, literal) =
+  case+ literal_at(text, len, 0, literal) of
+  | ~Place_at(after) => after = len
+  | ~No_place() => false
 
 fn _digit (byte_value: int): bool = byte_value >= 48 && byte_value <= 57
 
@@ -138,12 +190,12 @@ fun _byte_run {l:agz}{c:pos}{stop:nat | stop <= c}{i:nat | i <= stop} .<stop - i
 
 implement byte_from (text, stop, i, wanted) = _byte_run(text, stop, i, wanted)
 
-(* The last place of a slash in text[i, stop), else found *)
-fun _last_slash {l:agz}{c:pos}{stop:nat | stop <= c}{i:nat | i <= stop}{found:int | found < i} .<stop - i>.
-  (text: !$A.arr(byte, l, c), stop: int stop, i: int i, found: int found): [last:int | last < stop] int last =
-  if i >= stop then found
-  else if byte2int0($A.get<byte>(text, i)) = 47 then _last_slash(text, stop, i + 1, i)
-  else _last_slash(text, stop, i + 1, found)
+(* The last place of a slash in text[floor, j) of a text of stop bytes, else none *)
+fun _last_slash {l:agz}{c:pos}{stop:nat | stop <= c}{floor:nat}{j:nat | floor <= j; j <= stop} .<j - floor>.
+  (text: !$A.arr(byte, l, c), stop: int stop, floor: int floor, j: int j): place(stop - 1) =
+  if j <= floor then No_place()
+  else if byte2int0($A.get<byte>(text, j - 1)) = 47 then Place_at(j - 1)
+  else _last_slash(text, stop, floor, j - 1)
 
 (* The number whose decimal digits are text[i, stop), after the value of the digits before *)
 fun _number {l:agz}{c:pos}{stop:nat | stop <= c}{i:nat | i <= stop} .<stop - i>.
@@ -222,32 +274,36 @@ in $A.free<byte>(digits) end
 #pub fn parse_queue_ref {l:agz}{c:pos}{stop:nat | stop <= c}{start:nat | start <= stop}
   (text: !$A.arr(byte, l, c), start: int start, stop: int stop): queue_ref
 
-implement parse_queue_ref (text, start, stop) = let
-  val base_start = literal_at(text, stop, start, "gh-readonly-queue/")
+(* The queue ref whose pull request's digits start at number_start of text[0, stop) *)
+fn _queue_ref_from {l:agz}{c:pos}{stop:nat | stop <= c}{number_start:nat | number_start <= stop}
+  (text: !$A.arr(byte, l, c), stop: int stop, number_start: int number_start): queue_ref = let
+  val number_end = digits_end(text, stop, number_start)
 in
-  if base_start < 0 then Not_a_queue_ref()
-  else let
-    val slash = _last_slash(text, stop, base_start, ~1)
-  in
-    if slash <= base_start then Not_a_queue_ref()
-    else let
-      val number_start = literal_at(text, stop, slash + 1, "pr-")
-    in
-      if number_start < 0 then Not_a_queue_ref()
-      else let
-        val number_end = digits_end(text, stop, number_start)
-      in
-        if number_end = number_start then Not_a_queue_ref()
-        else if number_end - number_start > 9 then Not_a_queue_ref()
-        else if number_end >= stop then Not_a_queue_ref()
-        else if byte2int0($A.get<byte>(text, number_end)) <> 45 then Not_a_queue_ref()
-        else if _digits_run(text, stop, number_end + 1, true) = stop && stop - (number_end + 1) = 40 then
-          Queue_ref(g0int2int_lint_int(_number(text, number_end, number_start, 0L)))
-        else Not_a_queue_ref()
-      end
-    end
-  end
+  if number_end = number_start then Not_a_queue_ref()
+  else if number_end - number_start > 9 then Not_a_queue_ref()
+  else if number_end >= stop then Not_a_queue_ref()
+  else if byte2int0($A.get<byte>(text, number_end)) <> 45 then Not_a_queue_ref()
+  else if _digits_run(text, stop, number_end + 1, true) = stop && stop - (number_end + 1) = 40 then
+    Queue_ref(g0int2int_lint_int(_number(text, number_end, number_start, 0L)))
+  else Not_a_queue_ref()
 end
+
+(* The queue ref of text[0, stop) whose base starts at base_start: its last slash ends the base *)
+fn _queue_ref_after_base {l:agz}{c:pos}{stop:nat | stop <= c}{base_start:nat | base_start <= stop}
+  (text: !$A.arr(byte, l, c), stop: int stop, base_start: int base_start): queue_ref =
+  case+ _last_slash(text, stop, base_start, stop) of
+  | ~No_place() => Not_a_queue_ref()
+  | ~Place_at(slash) =>
+    if slash <= base_start then Not_a_queue_ref()
+    else
+      (case+ literal_at(text, stop, slash + 1, "pr-") of
+       | ~No_place() => Not_a_queue_ref()
+       | ~Place_at(number_start) => _queue_ref_from(text, stop, number_start))
+
+implement parse_queue_ref (text, start, stop) =
+  case+ literal_at(text, stop, start, "gh-readonly-queue/") of
+  | ~No_place() => Not_a_queue_ref()
+  | ~Place_at(base_start) => _queue_ref_after_base(text, stop, base_start)
 
 (* ============================================================
    The listing
@@ -300,7 +356,7 @@ fn _read_run {k:nat}{id_l,branch_l,head_l,status_l,sha_l:agz}{sha_c:pos}{sha_sta
    runs: run_list(k), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
   if ~complete then let
     val () = _free_runs(runs)
-  in Listing_unreadable("gh run list wrote a run without a databaseId, a headBranch, a headSha or a status of at most 4096 bytes") end
+  in Listing_unreadable(Run_without_its_fields()) end
   else if id_len > 0 && id_len <= 18 && digits_end(id_cells, id_len, 0) = id_len then let
     val head = (if head_len = sha_stop - sha_start then
                   (if _same_from(head_cells, head_len, sha, sha_start, sha_stop, 0) then Head_of_the_group() else Head_of_another_group())
@@ -311,7 +367,7 @@ fn _read_run {k:nat}{id_l,branch_l,head_l,status_l,sha_l:agz}{sha_c:pos}{sha_sta
   in Listing_read(Run_cons(_number(id_cells, id_len, 0, 0L), parse_queue_ref(branch_cells, 0, branch_len), head, status, runs)) end
   else let
     val () = _free_runs(runs)
-  in Listing_unreadable("gh run list wrote a run whose databaseId is not 1 to 18 digits") end
+  in Listing_unreadable(Run_id_not_digits()) end
 
 (* The run of the object whose fields are given, before the runs read after it; a field it lacks
    makes the listing unreadable *)
@@ -347,21 +403,21 @@ fun _runs_of {size:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sha_start
        (case+ _runs_of(rest, sha, sha_start, sha_stop) of
         | ~Listing_read(runs) => _run_cons(fields, runs, sha, sha_start, sha_stop)
         | ~Listing_unreadable(why) => Listing_unreadable(why))
-     | $J.json_null() => Listing_unreadable("gh run list wrote a run that is not an object")
-     | $J.json_bool(_) => Listing_unreadable("gh run list wrote a run that is not an object")
-     | $J.json_num(_, _, _) => Listing_unreadable("gh run list wrote a run that is not an object")
-     | $J.json_str(_, _) => Listing_unreadable("gh run list wrote a run that is not an object")
-     | $J.json_arr(_) => Listing_unreadable("gh run list wrote a run that is not an object"))
+     | $J.json_null() => Listing_unreadable(Run_not_an_object())
+     | $J.json_bool(_) => Listing_unreadable(Run_not_an_object())
+     | $J.json_num(_, _, _) => Listing_unreadable(Run_not_an_object())
+     | $J.json_str(_, _) => Listing_unreadable(Run_not_an_object())
+     | $J.json_arr(_) => Listing_unreadable(Run_not_an_object()))
 
 fn _listing_of_root {size:nat}{sha_l:agz}{sha_c:pos}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c}
   (root: !$J.json(size), sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
   case+ root of
   | $J.json_arr(items) => _runs_of(items, sha, sha_start, sha_stop)
-  | $J.json_null() => Listing_unreadable("gh run list wrote JSON that is not a list")
-  | $J.json_bool(_) => Listing_unreadable("gh run list wrote JSON that is not a list")
-  | $J.json_num(_, _, _) => Listing_unreadable("gh run list wrote JSON that is not a list")
-  | $J.json_str(_, _) => Listing_unreadable("gh run list wrote JSON that is not a list")
-  | $J.json_obj(_) => Listing_unreadable("gh run list wrote JSON that is not a list")
+  | $J.json_null() => Listing_unreadable(Listing_not_a_list())
+  | $J.json_bool(_) => Listing_unreadable(Listing_not_a_list())
+  | $J.json_num(_, _, _) => Listing_unreadable(Listing_not_a_list())
+  | $J.json_str(_, _) => Listing_unreadable(Listing_not_a_list())
+  | $J.json_obj(_) => Listing_unreadable(Listing_not_a_list())
 
 fun _copy_cells {l,to_l:agz}{c,to_c:pos}{len:nat | len <= c; len <= to_c}{i:nat | i <= len} .<len - i>.
   (text: !$A.arr(byte, l, c), copy: !$A.arr(byte, to_l, to_c), len: int len, i: int i): void =
@@ -376,7 +432,7 @@ fun _copy_cells {l,to_l:agz}{c,to_c:pos}{len:nat | len <= c; len <= to_c}{i:nat 
   (text: !$A.arr(byte, l, c), len: int len, sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing
 
 implement listing_of_text (text, len, sha, sha_start, sha_stop) =
-  if len <= 0 then Listing_unreadable("gh run list wrote nothing")
+  if len <= 0 then Listing_unreadable(Listing_empty())
   else let
     val exact = $A.alloc<byte>(len)
     val () = _copy_cells(text, exact, len, 0)
@@ -389,7 +445,7 @@ implement listing_of_text (text, len, sha, sha_start, sha_stop) =
          in runs end
        | ~$R.err(failure) => let
            val _ = $J.parse_error_pos(failure)
-         in Listing_unreadable("gh run list wrote what is not JSON") end): listing
+         in Listing_unreadable(Listing_not_json()) end): listing
     val () = $A.drop<byte>(frozen, view)
     val () = $A.free<byte>($A.thaw<byte>(frozen))
   in read end
@@ -414,13 +470,19 @@ fn _is_another (head: run_head): bool =
   | Head_of_the_group() => false
   | Head_of_another_group() => true
 
+(* The run found, or the run of the id when it is higher *)
+fn _higher (found: found_run, id: lint): found_run =
+  case+ found of
+  | ~Found_no_run() => Found_run(id)
+  | ~Found_run(other) => Found_run(if id > other then id else other)
+
 (* The highest id of a run whose head is the group's, else found *)
-fun _group_run {k:nat} .<k>. (runs: !run_list(k), found: lint): lint =
+fun _group_run {k:nat} .<k>. (runs: !run_list(k), found: found_run): found_run =
   case+ runs of
   | Runs_end() => found
   | Run_cons(id, _, head, _, rest) =>
     if _is_another(head) then _group_run(rest, found)
-    else _group_run(rest, (if id > found then id else found): lint)
+    else _group_run(rest, _higher(found, id))
 
 (* The runs the group's run (its id) supersedes, in the order listed, and how many *)
 fun _superseded {k:nat} .<k>. (runs: run_list(k), pull_request: int, group_run: lint): [j:nat] @(id_list(j), int j) =
@@ -437,21 +499,19 @@ fun _superseded {k:nat} .<k>. (runs: run_list(k), pull_request: int, group_run: 
 (* The rule, on the listed runs and the requested group's pull request *)
 #pub fn decide {k:nat} (runs: run_list(k), pull_request: int): decision
 
-implement decide (runs, pull_request) = let
-  val group_run = _group_run(runs, ~1L)
-in
-  if group_run < 0L then let
-    val () = _free_runs(runs)
-  in No_group_run() end
-  else let
-    val @(ids, count) = _superseded(runs, pull_request, group_run)
-  in
-    if count > 0 then Superseded(group_run, ids)
-    else let
-      val ~Ids_end() = ids
-    in Nothing_superseded(group_run) end
-  end
-end
+implement decide (runs, pull_request) =
+  case+ _group_run(runs, Found_no_run()) of
+  | ~Found_no_run() => let
+      val () = _free_runs(runs)
+    in No_group_run() end
+  | ~Found_run(group_run) => let
+      val @(ids, count) = _superseded(runs, pull_request, group_run)
+    in
+      if count > 0 then Superseded(group_run, ids)
+      else let
+        val ~Ids_end() = ids
+      in Nothing_superseded(group_run) end
+    end
 
 (* ============================================================
    Running gh
@@ -515,25 +575,26 @@ fun _into {count:nat}{m:nat | m <= 524288} .<count>.
       val () = $A.free<byte>(chunk)
     in _into(rest, out) end
 
-(* gh run with the arguments, its standard output appended to out: 0 when it exited 0 and its
-   output fit, 2 when it did not fit, 1 when it did not exit 0 (process's message is printed) *)
-fn _gh_into (arguments: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): int =
+(* gh run with the arguments, its standard output appended to out: how it ended (when it did not
+   exit 0, process's message is printed) *)
+fn _gh_into (arguments: $L.listv($P.arg_entry), out: !$B.builder(0) >> $B.builder_v): gh_answer =
   case+ $P.run_or_fail("gh", arguments) of
-  | ~$R.ok(output) => (if _into($B.sized_rope_chunks(output), out) then 0 else 2)
+  | ~$R.ok(output) => (if _into($B.sized_rope_chunks(output), out) then Gh_listed() else Gh_too_long())
   | ~$R.err(failure) => let
       val () = _print_chunks($B.sized_rope_chunks($P.run_failure_message(failure)), true)
-    in 1 end
+    in Gh_failed() end
 
 (* The arguments of supersede: argv[0], the repository, the workflow, the queue ref and the
    group's sha, each followed by a zero byte, in args[0, count) *)
 vtypedef arguments_of (l:addr) = $A.arr(byte, l, 4096)
 
-(* The listing gh's answer is: its output text[0, len) read when it ran (0), else why not *)
+(* The listing gh's answer is: its output text[0, len) read when it listed, else why not *)
 fn _listing_of_answer {l,sha_l:agz}{len:nat | len <= 524288}{sha_c:pos}{sha_start,sha_stop:nat | sha_start <= sha_stop; sha_stop <= sha_c}
-  (ran: int, text: !$A.arr(byte, l, 524288), len: int len, sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
-  if ran = 0 then listing_of_text(text, len, sha, sha_start, sha_stop)
-  else if ran = 1 then Listing_unreadable("gh could not list the runs")
-  else Listing_unreadable("gh run list wrote more than 524288 bytes")
+  (answer: gh_answer, text: !$A.arr(byte, l, 524288), len: int len, sha: !$A.arr(byte, sha_l, sha_c), sha_start: int sha_start, sha_stop: int sha_stop): listing =
+  case+ answer of
+  | Gh_listed() => listing_of_text(text, len, sha, sha_start, sha_stop)
+  | Gh_failed() => Listing_unreadable(Gh_could_not_list())
+  | Gh_too_long() => Listing_unreadable(Listing_too_long())
 
 (* The listing of the runs of the status, read *)
 fn _listing {l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |
@@ -552,9 +613,9 @@ fn _listing {l:agz}{repository_start,repository_stop,workflow_start,workflow_sto
     $L.list_vt_cons(arg_text("--json"), $L.list_vt_cons(arg_text("databaseId,headBranch,headSha,status"),
     $L.list_vt_nil()))))))))))))))
   var out : $B.builder(0) = $B.create()
-  val ran = _gh_into(arguments, out)
+  val answer = _gh_into(arguments, out)
   val @(text, len) = $B.to_arr(out)
-  val read = _listing_of_answer(ran, text, len, args, sha_start, sha_stop)
+  val read = _listing_of_answer(answer, text, len, args, sha_start, sha_stop)
   val () = $A.free<byte>(text)
 in read end
 
@@ -610,6 +671,12 @@ fn _act {k:nat}{l:agz}{repository_start,repository_stop,workflow_start,workflow_
   | ~Superseded(group_run, ids) =>
     _cancel_each(ids, args, repository_start, repository_stop, pull_request, group_run)
 
+(* A listing that is not one, said with what to do *)
+fn _say_unreadable (which: string, reason: unreadable): void = let
+  val @(words, next_step) = unreadable_said(reason)
+  val () = println! ("supersede: ", which, ": ", words, ": nothing is cancelled")
+in println! ("next step: ", next_step) end
+
 (* Both listings read, then the rule: the exit status *)
 fn _with_queue_ref {l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |
     repository_start <= repository_stop; workflow_start <= workflow_stop; sha_start <= sha_stop;
@@ -617,14 +684,14 @@ fn _with_queue_ref {l:agz}{repository_start,repository_stop,workflow_start,workf
   (pull_request: int, args: !arguments_of(l), repository_start: int repository_start, repository_stop: int repository_stop,
    workflow_start: int workflow_start, workflow_stop: int workflow_stop, sha_start: int sha_start, sha_stop: int sha_stop): int =
   case+ _listing(args, repository_start, repository_stop, workflow_start, workflow_stop, sha_start, sha_stop, "queued") of
-  | ~Listing_unreadable(why) => let
-      val () = println! ("supersede: the queued runs: ", why, ": nothing is cancelled")
+  | ~Listing_unreadable(reason) => let
+      val () = _say_unreadable("the queued runs", reason)
     in 1 end
   | ~Listing_read(queued) =>
     (case+ _listing(args, repository_start, repository_stop, workflow_start, workflow_stop, sha_start, sha_stop, "in_progress") of
-     | ~Listing_unreadable(why) => let
+     | ~Listing_unreadable(reason) => let
          val () = _free_runs(queued)
-         val () = println! ("supersede: the runs in progress: ", why, ": nothing is cancelled")
+         val () = _say_unreadable("the runs in progress", reason)
        in 1 end
      | ~Listing_read(in_progress) => let
          val () = _act(_append(queued, in_progress), pull_request, args, repository_start, repository_stop,
@@ -664,6 +731,7 @@ in
                  val () = print! ("supersede: ")
                  val () = print_text(args, workflow_end + 1, ref_end)
                  val () = println! (" is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled")
+                 val () = println! ("next step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF")
                in 1 end)
         end
       end
