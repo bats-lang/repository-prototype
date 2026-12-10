@@ -1,0 +1,133 @@
+# Tests the artifact-upload action (#1006) in the job that calls it, as a
+# repository's job does. The action is the one in the checked-out head (a
+# local path), so a change to the action is tested by the same run, as
+# check-aggregate-test.yml does.
+#
+# The first upload is made to fail deterministically: the job uploads the
+# name itself first, so the action's own first upload of that name gets the
+# 409 of a taken name, as the upload after a failed FinalizeArtifact does
+# (bats-lang/quire#1397). The files uploaded are the two directories of
+# tests/artifact-upload, one with a dotfile (quire's uploads carry .nvmrc,
+# .java-version and build/.bats_stamp), and each download is compared with them.
+name: artifact-upload test
+
+on:
+  pull_request:
+    paths:
+      - '.github/actions/artifact-upload/**'
+      - '.github/workflows/artifact-upload-test.yml'
+      - 'tests/artifact-upload/**'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  artifact-upload:
+    runs-on: ubuntu-24.04
+    env:
+      PLAIN: artifact-upload-test-plain-${{ github.run_attempt }}
+      TAKEN: artifact-upload-test-taken-${{ github.run_attempt }}
+      BOTH_TAKEN: artifact-upload-test-both-taken-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      # A name nothing took: the first upload holds the files
+      - name: Upload a name nothing took
+        id: plain
+        uses: ./.github/actions/artifact-upload
+        with:
+          name: ${{ env.PLAIN }}
+          path: |
+            tests/artifact-upload/files
+            tests/artifact-upload/hidden
+          retention-days: 1
+          include-hidden-files: true
+          wait-seconds: 5
+
+      - name: The output is the name itself
+        env:
+          OUTPUT: ${{ steps.plain.outputs.name }}
+        run: test "$OUTPUT" = "$PLAIN"
+
+      - name: Download the artifact the output names
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ steps.plain.outputs.name }}
+          path: ${{ runner.temp }}/plain
+
+      - name: The download holds the files uploaded
+        run: diff -r tests/artifact-upload/files "$RUNNER_TEMP/plain/files"
+
+      - name: The download holds the files uploaded, the dotfile too
+        run: diff -r tests/artifact-upload/hidden "$RUNNER_TEMP/plain/hidden"
+
+      # A name the job took first, with other files: the action's first upload gets 409
+      - name: Take the name first
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ env.TAKEN }}
+          path: .github/workflows/artifact-upload-test.yml
+          retention-days: 1
+          include-hidden-files: true
+
+      - name: Upload the taken name
+        id: taken
+        uses: ./.github/actions/artifact-upload
+        with:
+          name: ${{ env.TAKEN }}
+          path: |
+            tests/artifact-upload/files
+            tests/artifact-upload/hidden
+          retention-days: 1
+          include-hidden-files: true
+          wait-seconds: 5
+
+      - name: The output is the second name
+        env:
+          OUTPUT: ${{ steps.taken.outputs.name }}
+        run: test "$OUTPUT" = "$TAKEN-second"
+
+      - name: Download the second artifact the output names
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ steps.taken.outputs.name }}
+          path: ${{ runner.temp }}/taken
+
+      - name: The second artifact holds the files uploaded
+        run: diff -r tests/artifact-upload/files "$RUNNER_TEMP/taken/files"
+
+      - name: The second artifact holds the files uploaded, the dotfile too
+        run: diff -r tests/artifact-upload/hidden "$RUNNER_TEMP/taken/hidden"
+
+      # Both names taken first: the second upload fails, and so does the action
+      - name: Take the third name first
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ env.BOTH_TAKEN }}
+          path: .github/workflows/artifact-upload-test.yml
+          retention-days: 1
+          include-hidden-files: true
+
+      - name: Take the third name's second name first
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ env.BOTH_TAKEN }}-second
+          path: .github/workflows/artifact-upload-test.yml
+          retention-days: 1
+          include-hidden-files: true
+
+      - name: Upload the name whose second name is taken too
+        id: both-taken
+        continue-on-error: true
+        uses: ./.github/actions/artifact-upload
+        with:
+          name: ${{ env.BOTH_TAKEN }}
+          path: .github/actions/artifact-upload
+          retention-days: 1
+          include-hidden-files: true
+          wait-seconds: 5
+
+      - name: The action failed
+        env:
+          OUTCOME: ${{ steps.both-taken.outcome }}
+        run: test "$OUTCOME" = failure

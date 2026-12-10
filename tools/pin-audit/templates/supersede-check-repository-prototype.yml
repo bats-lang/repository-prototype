@@ -1,0 +1,91 @@
+# The older merge-queue runs of a pull request are cancelled when the queue requests a newer group of
+# it (bats-lang/repository-prototype#520, from bats-lang/quire#729, keyword: supersede). GitHub rebuilds
+# the groups behind a removed queue entry and leaves the old groups' runs queued, which kept quire's
+# runner pool full (quire#586). A repository's .github/workflows/supersede.yml is only a caller of this
+# workflow, by commit (#269), on merge_group checks_requested:
+#
+#   name: supersede
+#   on:
+#     merge_group:
+#       types: [checks_requested]
+#   permissions: {}
+#   jobs:
+#     cancel-superseded:
+#       permissions:
+#         actions: write
+#         contents: read
+#       uses: bats-lang/repository-prototype/.github/workflows/supersede-check.yml@<commit> # <version>
+#       with:
+#         tools-ref: <the same commit>
+#         workflow: check.yml
+#         queue-ref: ${{ github.event.merge_group.head_ref }}
+#         group-sha: ${{ github.event.merge_group.head_sha }}
+#
+# The work is tools/supersede, a bats program built here from the commit tools-ref names (a reusable
+# workflow cannot read its own commit): it lists the queued and in-progress merge_group runs of
+# `workflow`, picks those of the pull request named by queue-ref whose head is another commit and
+# whose id is lower than the requested group's own run, and cancels each with gh. Nothing is
+# cancelled when the requested group has no run. The queue ref and the sha are inputs, not read
+# from the event here, so tools-test.yml calls this workflow with a group that has no run and sees
+# the wiring work (checkout, setup, build, gh's token) without cancelling anything.
+#
+# Safe on merge_group: the values reach the program as environment variables, never as shell text,
+# and the only token is the caller's, which holds actions: write to cancel a run.
+name: supersede-check
+
+on:
+  workflow_call:
+    inputs:
+      tools-ref:
+        description: The full commit SHA of bats-lang/repository-prototype this workflow is called at.
+        required: true
+        type: string
+      workflow:
+        description: The file name of the workflow whose queue runs are cancelled, as gh run list --workflow takes it.
+        required: true
+        type: string
+      queue-ref:
+        description: The merge group's head_ref as the event gives it, refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha> (the branch alone, without refs/heads/, is taken too).
+        required: true
+        type: string
+      group-sha:
+        description: The merge group's head_sha, the commit the requested group's run is for.
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+# The tools are checked out at the root of the workspace, as input-overlap-check.yml does: bats's setup
+# action reads .github/bats-version and .github/repository-version there.
+jobs:
+  cancel-superseded:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: bats-lang/repository-prototype
+          ref: ${{ inputs.tools-ref }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+          commit: ${{ inputs.tools-ref }}
+
+      - name: Build the supersede program
+        working-directory: tools/supersede
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Cancel the queue runs this group supersedes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+          QUEUE_REF: ${{ inputs.queue-ref }}
+          GROUP_SHA: ${{ inputs.group-sha }}
+        run: tools/supersede/dist/debug/supersede "$GITHUB_REPOSITORY" "$WORKFLOW" "$QUEUE_REF" "$GROUP_SHA"

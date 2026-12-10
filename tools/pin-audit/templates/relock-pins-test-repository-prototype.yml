@@ -1,0 +1,1478 @@
+# Tests relock-pins.yml (#395, area: relock comment) as check-aggregate-test.yml
+# tests its action: the workflow in the checked-out head (a local path) relocks
+# a scratch caller (tests/relock-pins/workflows/scratch-caller.yml, named by
+# `workflows-directory`; `publish: 'false'` pushes nothing) and the change it
+# hands on is read. Every `uses:` line it moved must be
+# `uses: <pin>@<new commit> # <repo> main <first 7 hex>` and nothing else.
+# A step then plays that rule against three bad patches (no comment, two
+# comments, the wrong 7 hex) and each must fail it. The `rewrite` job runs the
+# very awk program of relock-pins.yml (between its pin-rewrite markers) on the
+# fixtures of tests/relock-pins/rewrite: pins already at the newest commit with
+# another comment are rewritten to the one form, a line already in it is left
+# byte-identical, and a quoted value, flow style, a commented-out `uses:` line
+# and text after the token are refused with the file, the line number and the
+# line, and nothing is written.
+#
+# The action pins (#414, area: repin actions): `actions` runs the workflow on
+# tests/relock-pins/actions/workflows with a releases file and a time of the
+# test (`actions-releases`, `actions-now`; nothing is fetched and the clock is
+# not read) and `actions-check` compares the patch it hands on with
+# expected.patch and the `### Actions` section of its body with
+# expected-section.md; `actions-current` runs it on a directory whose pins are
+# all current (changed is no, no patch, no body); the first job above, which
+# gives neither input and whose workflows hold no third-party action, must have
+# no `### Actions` section (a caller that passes nothing new is relocked as
+# before). `no-token` runs the text between the `no-token` markers of
+# relock-pins.yml (area: relock token, repository-prototype#593), which fails a
+# run that publishes with no RELOCK_TOKEN and a workflow pin or an action pin
+# to move and passes otherwise, on fixture pins and records.
+# `actions-fetch` gives neither input, so the releases of a fixture's real
+# actions/checkout pin (v4.0.0) are fetched from GitHub, and
+# `actions-fetch-check` requires a move to a v4 release at least 7 days old.
+# The repin command (#420, area: repin command): `repin-moves` runs the
+# workflow with a command that moves a fixture file and writes one record, and
+# `repin-nothing` one that moves nothing; `repin` then reads the patch, the
+# body and `changed`. `repin-refusals` runs the script between the
+# `repin-check` markers of relock-pins.yml on fixture repositories (a write
+# outside the paths, a link, a failing command, a refused path, a record file
+# removed), and a dispatch with the input `refusal` runs one such command
+# through the whole workflow, which must end red with relock not run.
+# `repin-compat` runs the workflow with none of the repin inputs and
+# reads the same outputs as before.
+# The regenerate command (bats#299, area: relock regenerate,
+# repository-prototype#344): `regenerate` runs the workflow with a command that
+# writes a file derived from the moved pin, deletes a tracked file and also
+# writes a file it does not list; `regenerate-check` requires the patch to hold
+# the written file (equal to the moved pin line) and the deletion and not the
+# unlisted file, and the body to be that of a plain relock. A dispatch with
+# `refusal` regenerate-fails runs a failing command through the whole workflow:
+# the run must end red, and nothing is pushed (publish is `false` there, so the
+# case shows the red; the push step comes after the command in the same job).
+# The npm dependencies (#415, area: repin npm): `npm` relocks the fixture
+# project tests/relock-pins/npm/project at a fixed time (`npm-now`) and `npm-check`
+# requires its package.json and lock to move semver within ^7 (the patch holds
+# those two files only), uuid's newer major not to move, and the `### npm` section
+# to list the move with its release age; `npm-current` relocks a fixture whose
+# dependencies are all current (changed is no); `npm-lock` (#771) relocks
+# tests/relock-pins/npm/npm-project, a package-lock.json directory, and
+# `npm-lock-check` requires the same move in package.json and package-lock.json; every other call gives
+# `npm-ignore`, so the fixtures are left alone.
+# The Gradle wrapper (#416, area: repin gradle): `gradle` relocks the fixture
+# tests/relock-pins/gradle/project (wrapper 8.5, JDK 17 by its .java-version) at
+# a fixed time (`gradle-now`, 2026-10-24T12:00:00Z) and `gradle-check` requires
+# the patch to hold that project's wrapper files and nothing else, the
+# properties to name 8.14.6 (the newest 8.x at least 7 days old then) with
+# `distributionSha256Sum` equal to the body of the published `.sha256` (fetched
+# in the check and compared), the jar and scripts to be rewritten, and the
+# `### Gradle` section to list the move with its release age and the newer
+# major as `major, not moved`; `gradle-current` relocks a fixture that already
+# holds 8.14.6 (changed is no, no patch, no body of a move); every other call
+# gives `gradle-ignore`, so the fixtures are left alone.
+# A repository with no package.json, no pnpm lockfile and no Gradle wrapper
+# (bats is one): `bare` relocks the scratch caller on the base commit 8d10188,
+# which tracks none of those files, and `bare-check` requires changed=yes and the
+# pin moved. The staging step once ran `git add -u -- ':(glob)**/package.json'`,
+# which fails ("did not match any files", exit 128) for a pathspec nothing
+# tracked matches; every other call has those fixtures tracked and cannot show
+# it. A dispatch with `refusal` `bare` runs this case alone (the workflow under
+# test is then the one of the dispatched ref, so a ref with the old staging
+# shows it red).
+# The previous relock (#545, area: relock hold): `hold` runs the workflow with
+# the open pull request relock-scratch#29 (branch relock-hold/2026-10-01) in
+# its prefix, `hold-none` with a prefix no open pull request has, and
+# `hold-check` requires the first to be held (output held 29, nothing
+# relocked) and the second to relock as before.
+# One resolution for each repository (#494, area: relock heads): `skew` runs the
+# program between the pin-moves markers of relock-pins.yml on
+# tests/relock-pins/skew with a git whose main moves at every ls-remote, two
+# pins of one repository and a pwa-ref copy listed for both; the pins and copies
+# must hold the first answer and ls-remote must run once for each repository.
+# A dispatch with `refusal` runs only that case: the calls of the other jobs
+# share concurrency groups with the pull request's run and would cancel each
+# other's pending jobs.
+# The git specs of tools (#982, area: repin git spec): `git-specs` relocks
+# tests/relock-pins/git-specs/workflows, quire's two pitboss lines with the archived
+# bats-lang/callback in their place, and `git-specs-check` requires both lines to move
+# to callback's main (its git ls-remote), nothing else in the patch, and the move listed
+# under `### Workflows`. This repository's runs build repin from the run's own commit,
+# so the case runs the repin of the pull request.
+name: relock-pins test
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/relock-pins.yml'
+      - '.github/workflows/relock-pins-test.yml'
+      - 'tests/relock-pins/**'
+      - 'tools/repin/**'
+  workflow_dispatch:
+    inputs:
+      refusal:
+        description: >-
+          Run the repin command of this case (outside, link, fails or
+          bad-record) through relock-pins.yml: the run must be red, with the
+          relock job not run. The case regenerate-fails runs a failing
+          regenerate command instead: the run must be red. The case bare runs
+          the repository with no package.json or Gradle wrapper: it must be green
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  relock:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml
+        bats-lang/repository-prototype/.github/workflows/text-lint-check.yml
+        bats-lang/bats/.github/actions/setup
+      pin-copies: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml source-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/text-lint-check.yml tools-ref
+      # under workflows-directory: the patch stages .github and that directory only (#457)
+      compiler-pin-file: tests/relock-pins/workflows/pins/bats-version
+      repository-pin-file: tests/relock-pins/workflows/pins/repository-version
+      publish: 'false'
+      branch-prefix: relock-test/
+
+  check:
+    needs: relock
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.relock.outputs.changed }}
+      PATCH: ${{ needs.relock.outputs.patch }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: The moved pin lines carry the comment
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the scratch caller's pins did not move (changed=$CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/t"
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/t/good.patch"
+          cat "$RUNNER_TEMP/t/good.patch"
+
+          # This call names pin files of its own, deliberately behind (the repository's own
+          # .github/bats-version is an input that is current after every relock, #457; area:
+          # relock own repository): each must move, from the commit the fixture holds.
+          cat > "$RUNNER_TEMP/t/pins-moved.sh" <<'PINS'
+          set -eu
+          while read -r pin_file old; do
+            grep -Fxq "diff --git a/$pin_file b/$pin_file" "$1" \
+              || { echo "::error::$pin_file did not move"; exit 1; }
+            grep -Fxq -- "-$old" "$1" \
+              || { echo "::error::$pin_file did not move from $old"; exit 1; }
+          done <<LIST
+          tests/relock-pins/workflows/pins/bats-version $(tr -d '[:space:]' < tests/relock-pins/workflows/pins/bats-version)
+          tests/relock-pins/workflows/pins/repository-version $(tr -d '[:space:]' < tests/relock-pins/workflows/pins/repository-version)
+          LIST
+          PINS
+          sh "$RUNNER_TEMP/t/pins-moved.sh" "$RUNNER_TEMP/t/good.patch"
+          # a patch where the fixture's pin did not move (it was current) is refused
+          awk '/^diff --git / { skip = ($0 ~ /pins\/bats-version/) } !skip { print }' \
+            "$RUNNER_TEMP/t/good.patch" > "$RUNNER_TEMP/t/current.patch"
+          if sh "$RUNNER_TEMP/t/pins-moved.sh" "$RUNNER_TEMP/t/current.patch"; then
+            echo "::error::a patch without the compiler pin's move was accepted"; exit 1
+          fi
+
+          # The rule: each added line with `uses:` is exactly
+          # `uses: <owner>/<repo>/<path>@<40 hex> # <repo> main <7 hex>`, the
+          # 7 hex are the first of the 40, and the commit is not the old one.
+          # Five lines are expected: the scratch caller's.
+          cat > "$RUNNER_TEMP/t/rule.sh" <<'RULE'
+          set -eu
+          count=0
+          while IFS= read -r line; do
+            case "$line" in
+              +*uses:*) ;;
+              *) continue ;;
+            esac
+            count=$((count + 1))
+            if ! printf '%s\n' "$line" | grep -Eq '^\+ *(- )?uses: [A-Za-z0-9._-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[0-9a-f]{40} # [A-Za-z0-9._-]+ main [0-9a-f]{7}$'; then
+              echo "refused: $line"; exit 1
+            fi
+            use=${line#*uses: }
+            pin=${use%%@*}
+            rest=${use#*@}
+            commit=${rest%% *}
+            repo=$(printf '%s' "$pin" | cut -d/ -f2)
+            [ "${rest#"$commit # $repo main "}" = "$(printf '%.7s' "$commit")" ] \
+              || { echo "refused (comment is not '$repo main <first 7 of the commit>'): $line"; exit 1; }
+            case "$commit" in
+              67ebbf0c4744edce26584eef60ea26438945bab7|678ecb3*) echo "refused (not moved): $line"; exit 1 ;;
+            esac
+          done < "$1"
+          [ "$count" -eq 5 ] || { echo "refused: $count added uses lines, expected 5"; exit 1; }
+          RULE
+          sh "$RUNNER_TEMP/t/rule.sh" "$RUNNER_TEMP/t/good.patch"
+          echo "the moved lines carry the comment"
+
+      - name: The copy of the pin moves with it and nothing else does
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/t"
+          pin=$(awk '/^\+.*uses: bats-lang\/repository-prototype\/.github\/workflows\/publish.yml@/ { t = $0; sub(/^.*@/, "", t); sub(/ .*$/, "", t); print t; exit }' good.patch)
+          copy=$(awk '/^\+ *source-ref: / { print $3; exit }' good.patch)
+          [ -n "$pin" ] && [ "$copy" = "$pin" ] \
+            || { echo "::error::source-ref is '$copy', the pin moved to '$pin'"; exit 1; }
+          if grep -q '^+ *other-ref:' good.patch; then
+            echo "::error::a line that is not a copy was changed"; exit 1
+          fi
+          echo "source-ref moved with the pin to $pin; other-ref was left alone"
+
+      # #605, #560: each check workflow's pin and its tools-ref copy, both on an older commit in the fixture, move to one commit
+      - name: The canonical-files-check.yml pin and its tools-ref copy move to the same commit
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/t"
+          pin=$(awk '/^\+.*uses: bats-lang\/repository-prototype\/.github\/workflows\/canonical-files-check\.yml@/ { t = $0; sub(/^.*@/, "", t); sub(/ .*$/, "", t); print t; exit }' good.patch)
+          # the tools-ref line of the job whose uses line names this workflow
+          copy=$(awk '/^\+.*uses: / { on = (index($0, "/canonical-files-check.yml@") > 0) } on && /^\+ *tools-ref: / { print $3; exit }' good.patch)
+          [ -n "$pin" ] && [ "$copy" = "$pin" ] \
+            || { echo "::error::tools-ref is '$copy', the canonical-files-check.yml pin moved to '$pin'"; exit 1; }
+          grep -Fxq -- '-    uses: bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml@678ecb32ccab6a10bff3061dc7a6c6468d2b323d # repository-prototype main 678ecb3' good.patch \
+            || { echo "::error::the canonical-files-check.yml pin did not move from the fixture's older commit"; exit 1; }
+          awk '/^-.*uses: / { on = (index($0, "/canonical-files-check.yml@") > 0) } on && /^-      tools-ref: 678ecb32ccab6a10bff3061dc7a6c6468d2b323d$/ { found = 1 } END { exit !found }' good.patch \
+            || { echo "::error::tools-ref of the canonical-files-check.yml job did not move from the fixture's older commit"; exit 1; }
+          echo "tools-ref moved with the canonical-files-check.yml pin to $pin"
+
+      - name: The text-lint-check.yml pin and its tools-ref copy move to the same commit
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/t"
+          pin=$(awk '/^\+.*uses: bats-lang\/repository-prototype\/.github\/workflows\/text-lint-check\.yml@/ { t = $0; sub(/^.*@/, "", t); sub(/ .*$/, "", t); print t; exit }' good.patch)
+          # the tools-ref line of the job whose uses line names this workflow
+          copy=$(awk '/^\+.*uses: / { on = (index($0, "/text-lint-check.yml@") > 0) } on && /^\+ *tools-ref: / { print $3; exit }' good.patch)
+          [ -n "$pin" ] && [ "$copy" = "$pin" ] \
+            || { echo "::error::tools-ref is '$copy', the text-lint-check.yml pin moved to '$pin'"; exit 1; }
+          grep -Fxq -- '-    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@678ecb32ccab6a10bff3061dc7a6c6468d2b323d # repository-prototype main 678ecb3' good.patch \
+            || { echo "::error::the text-lint-check.yml pin did not move from the fixture's older commit"; exit 1; }
+          awk '/^-.*uses: / { on = (index($0, "/text-lint-check.yml@") > 0) } on && /^-      tools-ref: 678ecb32ccab6a10bff3061dc7a6c6468d2b323d$/ { found = 1 } END { exit !found }' good.patch \
+            || { echo "::error::tools-ref of the text-lint-check.yml job did not move from the fixture's older commit"; exit 1; }
+          echo "tools-ref moved with the text-lint-check.yml pin to $pin"
+
+      - name: A missing, a doubled and a wrong comment are refused
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/t"
+          # rewrite the added uses lines of the good patch, one way per patch
+          awk '/^\+.*uses:/ { sub(/ # .*/, "") } { print }' good.patch > missing.patch
+          awk '/^\+.*uses:/ { $0 = $0 " # v1" } { print }' good.patch > doubled.patch
+          awk '/^\+.*uses:/ { sub(/ main [0-9a-f][0-9a-f]*$/, " main 0000000") } { print }' good.patch > wrong.patch
+          for bad in missing doubled wrong; do
+            if sh rule.sh "$bad.patch"; then
+              echo "::error::the rule accepted the $bad patch"; exit 1
+            fi
+            echo "the $bad patch is refused"
+          done
+
+  rewrite:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: The pin lines are healed, kept or refused
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/rewrite"
+          mkdir -p "$work"
+          # the program as relock-pins.yml has it, between its markers
+          awk '/# pin-rewrite end/ { on = 0 } on { print } /# pin-rewrite begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/rewrite.awk"
+          [ -s "$work/rewrite.awk" ] || { echo "::error::no pin-rewrite program in relock-pins.yml"; exit 1; }
+          pin=bats-lang/repository-prototype/.github/workflows/publish.yml@
+          newest=1111111111111111111111111111111111111111
+          comment="repository-prototype main 1111111"
+          run_awk() {
+            awk -v pin="$pin" -v newest="$newest" -v comment="$comment" -v file="$1" -f "$work/rewrite.awk" "$1"
+          }
+          dir=tests/relock-pins/rewrite
+
+          run_awk "$dir/heal.yml" > "$work/heal.out"
+          cmp "$work/heal.out" "$dir/heal.expected.yml" \
+            || { echo "::error::a pin at the newest commit with another comment was not rewritten to the one form"; diff "$dir/heal.expected.yml" "$work/heal.out" || true; exit 1; }
+          echo "other comments (a wrong 7 hex, # v4, other words, none) are rewritten to the one form"
+
+          run_awk "$dir/keep.yml" > "$work/keep.out"
+          cmp "$work/keep.out" "$dir/keep.yml" \
+            || { echo "::error::a line already in the one form was changed"; exit 1; }
+          echo "a line in the one form is byte-identical"
+
+          # the repository that hosts the workflow (area: relock own repository, repository-prototype#448):
+          # a mention that is not a plain call stays, the plain call moves
+          awk -v pin="$pin" -v newest="$newest" -v comment="$comment" -v file="$dir/own.yml" -v own=yes -f "$work/rewrite.awk" "$dir/own.yml" > "$work/own.out"
+          cmp "$work/own.out" "$dir/own.expected.yml" \
+            || { echo "::error::in the pin's own repository a mention was changed or the call was not moved"; diff "$dir/own.expected.yml" "$work/own.out" || true; exit 1; }
+          echo "own repository: comments and strings that mention the pin are byte-identical, the plain call moved"
+          if run_awk "$dir/own.yml" > "$work/own-other.out" 2> "$work/own-other.err"; then
+            echo "::error::another repository's caller was not refused for a mention that is not a call"; exit 1
+          fi
+          echo "any other repository: the same file is refused"
+
+          # the copies: every line of the key moves, other keys stay, odd spellings are refused
+          awk '/# copy-rewrite end/ { on = 0 } on { print } /# copy-rewrite begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/copy.awk"
+          [ -s "$work/copy.awk" ] || { echo "::error::no copy-rewrite program in relock-pins.yml"; exit 1; }
+          copies=tests/relock-pins/copies
+          awk -v input=pwa-ref -v newest="$newest" -v file="$copies/move.yml" -f "$work/copy.awk" "$copies/move.yml" > "$work/move.out"
+          cmp "$work/move.out" "$copies/move.expected.yml" \
+            || { echo "::error::the copies were not moved as the fixture expects"; diff "$copies/move.expected.yml" "$work/move.out" || true; exit 1; }
+          echo "every pwa-ref line moved to the newest commit; other lines are byte-identical"
+          for name in quoted short expression; do
+            if awk -v input=pwa-ref -v newest="$newest" -v file="$copies/refuse-$name.yml" -f "$work/copy.awk" "$copies/refuse-$name.yml" > "$work/c-$name.out"; then
+              echo "::error::the $name copy was not refused"; exit 1
+            fi
+            grep -Fq "file=$copies/refuse-$name.yml,line=2" "$work/c-$name.out" \
+              || { echo "::error::the $name copy refusal does not name the file and line"; cat "$work/c-$name.out"; exit 1; }
+            echo "the $name copy is refused: $(grep -F '::error' "$work/c-$name.out")"
+          done
+
+          for name in quoted flow commented comma; do
+            if run_awk "$dir/refuse-$name.yml" > "$work/$name.out" 2> "$work/$name.err"; then
+              echo "::error::the $name spelling was not refused"; exit 1
+            fi
+            cat "$work/$name.err"
+            # the refusal names the file, the line number and the line
+            grep -Fq "file=$dir/refuse-$name.yml,line=" "$work/$name.out" \
+              || { echo "::error::the $name refusal does not name the file and the line number"; cat "$work/$name.out"; exit 1; }
+            echo "the $name spelling is refused: $(grep -F '::error' "$work/$name.out")"
+          done
+
+  skew:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+      # the stand-in git and the checking program are bats programs of tools/pin-audit, built as tools-test.yml builds the audit
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+      - name: Build the stand-in git
+        working-directory: tools/pin-audit
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+      # area: relock heads; the checking program is tools/pin-audit/src/bin/skew_check.bats
+      - name: Pins of one repository agree when its main moves between two resolutions
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/skew"
+          cd "$RUNNER_TEMP/skew"
+          "$GITHUB_WORKSPACE/tools/pin-audit/dist/debug/skew_check" \
+            "$GITHUB_WORKSPACE/.github/workflows/relock-pins.yml" \
+            "$GITHUB_WORKSPACE/tests/relock-pins/skew" \
+            "$GITHUB_WORKSPACE/tools/pin-audit/dist/debug/git_stand_in"
+
+  actions:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/actions/workflows
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      publish: 'false'
+      branch-prefix: relock-test-actions/
+
+  git-specs:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/git-specs/workflows
+      publish: 'false'
+      branch-prefix: relock-test-git-specs/
+
+  git-specs-check:
+    needs: git-specs
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.git-specs.outputs.changed }}
+      PATCH: ${{ needs.git-specs.outputs.patch }}
+      BODY: ${{ needs.git-specs.outputs.body }}
+    steps:
+      - name: Each git spec moved to its repository's main and is listed with the workflow pins
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the git specs did not move (changed=$CHANGED)"; exit 1; }
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/git-specs.patch"
+          printf '%s' "$BODY" | base64 -d > "$RUNNER_TEMP/git-specs-body.md"
+          cat "$RUNNER_TEMP/git-specs.patch"
+          head=$(git ls-remote https://github.com/bats-lang/callback.git refs/heads/main | cut -f1)
+          [ -n "$head" ] || { echo "::error::no main in bats-lang/callback"; exit 1; }
+          old=7aee0c0cbb6c5cc58415f41344b8d49586625a4d
+          for verb in check-ready recheck-ready; do
+            grep -Fxq -- "-      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$old\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line is not in the patch at $old"; exit 1; }
+            grep -Fxq -- "+      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$head\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line did not move to callback's main $head"; exit 1; }
+          done
+          [ "$(grep -c '^diff --git ' "$RUNNER_TEMP/git-specs.patch")" -eq 1 ] \
+            || { echo "::error::the patch changes another file than the fixture caller"; exit 1; }
+          grep -Fq -- "- \`bats-lang/callback\`: \`$old\` → \`$head\`" "$RUNNER_TEMP/git-specs-body.md" \
+            || { echo "::error::the move is not listed under ### Workflows"; cat "$RUNNER_TEMP/git-specs-body.md"; exit 1; }
+          [ "$(grep -c -F -- "- \`bats-lang/callback\`:" "$RUNNER_TEMP/git-specs-body.md")" -eq 1 ] \
+            || { echo "::error::the move is listed more than once"; exit 1; }
+          echo "both git spec lines moved from $old to $head, and the body lists the move once"
+
+  actions-current:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/actions/workflows-current
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      publish: 'false'
+      branch-prefix: relock-test-actions-current/
+
+  actions-check:
+    needs: [relock, actions, actions-current]
+    runs-on: ubuntu-24.04
+    env:
+      MOVES_CHANGED: ${{ needs.actions.outputs.changed }}
+      MOVES_PATCH: ${{ needs.actions.outputs.patch }}
+      MOVES_BODY: ${{ needs.actions.outputs.body }}
+      CURRENT_CHANGED: ${{ needs.actions-current.outputs.changed }}
+      CURRENT_PATCH: ${{ needs.actions-current.outputs.patch }}
+      CURRENT_BODY: ${{ needs.actions-current.outputs.body }}
+      COMPAT_CHANGED: ${{ needs.relock.outputs.changed }}
+      COMPAT_BODY: ${{ needs.relock.outputs.body }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: The patch is the expected one
+        run: |
+          set -eu
+          [ "$MOVES_CHANGED" = yes ] || { echo "::error::the outdated pin did not move (changed=$MOVES_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/a"
+          printf '%s' "$MOVES_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/a/moves.patch"
+          cat "$RUNNER_TEMP/a/moves.patch"
+          cmp "$RUNNER_TEMP/a/moves.patch" tests/relock-pins/actions/expected.patch \
+            || { echo "::error::the patch is not the expected one"; diff tests/relock-pins/actions/expected.patch "$RUNNER_TEMP/a/moves.patch" || true; exit 1; }
+          echo "the patch is the expected one"
+
+      - name: The body lists each pin examined in the Actions section
+        run: |
+          set -eu
+          printf '%s' "$MOVES_BODY" | base64 -d > "$RUNNER_TEMP/a/moves.md"
+          cat "$RUNNER_TEMP/a/moves.md"
+          awk '/^### Actions$/ { on = 1 } /^If a check here fails/ { on = 0 } on { print }' "$RUNNER_TEMP/a/moves.md" > "$RUNNER_TEMP/a/section.md"
+          cmp "$RUNNER_TEMP/a/section.md" tests/relock-pins/actions/expected-section.md \
+            || { echo "::error::the Actions section is not the expected one"; diff tests/relock-pins/actions/expected-section.md "$RUNNER_TEMP/a/section.md" || true; exit 1; }
+          echo "the Actions section is the expected one"
+
+      - name: Every pin current opens no pull request
+        run: |
+          set -eu
+          [ "$CURRENT_CHANGED" = no ] || { echo "::error::changed is '$CURRENT_CHANGED', every action pin is current"; exit 1; }
+          [ -z "$CURRENT_PATCH" ] && [ -z "$CURRENT_BODY" ] \
+            || { echo "::error::a run with every action pin current handed on a change"; exit 1; }
+          echo "changed=no, no patch, no body"
+
+      - name: A caller that passes nothing new is relocked as before
+        run: |
+          set -eu
+          [ "$COMPAT_CHANGED" = yes ] || { echo "::error::the scratch caller's pins did not move (changed=$COMPAT_CHANGED)"; exit 1; }
+          printf '%s' "$COMPAT_BODY" | base64 -d > "$RUNNER_TEMP/a/compat.md"
+          if grep -q '^### Actions' "$RUNNER_TEMP/a/compat.md"; then
+            echo "::error::a caller with no third-party action got an Actions section"; exit 1
+          fi
+          echo "no Actions section for a caller with no third-party action"
+
+  no-token:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: Without a RELOCK_TOKEN a pin to move fails the run and none to move passes
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/no-token"
+          mkdir -p "$work"
+          dir=tests/relock-pins/actions
+          # the text as relock-pins.yml has it, between its markers
+          awk '/# no-token end/ { on = 0 } on { print } /# no-token begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/rule.sh"
+          [ -s "$work/rule.sh" ] || { echo "::error::no no-token text in relock-pins.yml"; exit 1; }
+          mkdir -p "$work/home/relock"
+          pin='publish.yml bats-lang/repository-prototype 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222'
+          # play NAME TOKEN PUBLISH PINS RECORDS EXPECTED: EXPECTED is the exit status
+          play() {
+            name="$1"; token="$2"; publish="$3"; pins="$4"; records="$5"; expected="$6"
+            printf '%s' "$pins" > "$work/home/relock/pins"
+            cp "$records" "$work/home/relock/actions-records"
+            status=0
+            HOME="$work/home" HAS_RELOCK_TOKEN="$token" PUBLISH="$publish" bash "$work/rule.sh" > "$work/$name.out" 2>&1 || status=$?
+            cat "$work/$name.out"
+            [ "$status" -eq "$expected" ] || { echo "::error::case $name: exit status $status, expected $expected"; exit 1; }
+            if [ "$expected" -ne 0 ]; then
+              grep -q '^::error::RELOCK_TOKEN is not set' "$work/$name.out" \
+                || { echo "::error::case $name: the error does not name RELOCK_TOKEN"; exit 1; }
+            fi
+            echo "case $name: ok"
+          }
+          # a workflow pin to move, no token, publishing: fails
+          play pin-no-token false true "$pin" "$dir/shown.expected.txt" 1
+          # an action pin to move, no token, publishing: fails
+          play action-no-token false true '' "$dir/records-left.txt" 1
+          # nothing to move: passes without the token (major, too new and current rows are not moves)
+          play none-no-token false true '' "$dir/shown.expected.txt" 0
+          # the nearest inputs that must still pass: a token, or a run that publishes nothing
+          play pin-token true true "$pin" "$dir/records-left.txt" 0
+          play pin-no-publish false false "$pin" "$dir/records-left.txt" 0
+
+  actions-fetch:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/actions/fetch
+      publish: 'false'
+      branch-prefix: relock-test-actions-fetch/
+
+  # the releases come from GitHub here, so the rule is on the form of the move,
+  # not on a fixed newest: the pin moves to a v4 release at least 7 days old
+  actions-fetch-check:
+    needs: actions-fetch
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.actions-fetch.outputs.changed }}
+      PATCH: ${{ needs.actions-fetch.outputs.patch }}
+      BODY: ${{ needs.actions-fetch.outputs.body }}
+    steps:
+      - name: The outdated pin moved to a release of its major at least 7 days old
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the outdated pin did not move (changed=$CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/f"
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/f/fetch.patch"
+          printf '%s' "$BODY" | base64 -d > "$RUNNER_TEMP/f/fetch.md"
+          cat "$RUNNER_TEMP/f/fetch.patch" "$RUNNER_TEMP/f/fetch.md"
+          [ "$(grep -c '^diff --git' "$RUNNER_TEMP/f/fetch.patch")" = 1 ] \
+            || { echo "::error::the patch is not the one file"; exit 1; }
+          grep -Fxq -- '-      - uses: actions/checkout@1e31de5234b9f8995739874a8ce0492dc87873e2 # v4.0.0' "$RUNNER_TEMP/f/fetch.patch" \
+            || { echo "::error::the old line is not removed"; exit 1; }
+          added=$(grep -E '^\+ +- uses: ' "$RUNNER_TEMP/f/fetch.patch")
+          printf '%s\n' "$added" | grep -Eq '^\+      - uses: actions/checkout@[0-9a-f]{40} # v4\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::the new line is not a pin of a v4 release: $added"; exit 1; }
+          case "$added" in *1e31de5234b9f8995739874a8ce0492dc87873e2*) echo "::error::the commit did not change"; exit 1 ;; esac
+          grep -Eq '^\| action \| actions/checkout \| v4\.0\.0 \| v4\.[0-9]+\.[0-9]+ \| ([7-9]|[1-9][0-9]+) days \| moved \|$' "$RUNNER_TEMP/f/fetch.md" \
+            || { echo "::error::the body does not list the move with a release age of at least 7 days"; exit 1; }
+          echo "the pin moved to a v4 release at least 7 days old, and the body lists it"
+
+  actions-tags:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: A tag's commit is the one it points to, an annotated tag's dereferenced
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/actions-tags"
+          mkdir -p "$work"
+          awk '/# tag-commit end/ { on = 0 } on { print } /# tag-commit begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/commit.awk"
+          [ -s "$work/commit.awk" ] || { echo "::error::no tag-commit program in relock-pins.yml"; exit 1; }
+          tags=tests/relock-pins/actions/tags.txt
+          # tag_case TAG EXPECTED-COMMIT (empty: no commit)
+          tag_case() {
+            got=$(awk -v ref="refs/tags/$1" -f "$work/commit.awk" "$tags")
+            [ "$got" = "$2" ] || { echo "::error::tag $1: got '$got', expected '$2'"; exit 1; }
+            echo "tag $1: ${got:-none}"
+          }
+          tag_case v1.0.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          tag_case v1.1.0 cccccccccccccccccccccccccccccccccccccccc
+          tag_case v1.1 ''
+          tag_case v2.0.0 ''
+  # a caller that passes no repin input gets today's relock: the scratch
+  # caller's pin moves, as in the job above, and nothing mentions repin
+  repin-compat:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      publish: 'false'
+      branch-prefix: relock-test-compat/
+
+  repin-moves:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      repin-command: |
+        printf 'new\n' > tests/relock-pins/repin/pin.txt
+        printf 'fixture\tpin.txt\told\tnew\t8\tmoved\n' >> "$REPIN_RECORDS"
+      repin-paths: |
+        tests/relock-pins/repin
+      publish: 'false'
+      branch-prefix: relock-test-moves/
+
+  # the Actions section and the repin records in one body: the records follow
+  repin-with-actions:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/actions/workflows
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      repin-command: |
+        printf 'new\n' > tests/relock-pins/repin/pin.txt
+        printf 'fixture\tpin.txt\told\tnew\t8\tmoved\n' >> "$REPIN_RECORDS"
+      repin-paths: |
+        tests/relock-pins/repin
+      publish: 'false'
+      branch-prefix: relock-test-with-actions/
+
+  repin-nothing:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      repin-command: |
+        printf 'fixture\tpin.txt\told\told\t8\tcurrent\n' >> "$REPIN_RECORDS"
+      repin-paths: |
+        tests/relock-pins/repin
+      publish: 'false'
+      branch-prefix: relock-test-nothing/
+
+  repin-refused:
+    if: github.event_name == 'workflow_dispatch' && inputs.refusal != '' && inputs.refusal != 'regenerate-fails' && inputs.refusal != 'bare'
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      repin-command: ${{ inputs.refusal == 'outside' && 'echo x > tests/relock-pins/outside.txt' || inputs.refusal == 'link' && 'ln -s /etc/passwd tests/relock-pins/repin/link' || inputs.refusal == 'bad-record' && 'echo not-a-record >> "$REPIN_RECORDS"' || 'exit 3' }}
+      repin-paths: |
+        tests/relock-pins/repin
+      publish: 'false'
+      branch-prefix: relock-test-refused-${{ inputs.refusal }}/
+
+  # the regenerate command (area: relock regenerate, repository-prototype#344):
+  # it derives a file from the moved pin, deletes a tracked file, and writes one
+  # more file that it does not list
+  regenerate:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      regenerate: |
+        grep -h 'publish.yml@' tests/relock-pins/workflows/scratch-caller.yml | head -n 1 > tests/relock-pins/regenerate/derived.txt
+        rm tests/relock-pins/regenerate/stale.txt
+        echo unlisted > tests/relock-pins/regenerate/unlisted.txt
+      regenerate-paths: |
+        tests/relock-pins/regenerate/derived.txt
+        tests/relock-pins/regenerate/stale.txt
+      publish: 'false'
+      branch-prefix: relock-test-regenerate/
+
+  # a failing command: the run is red (read from the dispatch, as the repin refusals are)
+  regenerate-refused:
+    if: github.event_name == 'workflow_dispatch' && inputs.refusal == 'regenerate-fails'
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      regenerate: exit 3
+      regenerate-paths: |
+        tests/relock-pins/regenerate/derived.txt
+      publish: 'false'
+      branch-prefix: relock-test-regenerate-fails/
+
+  # the base is a commit that tracks no package.json, pnpm-lock.yaml or Gradle wrapper
+  bare:
+    if: inputs.refusal == '' || inputs.refusal == 'bare'
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: 8d10188a788326a4c29803cffd63723802e0a815
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      publish: 'false'
+      branch-prefix: relock-test-bare${{ inputs.refusal && '-dispatch' || '' }}/
+
+  bare-check:
+    needs: bare
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.bare.outputs.changed }}
+      PATCH: ${{ needs.bare.outputs.patch }}
+    steps:
+      - name: A repository with none of those files relocks
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the scratch caller's pin did not move (changed=$CHANGED)"; exit 1; }
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/bare.patch"
+          cat "$RUNNER_TEMP/bare.patch"
+          grep -q '^+.*uses: bats-lang/repository-prototype/.github/workflows/publish.yml@[0-9a-f]\{40\} # repository-prototype main ' "$RUNNER_TEMP/bare.patch" \
+            || { echo "::error::the pin line did not move"; exit 1; }
+          echo "the pin moved in a repository with no package.json, pnpm lockfile or Gradle wrapper"
+
+  # The previous relock (#545, area: relock hold): the scratch repository
+  # bats-lang/relock-scratch has an open pull request (#29) from the branch
+  # relock-hold/2026-10-01. With that prefix the run is held back: nothing is
+  # relocked (changed and patch are empty) and `held` is the pull request's
+  # number. With a prefix no open pull request has, the same run relocks as before.
+  hold:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      publish: 'false'
+      pull-requests-repository: bats-lang/relock-scratch
+      branch-prefix: relock-hold/
+
+  hold-none:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+      publish: 'false'
+      pull-requests-repository: bats-lang/relock-scratch
+      branch-prefix: relock-hold-none/
+
+  hold-check:
+    needs: [hold, hold-none]
+    runs-on: ubuntu-24.04
+    env:
+      HELD: ${{ needs.hold.outputs.held }}
+      HELD_CHANGED: ${{ needs.hold.outputs.changed }}
+      HELD_PATCH: ${{ needs.hold.outputs.patch }}
+      NONE_HELD: ${{ needs.hold-none.outputs.held }}
+      NONE_CHANGED: ${{ needs.hold-none.outputs.changed }}
+      NONE_PATCH: ${{ needs.hold-none.outputs.patch }}
+    steps:
+      - name: The open pull request holds the relock back, and none lets it go on
+        run: |
+          set -eu
+          [ "$HELD" = 29 ] || { echo "::error::held is '$HELD', expected 29 (relock-scratch#29, from relock-hold/2026-10-01)"; exit 1; }
+          [ -z "$HELD_CHANGED" ] && [ -z "$HELD_PATCH" ] \
+            || { echo "::error::a held run relocked (changed='$HELD_CHANGED', patch of ${#HELD_PATCH} characters)"; exit 1; }
+          [ -z "$NONE_HELD" ] || { echo "::error::held is '$NONE_HELD' with no open pull request of that prefix"; exit 1; }
+          [ "$NONE_CHANGED" = yes ] && [ -n "$NONE_PATCH" ] \
+            || { echo "::error::the run with no previous relock did not relock (changed='$NONE_CHANGED')"; exit 1; }
+          echo "held by relock-scratch#29, nothing relocked; with none open the relock went on (changed=yes)"
+
+  regenerate-check:
+    needs: regenerate
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.regenerate.outputs.changed }}
+      PATCH: ${{ needs.regenerate.outputs.patch }}
+      BODY: ${{ needs.regenerate.outputs.body }}
+    steps:
+      - name: The patch holds the derived file and the deletion, not the unlisted file
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the scratch caller's pin did not move (changed=$CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/g"
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/g/regenerate.patch"
+          printf '%s' "$BODY" | base64 -d > "$RUNNER_TEMP/g/regenerate.md"
+          cat "$RUNNER_TEMP/g/regenerate.patch"
+          patch=$RUNNER_TEMP/g/regenerate.patch
+          grep -Fxq 'diff --git a/tests/relock-pins/regenerate/derived.txt b/tests/relock-pins/regenerate/derived.txt' "$patch" \
+            || { echo "::error::the derived file is not in the patch"; exit 1; }
+          grep -Fxq 'diff --git a/tests/relock-pins/regenerate/stale.txt b/tests/relock-pins/regenerate/stale.txt' "$patch" \
+            && grep -Fxq 'deleted file mode 100644' "$patch" \
+            || { echo "::error::the deletion of the tracked file is not in the patch"; exit 1; }
+          if grep -Fq 'unlisted' "$patch"; then
+            echo "::error::a file the command wrote and did not list is in the patch"; exit 1
+          fi
+          if grep -Fq 'kept.txt' "$patch"; then
+            echo "::error::a file nobody touched is in the patch"; exit 1
+          fi
+          # the derived file is the moved pin line: the same added line is in the scratch caller's diff
+          line=$(awk '/^diff --git / { on = ($0 ~ /regenerate\/derived.txt/) } on && /^\+/ && !/^\+\+\+/ { print; exit }' "$patch")
+          [ -n "$line" ] || { echo "::error::the derived file holds no line"; exit 1; }
+          count=$(grep -Fxc -- "$line" "$patch")
+          # three: the derived file, and the scratch caller's two publish.yml lines, which both move to the one form
+          [ "$count" = 3 ] || { echo "::error::the derived line is in the patch $count times, expected 3 (the file and the scratch caller's two lines): $line"; exit 1; }
+          if grep -q 'regenerat' "$RUNNER_TEMP/g/regenerate.md"; then
+            echo "::error::the pull request's text mentions the command"; exit 1
+          fi
+          echo "the patch holds the derived file (the moved pin line) and the deletion, and not the unlisted file"
+
+  repin:
+    needs: [repin-compat, repin-moves, repin-nothing, repin-with-actions]
+    runs-on: ubuntu-24.04
+    env:
+      COMPAT_CHANGED: ${{ needs.repin-compat.outputs.changed }}
+      COMPAT_PATCH: ${{ needs.repin-compat.outputs.patch }}
+      COMPAT_BODY: ${{ needs.repin-compat.outputs.body }}
+      MOVES_CHANGED: ${{ needs.repin-moves.outputs.changed }}
+      MOVES_PATCH: ${{ needs.repin-moves.outputs.patch }}
+      MOVES_BODY: ${{ needs.repin-moves.outputs.body }}
+      NOTHING_CHANGED: ${{ needs.repin-nothing.outputs.changed }}
+      NOTHING_PATCH: ${{ needs.repin-nothing.outputs.patch }}
+      NOTHING_BODY: ${{ needs.repin-nothing.outputs.body }}
+      BOTH_BODY: ${{ needs.repin-with-actions.outputs.body }}
+    steps:
+      - name: A command that moves a file and writes a record, the patch holds the file and the body the record
+        run: |
+          set -eu
+          [ "$MOVES_CHANGED" = yes ] || { echo "::error::the moved fixture was not seen (changed=$MOVES_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/r"
+          printf '%s' "$MOVES_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/moves.patch"
+          printf '%s' "$MOVES_BODY" | base64 -d > "$RUNNER_TEMP/r/moves.md"
+          cat "$RUNNER_TEMP/r/moves.patch" "$RUNNER_TEMP/r/moves.md"
+          [ "$(grep -c '^diff --git' "$RUNNER_TEMP/r/moves.patch")" = 1 ] \
+            || { echo "::error::the patch is not the one file"; exit 1; }
+          grep -Fxq 'diff --git a/tests/relock-pins/repin/pin.txt b/tests/relock-pins/repin/pin.txt' "$RUNNER_TEMP/r/moves.patch" \
+            || { echo "::error::the patch does not name the fixture file"; exit 1; }
+          grep -Fxq -- '-old' "$RUNNER_TEMP/r/moves.patch" && grep -Fxq -- '+new' "$RUNNER_TEMP/r/moves.patch" \
+            || { echo "::error::the patch does not hold the change old to new"; exit 1; }
+          grep -Fxq '### Moved by the repin command' "$RUNNER_TEMP/r/moves.md" \
+            || { echo "::error::the body has no section for the repin records"; exit 1; }
+          grep -Fxq '| fixture | pin.txt | old | new | 8 days | moved |' "$RUNNER_TEMP/r/moves.md" \
+            || { echo "::error::the body does not list the record"; exit 1; }
+          echo "the patch holds the file's change and the body lists the record"
+
+      - name: The repin records follow the Actions section
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/r"
+          printf '%s' "$BOTH_BODY" | base64 -d > "$RUNNER_TEMP/r/both.md"
+          cat "$RUNNER_TEMP/r/both.md"
+          actions_line=$(grep -n '^### Actions$' "$RUNNER_TEMP/r/both.md" | cut -d: -f1)
+          repin_line=$(grep -n '^### Moved by the repin command$' "$RUNNER_TEMP/r/both.md" | cut -d: -f1)
+          [ -n "$actions_line" ] && [ -n "$repin_line" ] && [ "$actions_line" -lt "$repin_line" ] \
+            || { echo "::error::the sections are at lines '$actions_line' and '$repin_line', expected Actions first"; exit 1; }
+          echo "### Actions is at line $actions_line, the repin records at line $repin_line"
+
+      - name: A command that moves nothing, changed is no
+        run: |
+          set -eu
+          [ "$NOTHING_CHANGED" = no ] || { echo "::error::changed is '$NOTHING_CHANGED', the command moved nothing"; exit 1; }
+          [ -z "$NOTHING_PATCH" ] && [ -z "$NOTHING_BODY" ] \
+            || { echo "::error::a run that moved nothing handed on a change"; exit 1; }
+          echo "changed=no, no patch, no body"
+
+      - name: A caller with no repin input relocks as before
+        run: |
+          set -eu
+          [ "$COMPAT_CHANGED" = yes ] || { echo "::error::the scratch caller's pin did not move (changed=$COMPAT_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/r"
+          printf '%s' "$COMPAT_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/compat.patch"
+          printf '%s' "$COMPAT_BODY" | base64 -d > "$RUNNER_TEMP/r/compat.md"
+          grep -q '^+.*uses: bats-lang/repository-prototype/.github/workflows/publish.yml@[0-9a-f]\{40\} # repository-prototype main ' "$RUNNER_TEMP/r/compat.patch" \
+            || { echo "::error::the pin line did not move"; exit 1; }
+          if grep -q 'repin' "$RUNNER_TEMP/r/compat.patch" "$RUNNER_TEMP/r/compat.md"; then
+            echo "::error::a run with no repin input mentions repin"; exit 1
+          fi
+          echo "the pin moved, and neither the patch nor the body mentions repin"
+
+  repin-refusals:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+      # tools/repin, built from this checkout: the path rule is its paths-check and members-check
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+      - name: Build the pin mover
+        working-directory: tools/repin
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+      - name: The repin script refuses a write outside the paths, a link, a failure and a refused path
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/repin-refusals"
+          mkdir -p "$work"
+          # the script as relock-pins.yml has it, between its markers
+          awk '/# repin-check end/ { on = 0 } on { print } /# repin-check begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/check.sh"
+          [ -s "$work/check.sh" ] || { echo "::error::no repin-check script in relock-pins.yml"; exit 1; }
+          fixture=$PWD/tests/relock-pins/repin
+
+          # run_case NAME EXPECT COMMAND PATHS [MESSAGE]: the script in a fresh
+          # git repository holding the fixture, a tracked README and a .gitignore
+          run_case() {
+            name=$1; expect=$2; command=$3; paths=$4; message=${5:-}
+            repo="$work/$name/repo"
+            mkdir -p "$repo/fixture" "$work/$name/tmp"
+            cp "$fixture"/*.txt "$repo/fixture/"
+            printf 'readme\n' > "$repo/README"
+            printf 'build/\n' > "$repo/.gitignore"
+            git -C "$repo" init -q
+            git -C "$repo" add -A
+            git -C "$repo" -c user.name=t -c user.email=t@example.com commit -q -m fixture
+            status=0
+            (cd "$repo" && BATS_REPOSITORY="$GITHUB_WORKSPACE" RUNNER_TEMP="$work/$name/tmp" REPIN_COMMAND="$command" REPIN_PATHS="$paths" MAX_BYTES=1000000 bash "$work/check.sh") \
+              > "$work/$name/out" 2>&1 || status=$?
+            cat "$work/$name/out"
+            if [ "$expect" = ok ]; then
+              [ "$status" -eq 0 ] || { echo "::error::case $name: refused (status $status), expected it to pass"; exit 1; }
+              [ -s "$work/$name/tmp/repin/files.tar" ] || { echo "::error::case $name: no tar"; exit 1; }
+            else
+              [ "$status" -ne 0 ] || { echo "::error::case $name: passed, expected a refusal"; exit 1; }
+              [ ! -e "$work/$name/tmp/repin/files.tar" ] || { echo "::error::case $name: refused but a tar was made"; exit 1; }
+              if [ -n "$message" ]; then
+                grep -Fq -- "$message" "$work/$name/out" || { echo "::error::case $name: no message '$message'"; exit 1; }
+              fi
+            fi
+            echo "case $name: $expect"
+          }
+
+          move='printf "new\n" > fixture/pin.txt; printf "fixture\tpin.txt\told\tnew\t8\tmoved\n" >> "$REPIN_RECORDS"'
+          run_case moves ok "$move" fixture
+          tar -tf "$work/moves/tmp/repin/files.tar" | grep -Fxq fixture/pin.txt
+          grep -Fq 'fixture	pin.txt	old	new	8	moved' "$work/moves/tmp/repin/records"
+          run_case nothing ok ':' fixture
+          [ ! -s "$work/nothing/tmp/repin/records" ]
+          run_case outside-new fail 'echo x > outside.txt' fixture 'wrote outside repin-paths: outside.txt'
+          run_case outside-tracked fail 'echo x >> README' fixture 'wrote outside repin-paths: README'
+          run_case outside-deleted fail 'rm README' fixture 'wrote outside repin-paths: README'
+          run_case outside-ignored fail 'mkdir build; echo x > build/x' fixture 'wrote outside repin-paths: build/'
+          run_case sibling fail 'echo x > fixture-two' fixture 'wrote outside repin-paths: fixture-two'
+          run_case link-inside fail 'ln -s /etc/passwd fixture/link' fixture 'holds something that is not a regular file or a directory'
+          run_case link-path fail 'rm fixture/pin.txt; ln -s other.txt fixture/pin.txt' fixture/pin.txt 'is a link'
+          run_case fails fail 'exit 3' fixture
+          run_case writes-then-fails fail 'echo x > fixture/pin.txt; exit 3' fixture
+          run_case path-gone fail 'rm -r fixture' fixture 'left no fixture'
+          run_case records-removed fail 'rm "$REPIN_RECORDS"' fixture 'removed or replaced the file REPIN_RECORDS'
+          run_case no-paths fail ':' '' 'without repin-paths'
+          run_case path-dotdot fail ':' '../x' 'path that is refused: ../x'
+          run_case path-github fail ':' '.github' 'path that is refused: .github'
+          run_case path-git-deep fail ':' 'fixture/.GIT' 'path that is refused: fixture/.GIT'
+          run_case path-absolute fail ':' '/etc' 'path that is refused: /etc'
+          run_case path-dash fail ':' '-fixture' 'path that is refused: -fixture'
+
+  repin-take:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+      # tools/repin, built from this checkout: the path rule is its paths-check and members-check
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+      - name: Build the pin mover
+        working-directory: tools/repin
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+      - name: The relock job takes the repinned files as data and refuses what is not
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/repin-take"
+          mkdir -p "$work"
+          # the script as relock-pins.yml has it, between its markers
+          awk '/# repin-take end/ { on = 0 } on { sub(/^ {10}/, ""); print } /# repin-take begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/take.sh"
+          [ -s "$work/take.sh" ] || { echo "::error::no repin-take script in relock-pins.yml"; exit 1; }
+          # take_case NAME EXPECT MEMBERS: a tar made by $work/make.py from MEMBERS
+          # (kind:name, kind file, dir, link, device) is taken in a checkout of the fixture
+          cat > "$work/make.py" <<'MAKE'
+          import io, sys, tarfile
+          with tarfile.open(sys.argv[1], 'w') as archive:
+              for spec in sys.argv[2:]:
+                  kind, name = spec.split(':', 1)
+                  member = tarfile.TarInfo(name)
+                  if kind == 'dir':
+                      member.type = tarfile.DIRTYPE
+                      member.mode = 0o755
+                      archive.addfile(member)
+                  elif kind == 'link':
+                      member.type = tarfile.SYMTYPE
+                      member.linkname = '/etc/passwd'
+                      archive.addfile(member)
+                  elif kind == 'device':
+                      member.type = tarfile.CHRTYPE
+                      archive.addfile(member)
+                  else:
+                      data = b'new\n'
+                      member.size = len(data)
+                      member.mode = 0o644
+                      archive.addfile(member, io.BytesIO(data))
+          MAKE
+          take_case() {
+            name=$1; expect=$2; cap=$3; paths=$4; shift 4
+            mkdir -p "$work/$name/checkout/tests/relock-pins/repin" "$work/$name/tmp/repin"
+            cp tests/relock-pins/repin/*.txt "$work/$name/checkout/tests/relock-pins/repin/"
+            python3 -I "$work/make.py" "$work/$name/tmp/repin/files.tar" "$@"
+            status=0
+            (cd "$work/$name/checkout" && BATS_REPOSITORY="$GITHUB_WORKSPACE" REPIN="$GITHUB_WORKSPACE/tools/repin/dist/debug/repin" RUNNER_TEMP="$work/$name/tmp" REPIN_PATHS="$paths" REPIN_MAX_BYTES="$cap" bash "$work/take.sh") \
+              > "$work/$name/out" 2>&1 || status=$?
+            cat "$work/$name/out"
+            if [ "$expect" = ok ]; then
+              [ "$status" -eq 0 ] || { echo "::error::take case $name: refused, expected it to pass"; exit 1; }
+            else
+              [ "$status" -ne 0 ] || { echo "::error::take case $name: taken, expected a refusal"; exit 1; }
+              grep -Fq '::error::' "$work/$name/out" || { echo "::error::take case $name: no message"; exit 1; }
+              # a refused tar leaves the checkout's files as they were
+              [ "$(cat "$work/$name/checkout/tests/relock-pins/repin/pin.txt")" = old ] \
+                || { echo "::error::take case $name: refused but the file changed"; exit 1; }
+            fi
+            echo "take case $name: $expect"
+          }
+          paths=tests/relock-pins/repin
+          good="dir:tests/relock-pins/repin file:tests/relock-pins/repin/pin.txt file:tests/relock-pins/repin/other.txt"
+          take_case good ok 1000 "$paths" $good
+          [ "$(cat "$work/good/checkout/tests/relock-pins/repin/pin.txt")" = new ]
+          take_case link fail 1000 "$paths" $good link:tests/relock-pins/repin/link
+          take_case device fail 1000 "$paths" $good device:tests/relock-pins/repin/device
+          take_case outside fail 1000 "$paths" $good file:tests/relock-pins/outside.txt
+          take_case sibling fail 1000 "$paths" $good file:tests/relock-pins/repin-two/x.txt
+          take_case dotdot fail 1000 "$paths" $good file:tests/relock-pins/repin/../../x.txt
+          take_case github fail 1000 "$paths" $good file:tests/relock-pins/repin/.github/x.txt
+          take_case over-cap fail 6 "$paths" $good
+          take_case path-missing fail 1000 "$(printf 'tests/relock-pins/repin\ntests/relock-pins/gone')" $good
+          take_case path-refused fail 1000 ".github" dir:.github
+
+  # The npm dependencies (#415, area: repin npm): the fixture project locks
+  # semver 7.0.0 under ^7.0.0 and uuid 8.3.2 under ~8.3.2 with the repository's
+  # pinned pnpm (12.9.1, through corepack, Node by the fixture's .nvmrc). At the
+  # fixed time `npm-now` semver moves to 7.8.5, the newest 7.x published 7 days
+  # before it, and uuid's newer major does not move. `npm-current` is a fixture
+  # whose dependencies are all at the end of their ranges: no pull request.
+  npm:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-now: '1792800000'
+      npm-node-version-file: tests/relock-pins/npm/project/.nvmrc
+      npm-ignore: |
+        tests/relock-pins/npm/current
+        tests/relock-pins/npm/npm-project
+      gradle-ignore: tests/relock-pins/gradle
+      publish: 'false'
+      branch-prefix: relock-test-npm/
+
+  npm-current:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-now: '1792800000'
+      npm-node-version-file: tests/relock-pins/npm/current/.nvmrc
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/npm-project
+      gradle-ignore: tests/relock-pins/gradle
+      publish: 'false'
+      branch-prefix: relock-test-npm-current/
+
+  # The repository that hosts relock-pins.yml (area: relock own repository,
+  # repository-prototype#452): with the template's no inputs, its own relock
+  # must leave the fixtures of the npm and Gradle tests alone. This call gives
+  # neither ignore input and keeps the default hosting repository; the checkout
+  # holds the outdated fixtures (npm/project, gradle/project), so a patch that
+  # names one of their files is the defect. `npm` and `gradle` above are the
+  # other side: a foreign caller with the same paths moves them.
+  # The caller's workflow files brought back to the templates (#899, area: relock refresh): the fixture
+  # tests/relock-pins/refresh holds a text-lint.yml in the old form of its template (on
+  # pull_request_target) and a bespoke own.yml; the relock must hand on the patch that rewrites the first
+  # to the current template with the file's own commit and comment, and leave the second alone. In the
+  # hosting repository the tool is the checkout's own tools/pin-audit, which the pull request changes;
+  # in a caller's it is the package repository's newest
+  refresh:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/refresh/.github/workflows
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      publish: 'false'
+      branch-prefix: relock-test-refresh/
+
+  refresh-check:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    env:
+      REFRESH_CHANGED: ${{ needs.refresh.outputs.changed }}
+      REFRESH_PATCH: ${{ needs.refresh.outputs.patch }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: The patch is the expected one
+        run: |
+          set -eu
+          [ "$REFRESH_CHANGED" = yes ] || { echo "::error::the old form was not rewritten (changed=$REFRESH_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/r"
+          # a stopgap: the decoding and the comparison move into a tested tool (repository-prototype#906)
+          printf '%s' "$REFRESH_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/refresh.patch"
+          cat "$RUNNER_TEMP/r/refresh.patch"
+          cmp "$RUNNER_TEMP/r/refresh.patch" tests/relock-pins/refresh/expected.patch \
+            || { echo "::error::the patch is not the expected one"; diff tests/relock-pins/refresh/expected.patch "$RUNNER_TEMP/r/refresh.patch" || true; exit 1; }
+          echo "the old form is rewritten to the template and the bespoke file is left alone"
+
+  fixtures-own:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      # the scratch caller's outdated pins are this run's own: it is not vacuous when they move
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml
+        bats-lang/bats/.github/actions/setup
+      pin-copies: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml source-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml tools-ref
+      npm-now: '1792800000'
+      npm-node-version-file: tests/relock-pins/npm/project/.nvmrc
+      gradle-now: '1792843200'
+      gradle-java-version-file: tests/relock-pins/gradle/project/.java-version
+      publish: 'false'
+      branch-prefix: relock-test-own/
+
+  fixtures-own-check:
+    needs: fixtures-own
+    runs-on: ubuntu-24.04
+    env:
+      OWN_CHANGED: ${{ needs.fixtures-own.outputs.changed }}
+      OWN_PATCH: ${{ needs.fixtures-own.outputs.patch }}
+      OWN_BODY: ${{ needs.fixtures-own.outputs.body }}
+    steps:
+      - name: The fixtures of the npm and Gradle tests are left alone
+        run: |
+          set -eu
+          [ "$OWN_CHANGED" = yes ] || { echo "::error::the scratch caller's pins did not move (changed=$OWN_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/o"
+          printf '%s' "$OWN_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/o/own.patch"
+          printf '%s' "$OWN_BODY" | base64 -d > "$RUNNER_TEMP/o/own.md"
+          grep '^diff --git' "$RUNNER_TEMP/o/own.patch"
+          if grep -E '^diff --git a/tests/relock-pins/(npm|gradle)/' "$RUNNER_TEMP/o/own.patch"; then
+            echo "::error::the relock of the hosting repository moved a fixture of its own tests"; exit 1
+          fi
+          if grep -E '^### (npm|Gradle)' "$RUNNER_TEMP/o/own.md"; then
+            echo "::error::the body lists a move of an npm or Gradle fixture"; exit 1
+          fi
+          grep -Fxq 'diff --git a/tests/relock-pins/workflows/scratch-caller.yml b/tests/relock-pins/workflows/scratch-caller.yml' "$RUNNER_TEMP/o/own.patch" \
+            || { echo "::error::the scratch caller's pins are not in the patch: the run did not relock"; exit 1; }
+          echo "the hosting repository's relock left the npm and Gradle fixtures alone"
+
+  npm-check:
+    needs: [relock, npm, npm-current]
+    runs-on: ubuntu-24.04
+    env:
+      MOVES_CHANGED: ${{ needs.npm.outputs.changed }}
+      MOVES_PATCH: ${{ needs.npm.outputs.patch }}
+      MOVES_BODY: ${{ needs.npm.outputs.body }}
+      CURRENT_CHANGED: ${{ needs.npm-current.outputs.changed }}
+      CURRENT_PATCH: ${{ needs.npm-current.outputs.patch }}
+      CURRENT_BODY: ${{ needs.npm-current.outputs.body }}
+      COMPAT_BODY: ${{ needs.relock.outputs.body }}
+    steps:
+      - name: The in-range dependency and its lock moved, the major did not
+        run: |
+          set -eu
+          [ "$MOVES_CHANGED" = yes ] || { echo "::error::the in-range dependency did not move (changed=$MOVES_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/n"
+          printf '%s' "$MOVES_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/n/moves.patch"
+          printf '%s' "$MOVES_BODY" | base64 -d > "$RUNNER_TEMP/n/moves.md"
+          cat "$RUNNER_TEMP/n/moves.patch" "$RUNNER_TEMP/n/moves.md"
+          # the files of the patch are the fixture's package.json and lock, and nothing else
+          files=$(grep '^diff --git' "$RUNNER_TEMP/n/moves.patch" | sort | tr '\n' ' ')
+          [ "$files" = "diff --git a/tests/relock-pins/npm/project/package.json b/tests/relock-pins/npm/project/package.json diff --git a/tests/relock-pins/npm/project/pnpm-lock.yaml b/tests/relock-pins/npm/project/pnpm-lock.yaml " ] \
+            || { echo "::error::the patch holds other files: $files"; exit 1; }
+          grep -Fxq -- '+    "semver": "^7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          grep -Fxq -- '-        version: 7.0.0' "$RUNNER_TEMP/n/moves.patch"
+          grep -Fxq -- '+        version: 7.8.5' "$RUNNER_TEMP/n/moves.patch"
+          if grep -q '^[-+].*uuid' "$RUNNER_TEMP/n/moves.patch"; then
+            echo "::error::uuid changed in the patch"; exit 1
+          fi
+          # the section lists the move with old, new and release age, and the major's row is not a move
+          grep -Fxq -- '### npm' "$RUNNER_TEMP/n/moves.md"
+          grep -Fxq -- '| npm | semver | 7.0.0 | 7.8.5 | 126 days | moved |' "$RUNNER_TEMP/n/moves.md"
+          grep -E -- '^\| npm \| uuid \| 8\.3\.2 \| ' "$RUNNER_TEMP/n/moves.md" > "$RUNNER_TEMP/n/uuid.row"
+          [ "$(wc -l < "$RUNNER_TEMP/n/uuid.row")" -eq 1 ]
+          if grep -q '| moved |$' "$RUNNER_TEMP/n/uuid.row"; then
+            echo "::error::the newer major of uuid moved"; exit 1
+          fi
+          cat "$RUNNER_TEMP/n/uuid.row"
+          echo "semver moved in package.json and the lock; uuid did not"
+
+      - name: A fixture whose dependencies are all current opens nothing
+        run: |
+          set -eu
+          [ "$CURRENT_CHANGED" = no ] || { echo "::error::changed is $CURRENT_CHANGED for a fixture with every dependency current"; exit 1; }
+          [ -z "$CURRENT_PATCH" ] && [ -z "$CURRENT_BODY" ] \
+            || { echo "::error::a patch or a body was handed on"; exit 1; }
+          echo "no change, no patch, no body"
+
+      - name: A caller that ignores the npm fixtures has no npm section
+        run: |
+          set -eu
+          printf '%s' "$COMPAT_BODY" | base64 -d > "$RUNNER_TEMP/compat.md"
+          if grep -q '^### npm' "$RUNNER_TEMP/compat.md"; then
+            echo "::error::an npm section where no npm project is looked at"; exit 1
+          fi
+          echo "no npm section"
+
+  # A directory with a package-lock.json (#771, area: repin npm): npm's lock,
+  # no pnpm. At `npm-now` semver moves to 7.8.5 in package.json and the lock,
+  # and uuid's newer major does not move.
+  npm-lock:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-now: '1792800000'
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/current
+      gradle-ignore: tests/relock-pins/gradle
+      publish: 'false'
+      branch-prefix: relock-test-npm-lock/
+
+  npm-lock-check:
+    needs: npm-lock
+    runs-on: ubuntu-24.04
+    env:
+      LOCK_CHANGED: ${{ needs.npm-lock.outputs.changed }}
+      LOCK_PATCH: ${{ needs.npm-lock.outputs.patch }}
+      LOCK_BODY: ${{ needs.npm-lock.outputs.body }}
+    steps:
+      - name: The in-range dependency moved in package.json and package-lock.json, the major did not
+        run: |
+          set -eu
+          [ "$LOCK_CHANGED" = yes ] || { echo "::error::the in-range dependency did not move (changed=$LOCK_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/n"
+          printf '%s' "$LOCK_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/n/moves.patch"
+          printf '%s' "$LOCK_BODY" | base64 -d > "$RUNNER_TEMP/n/moves.md"
+          cat "$RUNNER_TEMP/n/moves.patch" "$RUNNER_TEMP/n/moves.md"
+          files=$(grep '^diff --git' "$RUNNER_TEMP/n/moves.patch" | sort | tr '\n' ' ')
+          [ "$files" = "diff --git a/tests/relock-pins/npm/npm-project/package-lock.json b/tests/relock-pins/npm/npm-project/package-lock.json diff --git a/tests/relock-pins/npm/npm-project/package.json b/tests/relock-pins/npm/npm-project/package.json " ] \
+            || { echo "::error::the patch holds other files: $files"; exit 1; }
+          grep -Fxq -- '+    "semver": "^7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          grep -Fxq -- '+      "version": "7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          if grep -q '^[-+].*uuid' "$RUNNER_TEMP/n/moves.patch"; then
+            echo "::error::uuid changed in the patch"; exit 1
+          fi
+          grep -Fxq -- '| npm | semver | 7.0.0 | 7.8.5 | 126 days | moved |' "$RUNNER_TEMP/n/moves.md"
+          grep -E -- '^\| npm \| uuid \| 8\.3\.2 \| .*major, not moved' "$RUNNER_TEMP/n/moves.md"
+
+  # The Gradle wrapper (#416, area: repin gradle): the fixture project holds
+  # Gradle 8.5 under a JDK 17 (its .java-version); at the fixed time
+  # `gradle-now` the newest stable 8.x at least 7 days old is 8.14.6, and the
+  # newest release of the next major is not a target. `gradle-current` holds
+  # 8.14.6 already: nothing moves, so no pull request.
+  gradle:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-ignore: tests/relock-pins/npm
+      gradle-now: '1792843200'
+      gradle-java-version-file: tests/relock-pins/gradle/project/.java-version
+      gradle-ignore: tests/relock-pins/gradle/current
+      publish: 'false'
+      branch-prefix: relock-test-gradle/
+
+  gradle-current:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-ignore: tests/relock-pins/npm
+      gradle-now: '1792843200'
+      gradle-java-version-file: tests/relock-pins/gradle/current/.java-version
+      gradle-ignore: tests/relock-pins/gradle/project
+      publish: 'false'
+      branch-prefix: relock-test-gradle-current/
+
+  gradle-check:
+    needs: [relock, gradle, gradle-current]
+    runs-on: ubuntu-24.04
+    env:
+      MOVES_CHANGED: ${{ needs.gradle.outputs.changed }}
+      MOVES_PATCH: ${{ needs.gradle.outputs.patch }}
+      MOVES_PATCH_PART_2: ${{ needs.gradle.outputs.patch-part-2 }}
+      MOVES_PATCH_PART_3: ${{ needs.gradle.outputs.patch-part-3 }}
+      MOVES_PATCH_PART_4: ${{ needs.gradle.outputs.patch-part-4 }}
+      MOVES_PATCH_PART_5: ${{ needs.gradle.outputs.patch-part-5 }}
+      MOVES_PATCH_PART_6: ${{ needs.gradle.outputs.patch-part-6 }}
+      MOVES_PATCH_PART_7: ${{ needs.gradle.outputs.patch-part-7 }}
+      MOVES_PATCH_PART_8: ${{ needs.gradle.outputs.patch-part-8 }}
+      MOVES_BODY: ${{ needs.gradle.outputs.body }}
+      CURRENT_CHANGED: ${{ needs.gradle-current.outputs.changed }}
+      CURRENT_PATCH: ${{ needs.gradle-current.outputs.patch }}
+      CURRENT_BODY: ${{ needs.gradle-current.outputs.body }}
+      COMPAT_BODY: ${{ needs.relock.outputs.body }}
+    steps:
+      - name: The wrapper moved to the newest stable release of its major, with the published checksum
+        run: |
+          set -eu
+          [ "$MOVES_CHANGED" = yes ] || { echo "::error::the wrapper did not move (changed=$MOVES_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/g"
+          # the patch is longer than one output: the pieces, in order
+          {
+            printf '%s' "$MOVES_PATCH"
+            printf '%s' "$MOVES_PATCH_PART_2$MOVES_PATCH_PART_3$MOVES_PATCH_PART_4$MOVES_PATCH_PART_5$MOVES_PATCH_PART_6$MOVES_PATCH_PART_7$MOVES_PATCH_PART_8"
+          } | base64 -d | gunzip > "$RUNNER_TEMP/g/moves.patch"
+          printf '%s' "$MOVES_BODY" | base64 -d > "$RUNNER_TEMP/g/moves.md"
+          echo "the first piece of the patch is ${#MOVES_PATCH} characters, the second ${#MOVES_PATCH_PART_2}"
+          [ -n "$MOVES_PATCH_PART_2" ] || { echo "::error::the wrapper's patch fits one piece: the pieces are not exercised"; exit 1; }
+          grep -E '^(diff --git|[-+]distribution|GIT binary patch)' "$RUNNER_TEMP/g/moves.patch"
+          cat "$RUNNER_TEMP/g/moves.md"
+          # the patch holds this project's wrapper files, and nothing else
+          files=$(grep '^diff --git' "$RUNNER_TEMP/g/moves.patch" | sort | tr '\n' ' ')
+          want="diff --git a/tests/relock-pins/gradle/project/gradle/wrapper/gradle-wrapper.jar b/tests/relock-pins/gradle/project/gradle/wrapper/gradle-wrapper.jar diff --git a/tests/relock-pins/gradle/project/gradle/wrapper/gradle-wrapper.properties b/tests/relock-pins/gradle/project/gradle/wrapper/gradle-wrapper.properties diff --git a/tests/relock-pins/gradle/project/gradlew b/tests/relock-pins/gradle/project/gradlew diff --git a/tests/relock-pins/gradle/project/gradlew.bat b/tests/relock-pins/gradle/project/gradlew.bat "
+          [ "$files" = "$want" ] || { echo "::error::the patch holds other files: $files"; exit 1; }
+          grep -Fxq -- '-distributionUrl=https\://services.gradle.org/distributions/gradle-8.5-bin.zip' "$RUNNER_TEMP/g/moves.patch"
+          grep -Fxq -- '+distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.6-bin.zip' "$RUNNER_TEMP/g/moves.patch"
+          # the checksum in the patch is the body of the published .sha256 of the version
+          published=$(curl -fsSL --retry 3 --retry-delay 5 https://services.gradle.org/distributions/gradle-8.14.6-bin.zip.sha256)
+          echo "published: $published"
+          grep -Fxq -- "+distributionSha256Sum=$published" "$RUNNER_TEMP/g/moves.patch" \
+            || { echo "::error::distributionSha256Sum is not the published checksum"; exit 1; }
+          echo "distributionSha256Sum equals the published .sha256 body"
+          # the jar and the scripts were rewritten by Gradle 8.14.6
+          grep -q '^GIT binary patch' "$RUNNER_TEMP/g/moves.patch"
+          grep -Fxq -- '+# SPDX-License-Identifier: Apache-2.0' "$RUNNER_TEMP/g/moves.patch"
+          # the section lists the move with old, new and release age, and the major's row is not a move
+          grep -Fxq -- '### Gradle' "$RUNNER_TEMP/g/moves.md"
+          grep -Fxq -- '| gradle | gradle | 8.5 | 8.14.6 | 16 days | moved |' "$RUNNER_TEMP/g/moves.md"
+          grep -E -- '^\| gradle \| gradle \| 8\.5 \| [0-9.]+ \| [0-9]+ days? \| major, not moved \|$' "$RUNNER_TEMP/g/moves.md"
+          echo "the wrapper moved to 8.14.6 with the published checksum; the next major did not"
+
+      - name: A fixture that already holds the newest of its major opens nothing
+        run: |
+          set -eu
+          [ "$CURRENT_CHANGED" = no ] || { echo "::error::changed is $CURRENT_CHANGED for a wrapper that is current"; exit 1; }
+          [ -z "$CURRENT_PATCH" ] && [ -z "$CURRENT_BODY" ] \
+            || { echo "::error::a patch or a body was handed on"; exit 1; }
+          echo "no change, no patch, no body"
+
+      - name: A caller that ignores the Gradle fixtures has no Gradle section
+        run: |
+          set -eu
+          printf '%s' "$COMPAT_BODY" | base64 -d > "$RUNNER_TEMP/compat.md"
+          if grep -q '^### Gradle' "$RUNNER_TEMP/compat.md"; then
+            echo "::error::a Gradle section where no wrapper is looked at"; exit 1
+          fi
+          echo "no Gradle section"

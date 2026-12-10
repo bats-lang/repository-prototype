@@ -1,0 +1,135 @@
+# The form of a pull request body, one lint for every repository of the organisation
+# (bats-lang/repository-prototype#487, keyword: text-lint). A repository's
+# .github/workflows/text-lint.yml is only a caller of this workflow, by commit (#269):
+#
+#   name: text-lint
+#   on:
+#     pull_request:
+#       types: [opened, edited, synchronize, reopened]
+#   permissions:
+#     contents: read
+#     statuses: write
+#   jobs:
+#     text-lint:
+#       uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@<commit> # <version>
+#       with:
+#         tools-ref: <the same commit>
+#
+# What it does: builds tools/text-lint of this repository at tools-ref (a reusable workflow
+# cannot read its own ref, so the caller repeats the commit; relock-pins.yml's pin-copies
+# keeps them equal), runs `text_lint event` on the event's file, and posts the commit
+# status `text-lint` on the pull request's head: success when the body is in form (the
+# rows are in tools/text-lint/src/lint.bats), failure with the first finding as its
+# description, success saying exempt for a relock/ branch and for a bot's pull request.
+# The findings are all printed in the log of the run. It is not a required check: it reports.
+#
+# Called on: pull_request (a reusable workflow names the event of its callers so, which
+# gates a change of it: tools/text-lint/gated-triggers.txt, keyword: text-lint gated). A caller
+# still on the old event, which GitHub blocks in public repositories since 2026-12-02, starts no
+# run until its relock moves it to the template (#879, #876).
+#
+# The row scratch-run (bats-lang/repository-prototype#509, keyword: text-lint gated): a pull
+# request that changes a workflow the default branch runs (pull_request_target and the other
+# events of tools/text-lint/gated-triggers.txt) has no run of that change before it merges, so
+# its body must cite a job of the change in bats-lang/relock-scratch. The lint reads two more
+# files for it: the patches of the workflow files the pull request changes (`text_lint changes`,
+# tools/text-lint/src/changes.bats and its test on planted repositories, #915: git's diff from the
+# merge base of the base commit and the pull request's head, both checked out below, so no API call
+# can fail for server load: the pull request files API computes a patch on demand and answers HTTP
+# 500 under load, #803) and a checkout of the base commit as data (never run), where the trigger of
+# a changed file is read. The diff holds only the files under .github/workflows/, so it stays
+# small on a large pull request.
+#
+# The tools are this repository at tools-ref, never the pull request's: the caller names a
+# pinned commit or its base commit. The pull request's text reaches the tool in the event's file
+# only, never through a shell; the pull request's head is checked out as data (its history, for
+# the diff of its workflow files), never run. On pull_request the token of a fork's pull request
+# is read-only, so its status is not posted. The caller's permissions key raises a Dependabot
+# run's token, and this file posts its status (bats-lang/relock-scratch#104, run 48369577811).
+# A newer edit of the same pull request cancels the older run, so the last body decides.
+name: text-lint-check
+
+on:
+  workflow_call:
+    inputs:
+      tools-ref:
+        description: The full commit SHA of bats-lang/repository-prototype this workflow is called at.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: text-lint-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: bats-lang/repository-prototype
+          ref: ${{ inputs.tools-ref }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      # bats's setup action, pinned by commit as tools-test.yml does: the compiler and the
+      # package repository at the commits of .github/bats-version and .github/repository-version
+      # of the checkout above. The tool's lock names packages newer than that commit, so its
+      # packages are fetched from this checkout (--repository below).
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+          commit: ${{ inputs.tools-ref }}
+
+      - name: Build the lint
+        working-directory: tools/text-lint
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      # The base commit of the repository the pull request is for, only to be read: the copy of a
+      # changed workflow that is there is the file the default branch runs (data, never run).
+      - name: Check out the base commit as data
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The pull request's head as data too, from the base repository's ref for it (a fork's head
+      # is there as well), with its history so that the merge base of the two is known. Neither
+      # checkout is sparse: a sparse checkout is a partial clone, whose blobs git would fetch
+      # at diff time with no credentials (persist-credentials is false), which fails on a
+      # private repository.
+      - name: Check out the pull request head as data
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ github.repository }}
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The head checkout and the changes file are read from base (git -C base), as the tool says.
+      - name: List the workflow files the pull request changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: tools/text-lint/dist/debug/text_lint changes base ../head "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/changes.diff"
+
+      - name: Lint the pull request body
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: tools/text-lint/dist/debug/text_lint event "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/status.json" "$RUN_URL" tools/text-lint/phrases.txt "$RUNNER_TEMP/changes.diff" base tools/text-lint/gated-triggers.txt
+
+      - name: Set the commit status text-lint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --input "$RUNNER_TEMP/status.json"

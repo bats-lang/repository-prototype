@@ -1,0 +1,185 @@
+# Runs the tests of this repository's own tools (#396): `bats test` of the pin
+# audit (tools/pin-audit, planted git repositories), of the relock's pin mover
+# (tools/repin, #410 and #411: the age rule, the table, the action pins), of the pull request body
+# lint (tools/text-lint, #487: the checks of the form on fixture bodies and events), of the removed-input
+# check (tools/input-overlap, #544: the inputs of an action and a reusable workflow), of the program that
+# adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories), of the program that
+# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh) and of the script that
+# verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
+# planted git repositories, with a stand-in bats). Each test package is built
+# first, since its tests run the binaries it builds. Last, the two checks of
+# #940 (keyword: text-lint review) on the bats the pull request adds: the diff
+# that git writes, then text_lint reporting on it (check 2: a default arm or a
+# case or case- of a match of constructors, a copied definition) and text_lint
+# mutants on it (check 1: an added arm whose change no test fails).
+name: tools test
+
+on:
+  pull_request:
+    paths:
+      - 'tools/**'
+      - 'tests/verify-archives/**'
+      - 'scripts/verify-archives.sh'
+      - '.github/workflows/tools-test.yml'
+      - '.github/workflows/supersede-check.yml'
+      - '.github/bats-version'
+      - '.github/repository-version'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+
+      # bats's setup action, pinned by commit as verify.yml does: the compiler built
+      # from the bootstrap C of the commit named, ATS2 installed by `bats ats2
+      # install` (SHA-256 checked), and a package repository at the commit named.
+      # The two commits are the pin files .github/bats-version and .github/repository-version, which the
+      # daily relock moves (#448). The tools'
+      # locks name packages newer than that commit, so the packages are fetched from
+      # this checkout, which is the repository itself (--repository below).
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+
+      - name: Build the pin audit and its stand-in gh
+        working-directory: tools/pin-audit
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      # The allowlist and the templates of this checkout, read as every repository's canonical-files job reads
+      # the default branch's (#917, keyword: canonical-files): an empty list of changes, so only they are
+      # judged, and a line the entry parser refuses fails here, before it merges.
+      - name: Check the allowlist and the templates as canonical-files reads them
+        run: tools/pin-audit/dist/debug/pin_audit --check repository-prototype "$GITHUB_WORKSPACE" /dev/null
+
+      - name: Test the pin audit
+        working-directory: tools/pin-audit
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Build the relock's pin mover
+        working-directory: tools/repin
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the relock's pin mover
+        working-directory: tools/repin
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      # The matrix of canonical-files-recheck (#853): every page of the search, 250 open pull requests on three
+      # pages (100, 100, 50) as gh api --paginate --slurp writes them, none, one more than a matrix holds, and each
+      # list that is not complete (incomplete_results, pages that disagree on total_count, fewer listed than counted).
+      - name: Test the list of pull requests of canonical-files-recheck
+        run: |
+          pages() { jq -n --argjson count "$1" '[range(0; $count; 100) as $first | {total_count: $count, incomplete_results: false, items: [range($first; ([$first + 100, $count] | min)) | {number: ., repository_url: "https://api.github.com/repos/bats-lang/repository-\(. % 7)"}]}]'; }
+          refuses() { jq -r -f tools/recheck-list/pulls.jq 2> "$RUNNER_TEMP/refusal.err" && { echo "::error::$1 was listed"; exit 1; }; cat "$RUNNER_TEMP/refusal.err"; sed 's/^jq: error (at <stdin>:[0-9]*): //' "$RUNNER_TEMP/refusal.err" | grep -qxF "$2" || { echo "::error::the refusal of $1 does not say why"; exit 1; }; }
+          pages 250 | jq -r -f tools/recheck-list/pulls.jq > "$RUNNER_TEMP/pulls-250.txt"
+          cat "$RUNNER_TEMP/pulls-250.txt" | cut -c 1-200
+          jq -R -e 'ltrimstr("pulls=") | fromjson | (length == 250) and (.[0].number == 0) and (.[249].number == 249) and (.[249].name == "repository-4")' "$RUNNER_TEMP/pulls-250.txt" || { echo "::error::the list of 250 pull requests is not all of them in order"; exit 1; }
+          echo '[{"total_count": 0, "incomplete_results": false, "items": []}]' | jq -r -f tools/recheck-list/pulls.jq | grep -qx 'pulls=\[\]' || { echo "::error::no open pull request is not the empty list"; exit 1; }
+          pages 257 | refuses "257 pull requests" '257 open pull requests, and a matrix has at most 256 entries'
+          pages 250 | jq '.[1].incomplete_results = true' | refuses "an incomplete search" 'the search answered incomplete_results true: run again'
+          pages 250 | jq '.[2].total_count = 251' | refuses "pages that disagree" 'the pages of the search disagree on total_count (250, 251): run again'
+          pages 250 | jq '.[2].items |= .[1:]' | refuses "a short last page" 'the pages list 249 pull requests and the search counts 250: run again'
+
+      - name: Build the pull request body lint
+        working-directory: tools/text-lint
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the pull request body lint
+        working-directory: tools/text-lint
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Build the removed-input check
+        working-directory: tools/input-overlap
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the removed-input check
+        working-directory: tools/input-overlap
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      # adopt (#607) runs the pin audit and the pull request body lint on what it wrote, so both are built above.
+      - name: Build the template adoption program and its stand-in gh
+        working-directory: tools/adopt
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the template adoption program
+        working-directory: tools/adopt
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Build the supersede program and its stand-in gh
+        working-directory: tools/supersede
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the supersede program
+        working-directory: tools/supersede
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Build the verify-archives test and its stand-in bats
+        working-directory: tests/verify-archives
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test verify-archives.sh
+        working-directory: tests/verify-archives
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
+
+      # #940 (keyword: text-lint review). Last in the job: mutants rebuilds each
+      # tool it changes, so a step after it would run the binary of its last change.
+      # The pull request's changes, from its base (fetch-depth 2: HEAD^1 is the base).
+      - name: Write the pull request's changes
+        run: git diff -U0 --output="$RUNNER_TEMP/changes.diff" HEAD^1 HEAD
+
+      - name: Check the failure reporting of the changes (check 2)
+        run: tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
+
+      - name: Check that a test needs each changed arm (check 1)
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
+
+  # The reusable workflow of #520 called as a caller calls it (by path here, by commit elsewhere), for a
+  # requested group that has no run of tools-test.yml: it checks out, sets up bats, builds supersede and
+  # runs it with the token, and prints that no run was found and nothing is cancelled.
+  supersede-wiring:
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/supersede-check.yml
+    with:
+      tools-ref: ${{ github.sha }}
+      workflow: tools-test.yml
+      queue-ref: refs/heads/gh-readonly-queue/main/pr-1-0000000000000000000000000000000000000000
+      group-sha: '0000000000000000000000000000000000000000'
