@@ -870,6 +870,18 @@ fn test_evidence_block_faults_each_have_their_finding (): bool =
   _fixture_is("tests/bodies/fail-evidence-faults.md", _head(), _test_phrases(), 5,
     "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\nPR body:18: Evidence block not produced by `pitboss expand <template>`: it does not end with a fence of the backticks it opens with (expand)\nPR body:23: Evidence block not produced by `pitboss expand <template>`: its first line is not $ <command> (expand)\nPR body:28: Evidence block not produced by `pitboss expand <template>`: its contents do not have the sha256 its fence names (expand)\nPR body:33: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
 
+(* expand: an Evidence section with no fenced block (prose only, the expanded block put under the
+   Execution) is refused, naming pitboss expand *)
+fn test_evidence_with_no_block_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-evidence-prose.md", _head(), _test_phrases(), 1,
+    "PR body:18: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
+
+(* expand: a block that starts with $ outside the Evidence (under the Execution) and that pitboss
+   expand did not write is refused, naming pitboss expand *)
+fn test_dollar_block_outside_the_evidence_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-dollar-block-outside.md", _head(), _test_phrases(), 1,
+    "PR body:13: a $ block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+
 (* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
    never closed are refused; a CR LF body has the digest of its LF form *)
 fn test_evidence_block_edges (): bool =
