@@ -2069,32 +2069,30 @@ fn test_bats_check_before_dependency_tests_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The new form of bats's check.yml (repository-prototype#959: the build job restores and saves patsopt's C through BATS_CACHE_DIR, bats#725) and the old form kept beside it for one cycle both pass, each by its own template's name *)
-fn test_bats_check_patsopt_cache_both_forms_pass (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-patsopt-cache-forms"
+(* Bats's check.yml (repository-prototype#959: the build job restores and saves patsopt's C through BATS_CACHE_DIR, bats#725) passes with its cache env and key; the form before it was dropped by repository-prototype#963 *)
+fn test_bats_check_patsopt_cache_passes (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-patsopt-cache"
   val () = _fresh(dir)
-  val () = _plant(dir, "new-form")
-  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _plant(dir, "old-form")
-  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-patsopt-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _commit(dir, "new-form")
-  val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-  val has_env = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "BATS_CACHE_DIR: /home/runner/bats-cache", "")
-  val has_key = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "key: bats-patsopt-c@${{ github.sha }}", "")
-  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "BATS_CACHE_DIR")
-  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-patsopt-cache.yml", "0 not canonical", "::error")
-in has_env && has_key && old_has_none && judged end
+  val () = _plant(dir, "cached")
+  val () = _fill(dir, "cached", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "cached")
+  val () = _names(dir, "cached\n")
+  val has_env = _file_judge(dir, "planted/cached.git/.github/workflows/check.yml", "BATS_CACHE_DIR: /home/runner/bats-cache", "")
+  val has_key = _file_judge(dir, "planted/cached.git/.github/workflows/check.yml", "key: bats-patsopt-c@${{ github.sha }}", "")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", "0 not canonical", "", "::error")
+in has_env && has_key && judged end
 
-(* The nearest refused input for the form before the patsopt cache: one byte changed inside `check` is not canonical *)
-fn test_bats_check_before_patsopt_cache_one_byte_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-patsopt-cache-old-changed"
+(* The nearest refused input for the patsopt cache: one byte of its key changed (offset 7841 of the template, the `b` of `bats-patsopt-c`) is not canonical *)
+fn test_bats_check_patsopt_cache_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-patsopt-cache-changed"
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-patsopt-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 7841)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
-in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+  val changed_key = _file_judge(dir, "planted/changed.git/.github/workflows/check.yml", "key: ~ats-patsopt-c@${{ github.sha }}", "key: bats-patsopt-c@")
+  val judged = _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal")
+in changed_key && judged end
 
 (* The new form of bats's check.yml (repository-prototype#784: the seed steps call `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name *)
 fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
