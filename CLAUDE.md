@@ -96,7 +96,7 @@ To publish an updated library package to repository-prototype:
 * A p2 ticket (never p1), filed with the change, removes the old form once every dependent has moved. It is not started while a dependent's newest archive still calls the old form.
 * The package is published alone, never together with its dependents as the way to ship a breaking change.
 
-`verify` (`scripts/verify-archives.sh`) is the rule's enforcement: it refuses a change when the latest published version of a package that passed `bats check` before it fails after it. A breaking change is therefore not publishable unless every dependent whose newest archive passed before still passes; the additive change is what keeps them passing.
+`verify` (`tools/verify-archives`) is the rule's enforcement: it refuses a change when the latest published version of a package that passed `bats check` before it fails after it. A breaking change is therefore not publishable unless every dependent whose newest archive passed before still passes; the additive change is what keeps them passing.
 
 The review of a pull request that changes a published signature or type checks each one, and a change in place gets `Verdict: changes needed` (the review form of bridge's CLAUDE.md):
 

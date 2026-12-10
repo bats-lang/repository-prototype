@@ -27,6 +27,13 @@ jobs:
           repository-version: @@COMMIT@@
           require-lock: 'false'
 
+      # The checks are the bats program tools/verify-archives (#1056), built with the compiler set up
+      # above from the packages of this checkout, which is the repository: its lock names packages
+      # newer than the repository-version above, as the tools' locks do (tools-test.yml).
+      - name: Build verify-archives
+        working-directory: tools/verify-archives
+        run: bats build --repository "$GITHUB_WORKSPACE"
+
       - name: Verify added archives
         run: |
-          scripts/verify-archives.sh ${{ github.event.pull_request.base.sha }}
+          tools/verify-archives/dist/debug/verify_archives ${{ github.event.pull_request.base.sha }}
