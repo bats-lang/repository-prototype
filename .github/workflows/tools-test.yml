@@ -181,5 +181,5 @@ jobs:
     with:
       tools-ref: ${{ github.sha }}
       workflow: tools-test.yml
-      queue-ref: gh-readonly-queue/main/pr-1-0000000000000000000000000000000000000000
+      queue-ref: refs/heads/gh-readonly-queue/main/pr-1-0000000000000000000000000000000000000000
       group-sha: '0000000000000000000000000000000000000000'

@@ -355,10 +355,21 @@ fn test_a_queue_ref_names_its_pull_request (): bool =
   && _is_queue_ref_of("gh-readonly-queue/release/2.0/pr-12-0123456789abcdef0123456789abcdef01234567", 12)
   && _is_queue_ref_of("gh-readonly-queue/main/pr-123456789-0123456789abcdef0123456789abcdef01234567", 123456789)
 
+(* The ref the merge_group event gives as head_ref, refs/heads/ before the branch (quire run
+   48462973188), names its pull request as the branch does (#1004) *)
+fn test_the_full_ref_of_the_event_names_its_pull_request (): bool =
+  _is_queue_ref_of("refs/heads/gh-readonly-queue/main/pr-1396-30ea357a3436bd395d0dff863e8c53829cecf8dd", 1396)
+  && _is_queue_ref_of("refs/heads/gh-readonly-queue/release/2.0/pr-12-0123456789abcdef0123456789abcdef01234567", 12)
+
 (* Every other branch is not a queue ref: another branch, no base, no number, a number of ten
-   digits, no dash after it, a sha of 39 digits, of 41, with a capital, another word than pr *)
+   digits, no dash after it, a sha of 39 digits, of 41, with a capital, another word than pr,
+   another full ref, a queue ref under refs/tags/ or after a doubled refs/heads/ *)
 fn test_other_branches_are_not_queue_refs (): bool =
   _is_not_queue_ref("main")
+  && _is_not_queue_ref("refs/heads/main")
+  && _is_not_queue_ref("refs/tags/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("refs/heads/refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567")
+  && _is_not_queue_ref("refs/heads/gh-readonly-queue/pr-7-0123456789abcdef0123456789abcdef01234567")
   && _is_not_queue_ref("gh-readonly-queue/pr-7-0123456789abcdef0123456789abcdef01234567")
   && _is_not_queue_ref("gh-readonly-queue/main/pr--0123456789abcdef0123456789abcdef01234567")
   && _is_not_queue_ref("gh-readonly-queue/main/pr-1234567890-0123456789abcdef0123456789abcdef01234567")
@@ -518,7 +529,7 @@ fn test_a_ref_that_is_not_a_queue_ref_stops (): bool = let
   val ready = _fresh(dir, "-", "-")
 in
   ready && _judge(dir, _arguments("main", GROUP_SHA), 1, true,
-    "supersede: main is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
+    "supersede: main is not a merge-queue ref (refs/heads/gh-readonly-queue/<base>/pr-<number>-<40 hex>, or the branch alone): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
 end
 
 (* Three arguments, or five, are not taken *)
