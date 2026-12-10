@@ -68,6 +68,10 @@ jobs:
         with:
           require-lock: 'false'
 
+      - name: Demo of repository-prototype#977, a bats-lang pin that no workflow-pins lists
+        if: false
+        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@2a8628872c7b55cef389150df960abdf645b9821 # demo of #977, not for merge
+
       - name: Check that every CI input is pinned and every bats-lang pin is moved by relock.yml
         run: bats check-pins --discover
 
