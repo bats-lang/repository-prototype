@@ -1612,61 +1612,23 @@ fn test_quire_check_matrix_jobs_e2e_tool_built_one_byte_changed_fails (): bool =
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* Quire's check.yml once the five tool test steps of the job `build` (review churn, run id, job clock, sync clients,
-   record generator) have no `if: steps.app.outcome == 'success'` (quire#1370, bats-lang/repository-prototype#992): the
-   step `app` is in the job `checked`, and a step id is local to its job, so in `build` the condition was always false and the
-   five steps never ran. The form of quire's main (check-quire-matrix-jobs-before-e2e-tool-built.yml) is kept for one cycle and
-   removed by bats-lang/repository-prototype#770 (p2) *)
-fn test_quire_check_build_tool_tests_have_no_app_condition (): bool = let
-  val new_form = _template_has_lacks("templates/check-quire-build-tool-tests.yml", "name: Record generator tests\n        working-directory: tools/record-gen", "name: Review churn tests\n        if:")
-  val old_form = _template_has_lacks("templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "name: Review churn tests\n        if: steps.app.outcome == 'success'", "name: Record generator tests\n        working-directory: tools/record-gen")
-in new_form && old_form end
-
-(* The form of quire#1370 and the form of quire's main each pass by their own template's name *)
-fn test_quire_check_build_tool_tests_forms_pass (): bool = let
-  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-forms"
-  val () = _fresh(dir)
-  val () = _plant(dir, "tool-tests")
-  val () = _fill(dir, "tool-tests", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
-  val () = _plant(dir, "matrix-jobs")
-  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
-  val () = _commit(dir, "tool-tests")
-  val () = _commit(dir, "matrix-jobs")
-  val () = _names(dir, "tool-tests\nmatrix-jobs\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
-
-(* The nearest refused input for quire#1370: one byte of the template changed (offset 18727, the `s` of `--repository` in the run line of the step `Sync clients tests`, template line 417) is not canonical *)
-fn test_quire_check_build_tool_tests_one_byte_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-changed"
-  val () = _fresh(dir)
-  val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 18727)
-  val () = _commit(dir, "changed")
-  val () = _names(dir, "changed\n")
-in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
-
 (* Quire's check.yml once its three uploads the later jobs need call the artifact-upload action (bats-lang/quire#1397,
    bats-lang/repository-prototype#1006, keyword: artifact upload): no same-name upload again, and each consumer takes the
-   name the action's output gives. The form of quire's main (check-quire-build-tool-tests.yml) keeps both, for one cycle;
-   it is removed by bats-lang/repository-prototype#1010 (p2) *)
+   name the action's output gives *)
 fn test_quire_check_artifact_upload_calls_the_action (): bool = let
   val new_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "uses: bats-lang/repository-prototype/.github/actions/artifact-upload@@@COMMIT@@ # @@COMMENT@@\n        with:\n          name: quire-android", "overwrite: true")
   val consumer = _template_has_lacks("templates/check-quire-artifact-upload.yml", "artifact: ${{ needs.build.outputs.android_artifact }}", "artifact: quire-android")
-  val old_form = _template_has_lacks("templates/check-quire-build-tool-tests.yml", "name: Upload Android project again", "actions/artifact-upload")
-in new_form && consumer && old_form end
+in new_form && consumer end
 
-(* The form that calls the action and the form of quire's main each pass by their own template's name *)
+(* The form that calls the action passes by its own template's name *)
 fn test_quire_check_artifact_upload_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-artifact-upload-forms"
   val () = _fresh(dir)
   val () = _plant(dir, "artifact-upload")
   val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
-  val () = _plant(dir, "tool-tests")
-  val () = _fill(dir, "tool-tests", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _commit(dir, "artifact-upload")
-  val () = _commit(dir, "tool-tests")
-  val () = _names(dir, "artifact-upload\ntool-tests\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", "2 passed by a template", "::error") end
+  val () = _names(dir, "artifact-upload\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", "1 passed by a template", "", "::error") end
 
 (* The nearest refused input: one byte of the form that calls the action changed (offset 10029, the `u` of `upload` in the
    first artifact-upload line, template line 206) is not canonical *)
@@ -1679,19 +1641,15 @@ fn test_quire_check_artifact_upload_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* Quire's relock.yml that lists the action's pin in workflow-pins (bats-lang/repository-prototype#1006) and the form of
-   quire's main (relock-quire-before-comments.yml, kept for one cycle, removed by #1010) each pass by their own name *)
+(* Quire's relock.yml that lists the action's pin in workflow-pins (bats-lang/repository-prototype#1006) passes by its own name *)
 fn test_quire_relock_artifact_upload_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-artifact-upload-forms"
   val () = _fresh(dir)
   val () = _plant(dir, "new-form")
   val () = _fill(dir, "new-form", "relock.yml", "templates/relock-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
-  val () = _plant(dir, "old-form")
-  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
   val () = _commit(dir, "new-form")
-  val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
+  val () = _names(dir, "new-form\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", "0 not canonical", "", "::error") end
 
 (* The nearest refused input: the relock form with one byte of the action's workflow-pins line changed (offset 1767, the `u`
    of `upload`, template line 38) is neither form *)
@@ -1716,13 +1674,13 @@ fn test_quire_artifact_upload_check_and_relock_pass (): bool = let
   val () = _names(dir, "adopter\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", "0 repository errors", "::error") end
 
-(* ... but beside the relock of quire's main, which lists no such pin, check-pins fails: the daily relock would never move it *)
+(* ... but beside a relock of quire that lists no such pin (relock-quire.yml, quire#728's form), check-pins fails: the daily relock would never move it *)
 fn test_quire_artifact_upload_check_with_old_relock_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-artifact-upload-old-relock"
   val () = _fresh(dir)
   val () = _plant(dir, "adopter")
   val () = _fill(dir, "adopter", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
-  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
   val () = _commit(dir, "adopter")
   val () = _names(dir, "adopter\n")
 in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
@@ -1910,19 +1868,6 @@ fn test_quire_mutation_before_job_watch_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
-
-(* Quire's relock caller before quire#728 and the form after it both pass, each by its own template's name *)
-fn test_quire_relock_comment_forms_pass (): bool = let
-  val dir = "build/pin-audit-tests/quire-relock-comment-forms"
-  val () = _fresh(dir)
-  val () = _plant(dir, "new-form")
-  val () = _fill(dir, "new-form", "relock.yml", "templates/relock-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
-  val () = _plant(dir, "old-form")
-  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
-  val () = _commit(dir, "new-form")
-  val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
 
 (* The form of quire's check.yml with the check-ready job (quire#1232) and the form before it, kept beside it for one cycle, both pass, each by its own template's name *)
 fn test_quire_check_ready_both_forms_pass (): bool = let
@@ -2336,10 +2281,10 @@ in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.ym
 
 (* The relock caller of quire with its comments (quire's relock.yml on main) from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
    the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
-fn test_quire_relock_before_comments_with_recheck_caller_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire-relock-before-comments-recheck-caller"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+fn test_quire_relock_artifact_upload_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-artifact-upload-recheck-caller"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-artifact-upload.yml", "17", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
 
 (* The old form of quire's relock caller with its comments (quire's relock.yml on main) (repository-prototype#971: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
 fn test_quire_relock_before_comments_before_canonical_files_recheck_passes (): bool = let
@@ -2356,9 +2301,9 @@ in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover 
      "1 repository errors", "relock.yml: not canonical") end
 
 (* The nearest refused input: the new form of quire's relock caller with its comments (quire's relock.yml on main) with one byte of the recheck's workflow-pins line changed (offset 1435 of the template, inside `bats-lang`) is neither form *)
-fn test_quire_relock_before_comments_canonical_files_recheck_line_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire-relock-before-comments-recheck-changed"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments.yml", "17", 1435, false)
+fn test_quire_relock_artifact_upload_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-artifact-upload-recheck-changed"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-artifact-upload.yml", "17", 1435, false)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* quire's relock caller: the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
@@ -2390,10 +2335,10 @@ in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.ym
 
 (* quire's relock caller with its comments (quire's relock.yml on main): the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
    the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
-fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-caller"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
+fn test_quire_relock_artifact_upload_with_supersede_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_artifact_upload-supersede-caller"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-artifact-upload.yml", "17", ~1, true, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
 (* The old form (quire's relock caller with its comments (quire's relock.yml on main), repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
 fn test_quire_relock_before_comments_before_supersede_passes (): bool = let
@@ -2410,9 +2355,9 @@ in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover 
      "1 repository errors", "relock.yml: not canonical") end
 
 (* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is neither form *)
-fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
+fn test_quire_relock_artifact_upload_supersede_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_artifact_upload-supersede-changed"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-artifact-upload.yml", "17", 1520, true, true)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
 
 (* The new form of the compiler's relock caller (repository-prototype#599: the check-aggregate action in workflow-pins) and the old form kept beside it for one cycle both pass, each by its own template's name *)
