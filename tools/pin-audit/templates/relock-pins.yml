@@ -148,7 +148,10 @@
 # `.gitmodules` or `.gitattributes`, at any depth.
 #
 # The npm dependencies (#415, area: repin npm, piece 6 of 7 of #392): each
-# directory holding a `package.json` and a `pnpm-lock.yaml` (found with `find`,
+# directory holding a `package.json` and a `pnpm-lock.yaml` (or, #771, a
+# `package-lock.json`, whose project is the directory itself: `npm outdated --json`
+# gives `wanted`, the newest in the range, and `current` is read from the lock,
+# `npm install --package-lock-only --ignore-scripts` writes the moves) (found with `find`,
 # `node_modules` and `.git` left out, `npm-ignore` directories left out) is
 # moved within the ranges of its dependencies, never to a new major. The
 # repository's pinned pnpm (`packageManager`, run through Node's corepack,
@@ -162,10 +165,10 @@
 # --lockfile-only --ignore-scripts` on exactly those lines regenerates the lock
 # (no `--latest`, so a major is never taken; no install, so no script of the
 # repository or of a package runs). The moved `package.json` and
-# `pnpm-lock.yaml` are in the relock patch, the records are the section
+# lock are in the relock patch, the records are the section
 # `### npm` of the pull request body (a newer major is `major, not moved`), and
-# a repository with no `pnpm-lock.yaml` is untouched. A directory whose
-# package.json has no `packageManager` of pnpm fails the run. `npm-now` (whole
+# a repository with neither lock is untouched. A directory whose
+# package.json has no `packageManager` of pnpm (with a pnpm-lock.yaml) fails the run. `npm-now` (whole
 # seconds) replaces the clock for a test and `npm-ignore` (directories, one
 # per line) leaves fixtures out; both default to off. The step runs in the
 # `relock` job, which has no RELOCK_TOKEN: a lock needs none.
@@ -220,6 +223,11 @@
 #   comment is healed by the next relock. A line holding the pin that is not
 #   `uses: <pin>@<token>` followed by nothing or a `#` comment (a quoted value,
 #   flow style, a commented-out line, text after the token) fails the step.
+# - each pip git spec of a tool in the workflows directory,
+#   `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>` (quire's
+#   `pipx run --spec` of pitboss), moved to its repository's newest main by
+#   tools/repin's `git-specs`, listed with the workflow pins (#982, area: repin
+#   git spec). The caller gives nothing for it.
 #
 # Every input of this file is pinned (#332): actions/checkout by commit, and
 # the compiler, ATS2 and the package repository by bats's setup action
@@ -744,12 +752,22 @@ jobs:
           commit: ${{ steps.newest.outputs.head }}
           require-lock: 'false'
 
-      # tools/repin, from the package repository the setup step cloned
+      # tools/repin, from the package repository the setup step cloned; in a run of the repository that
+      # hosts this workflow, from the commit the run is of (GITHUB_SHA), cloned outside the workspace by
+      # `bats clone-repository`, as the step that brings the workflow files back to the templates does: a
+      # pull request that changes repin and this workflow together is tested with its own repin, not with
+      # main's (area: repin git spec, repository-prototype#982). The path is REPIN for the later steps.
       - name: Build the pin mover
         run: |
           set -eu
-          cd "$BATS_REPOSITORY/tools/repin"
+          tools=$BATS_REPOSITORY
+          if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then
+            bats clone-repository "$GITHUB_SHA" --repository "$RUNNER_TEMP/repin-tools" > /dev/null
+            tools=$RUNNER_TEMP/repin-tools
+          fi
+          cd "$tools/tools/repin"
           bats build --repository "$BATS_REPOSITORY"
+          echo "REPIN=$tools/tools/repin/dist/debug/repin" >> "$GITHUB_ENV"
 
       # The releases of the actions the workflows use, as repin's releases file
       # (area: repin actions). The default token reads public releases; this
@@ -816,7 +834,7 @@ jobs:
           # repin-take begin
           set -eu
           export LC_ALL=C
-          repin=$BATS_REPOSITORY/tools/repin/dist/debug/repin
+          repin=$REPIN
           work="$RUNNER_TEMP/repin-take"
           rm -rf "$work"
           mkdir -p "$work"
@@ -856,7 +874,7 @@ jobs:
           mkdir -p ~/relock
           : > ~/relock/repin-table.md
           if [ -s "$RUNNER_TEMP/repin/records" ]; then
-            "$BATS_REPOSITORY/tools/repin/dist/debug/repin" table "$RUNNER_TEMP/repin/records" > ~/relock/repin-table.md
+            "$REPIN" table "$RUNNER_TEMP/repin/records" > ~/relock/repin-table.md
           fi
 
       # Node by .nvmrc when the checkout has one (else the runner's), for the
@@ -873,7 +891,7 @@ jobs:
       - name: Move the npm dependencies within their ranges
         run: |
           set -euo pipefail
-          repin=$BATS_REPOSITORY/tools/repin/dist/debug/repin
+          repin=$REPIN
           work=~/relock/npm
           mkdir -p "$work"
           : > ~/relock/npm-records
@@ -882,43 +900,53 @@ jobs:
           printf '%s\n' "$NPM_IGNORE" > "$work/ignored"
           # area: relock own repository (repository-prototype#452): the fixtures of this workflow's own tests are not projects of the repository that hosts it
           if [ "$GITHUB_REPOSITORY" = "$HOSTING_REPOSITORY" ]; then echo tests/relock-pins >> "$work/ignored"; fi
-          find . -name pnpm-lock.yaml -not -path '*/node_modules/*' -not -path './.git/*' | LC_ALL=C sort > "$work/locks"
+          find . \( -name pnpm-lock.yaml -o -name package-lock.json \) -not -path '*/node_modules/*' -not -path './.git/*' | LC_ALL=C sort > "$work/locks"
           count=0
           while IFS= read -r lock; do
-            dir=${lock%/pnpm-lock.yaml}
+            dir=${lock%/*}
             case "$dir" in
-              *[!A-Za-z0-9._/-]*) echo "::error::a directory with a pnpm-lock.yaml has a name that is refused: $dir"; exit 1 ;;
+              *[!A-Za-z0-9._/-]*) echo "::error::a directory with a lockfile has a name that is refused: $dir"; exit 1 ;;
             esac
             [ -f "$dir/package.json" ] || continue
+            # area: repin npm (#771): a package-lock.json is npm's; a directory that also has a pnpm-lock.yaml is pnpm's
+            case "$lock" in */package-lock.json) if [ -f "$dir/pnpm-lock.yaml" ]; then continue; fi; manager=npm ;; *) manager=pnpm ;; esac
             skip=no
             while IFS= read -r ignored; do
               [ -n "$ignored" ] || continue
               case "$dir" in "./$ignored"|"./$ignored"/*) skip=yes ;; esac
             done < "$work/ignored"
             if [ "$skip" = yes ]; then echo "left alone (npm-ignore): $dir"; continue; fi
-            case "$(jq -r '.packageManager // empty' "$dir/package.json")" in
-              pnpm@*) ;;
+            case "$manager:$(jq -r '.packageManager // empty' "$dir/package.json")" in
+              npm:*|pnpm:pnpm@*) ;;
               *) echo "::error::$dir/package.json has no packageManager that names pnpm: its lock cannot be updated with the pinned pnpm"; exit 1 ;;
             esac
             cd "$dir"
             # the projects of the lock's directory, as pnpm names them
-            corepack pnpm -r ls --depth -1 --json | jq -r '.[].path' > "$work/projects"
+            if [ "$manager" = npm ]; then echo "$PWD" > "$work/projects"; else corepack pnpm -r ls --depth -1 --json | jq -r '.[].path' > "$work/projects"; fi
             while IFS= read -r project; do
               count=$((count + 1))
               outdated=$work/$count.outdated; compatible=$work/$count.compatible
               times=$work/$count.times; updates=$work/$count.updates
+              if [ "$manager" = npm ]; then
+                # npm outdated has no `current` without node_modules (nothing is installed here): it is the lock's version; `wanted` is the newest in the range, which pnpm's --compatible calls `latest`
+                npm --prefix "$project" outdated --json > "$work/$count.npm" || [ -s "$work/$count.npm" ] \
+                  || { echo "::error::npm outdated failed in $project"; exit 1; }
+                jq --slurpfile lock "$project/package-lock.json" 'with_entries(.value += {current: $lock[0].packages["node_modules/\(.key)"].version})' "$work/$count.npm" > "$outdated"
+                jq 'with_entries(select(.value.current != .value.wanted) | .value.latest = .value.wanted)' "$outdated" > "$compatible"
+              else
               # pnpm outdated exits 1 when something is outdated; no output is a failure
               corepack pnpm -C "$project" outdated --format json > "$outdated" || [ -s "$outdated" ] \
                 || { echo "::error::pnpm outdated failed in $project"; exit 1; }
               corepack pnpm -C "$project" outdated --format json --compatible > "$compatible" || [ -s "$compatible" ] \
                 || { echo "::error::pnpm outdated --compatible failed in $project"; exit 1; }
+              fi
               # the publish time of each version of the majors in play (the
               # current and the latest of each dependency), name version seconds
               : > "$times"
               jq -r 'keys[]' "$outdated" "$compatible" | LC_ALL=C sort -u > "$work/names"
               while IFS= read -r name; do
                 majors=$(jq -s -c --arg name "$name" '[.[] | .[$name] | select(. != null) | (.current, .latest) | split(".")[0]] | unique' "$outdated" "$compatible")
-                corepack pnpm -C "$project" view "$name" time --json \
+                { if [ "$manager" = npm ]; then npm --prefix "$project" view "$name" time --json; else corepack pnpm -C "$project" view "$name" time --json; fi; } \
                   | jq -r --arg name "$name" --argjson majors "$majors" 'del(.created, .modified) | to_entries[] | select(.key | split(".")[0] | IN($majors[])) | "\($name) \(.key) \(.value | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)"' >> "$times"
               done < "$work/names"
               "$repin" npm "$outdated" "$compatible" "$times" "$now" "$updates" >> ~/relock/npm-records
@@ -926,12 +954,12 @@ jobs:
                 set --
                 while IFS= read -r update; do set -- "$@" "$update"; done < "$updates"
                 echo "moving in $project: $*"
-                corepack pnpm -C "$project" update --lockfile-only --ignore-scripts "$@"
+                if [ "$manager" = npm ]; then npm --prefix "$project" install --package-lock-only --ignore-scripts "$@"; else corepack pnpm -C "$project" update --lockfile-only --ignore-scripts "$@"; fi
               fi
             done < "$work/projects"
             cd "$root"
           done < "$work/locks"
-          echo "looked at $count pnpm projects; $(wc -l < ~/relock/npm-records) records"
+          echo "looked at $count npm and pnpm projects; $(wc -l < ~/relock/npm-records) records"
 
       # The JDK of the repository's .java-version when the checkout has one
       # (else the runner's), for the wrapper that runs Gradle (area: repin gradle)
@@ -947,7 +975,7 @@ jobs:
       - name: Move the Gradle wrapper within its major
         run: |
           set -euo pipefail
-          repin=$BATS_REPOSITORY/tools/repin/dist/debug/repin
+          repin=$REPIN
           work=~/relock/gradle
           mkdir -p "$work"
           : > ~/relock/gradle-records
@@ -1007,6 +1035,38 @@ jobs:
             cat "$records" >> ~/relock/gradle-records
           done < "$work/wrappers"
           echo "looked at $count Gradle wrappers; $(wc -l < ~/relock/gradle-records) records"
+
+      # The caller's workflow files that equal an old form of a pin-audit template are
+      # brought to the template that replaced it (area: relock refresh,
+      # repository-prototype#899), with the commit and the comment the file has, so a template
+      # change reaches every caller; the pins move after it, and a file that is the current
+      # form, has no successor or equals no template is left as it is. The work, the choice of
+      # the root the files are judged under and the listing of the files, is tools/pin-audit's
+      # `pin_audit --refresh <repository> <workspace> <workflows directory>`; this step builds
+      # it and calls it. Where it is built from: in the package repository itself (this
+      # repository's own relock, and the fixtures of relock-pins-test.yml, which are called from
+      # it) the commit the run is of (GITHUB_SHA: the pull request's merge commit, or the branch
+      # head), cloned outside the workspace and not checked out in it, since a fixture's
+      # `base` can be an old commit (`bare` relocks one) whose tools/pin-audit has no --refresh
+      # and whose gh audit would run; in any other repository the package repository the setup
+      # step cloned, rp's newest main, which has --refresh once the change that added it is on
+      # main (the clone is never the commit of this workflow, which a reusable workflow cannot
+      # read, so before that merge a caller's relock runs the workflow text of its own pin,
+      # which has no such step). The commit is put outside the workspace by `bats clone-repository`
+      # (bats's own command, the one bats's setup action clones the package repository with, tested
+      # in bats's tests/clone-repository; repository-prototype#905), not by `actions/checkout`, which
+      # would put it inside the workspace the patch is made from. Its one line on standard output
+      # (BATS_REPOSITORY=<the directory>) is not this step's environment, so it is dropped.
+      - name: Bring the workflow files back to the templates
+        run: |
+          set -eu
+          tools=$BATS_REPOSITORY
+          if [ "$GITHUB_REPOSITORY" = "$PACKAGE_REPOSITORY" ]; then
+            bats clone-repository "$GITHUB_SHA" --repository "$RUNNER_TEMP/refresh-tools" > /dev/null
+            tools=$RUNNER_TEMP/refresh-tools
+          fi
+          (cd "$tools/tools/pin-audit" && bats build --repository "$BATS_REPOSITORY")
+          (cd "$tools" && tools/pin-audit/dist/debug/pin_audit --refresh "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE" "$WORKFLOWS_DIRECTORY")
 
       - name: Relock and move the pins
         env:
@@ -1132,9 +1192,29 @@ jobs:
           done
           # pin-moves end
 
+          # The git specs of tools, `pipx run --spec "git+https://github.com/<owner>/<repo>@<40 hex>"`
+          # (area: repin git spec, repository-prototype#982): each moves to its repository's newest
+          # main, the rule of the workflow pins above, every caller's with no input of its own.
+          # tools/repin lists their repositories and rewrites them; each repository is resolved
+          # once into the same heads (area: relock heads), and the moves are listed with the
+          # workflow pins (### Workflows) and need the token as they do. git ls-remote stays
+          # here because bats has no network client (avenue exhausted).
+          repin=$REPIN
+          if [ -d "$WORKFLOWS_DIRECTORY" ]; then
+            "$repin" git-spec-repositories "$WORKFLOWS_DIRECTORY" > ~/relock/git-spec-listed
+            sort -u ~/relock/git-spec-listed > ~/relock/git-spec-repositories
+            while read -r owner_repo; do
+              if awk -v r="$owner_repo" '$1 == r { found = 1 } END { exit !found }' ~/relock/heads; then continue; fi
+              head=$(git ls-remote "https://github.com/$owner_repo.git" refs/heads/main | cut -f1)
+              test -n "$head" || { echo "::error::no main in $owner_repo, whose git spec is in $WORKFLOWS_DIRECTORY"; exit 1; }
+              printf '%s %s\n' "$owner_repo" "$head" >> ~/relock/heads
+            done < ~/relock/git-spec-repositories
+            "$repin" git-specs "$WORKFLOWS_DIRECTORY" ~/relock/heads > ~/relock/git-spec-moves
+            sort -u ~/relock/git-spec-moves >> ~/relock/pins
+          fi
+
           # The action pins (area: repin actions): tools/repin moves them in
           # the workflow files and prints a record for each pin examined
-          repin=$BATS_REPOSITORY/tools/repin/dist/debug/repin
           : > ~/relock/actions-records
           if [ -d "$WORKFLOWS_DIRECTORY" ]; then
             "$repin" actions "$WORKFLOWS_DIRECTORY" "${ACTIONS_NOW:-$(date -u +%s)}" ~/relock/releases > ~/relock/actions-records
@@ -1257,7 +1337,7 @@ jobs:
           # matches, as in a repository with no package.json, so the tracked
           # files are listed first and only those are staged (git ls-files
           # answers an unmatched pathspec with nothing, and xargs -r runs nothing)
-          git ls-files -z -- ':(glob)**/package.json' ':(glob)**/pnpm-lock.yaml' \
+          git ls-files -z -- ':(glob)**/package.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/package-lock.json' \
             ':(glob)**/gradle/wrapper/gradle-wrapper.properties' ':(glob)**/gradle/wrapper/gradle-wrapper.jar' ':(glob)**/gradlew' ':(glob)**/gradlew.bat' \
             | xargs -0 -r git add -u --
           # the repin command's paths: one path per line, never split or expanded
