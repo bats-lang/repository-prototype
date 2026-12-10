@@ -1,17 +1,28 @@
 name: review-gate-relay
 
-# A formal pull request review (submitted, edited, dismissed) must re-run
-# review-gate.yml, but pull_request_review runs a workflow as the pull
-# request's head has it, which the pull request could rewrite. So this
-# workflow does nothing, with no permissions, and its completion runs the
-# gate through workflow_run, as the default branch has it. It is only a
-# fast path: a pull request can change or delete its own copy, and a fork's
-# runs can wait for approval, so nothing depends on it; the gate's schedule
-# runs over every open pull request (about every 15 minutes, best effort).
+# Two events run a workflow as the pull request's head has it, which the
+# pull request could rewrite, and both must re-run review-gate.yml: a
+# formal review (pull_request_review: submitted, edited, dismissed) and a
+# push (pull_request: opened, synchronize, reopened). So this workflow
+# decides nothing, and its completion runs the gate through workflow_run,
+# as the default branch has it. It is only a fast path: a pull request can
+# change or delete its own copy, and a fork's runs can wait for approval,
+# so nothing depends on it; the gate's schedule runs over every open pull
+# request (about every 15 minutes, best effort).
+#
+# On a push it also sets adversarial-review pending on the new head at
+# once: the gate's own push trigger was pull_request_target, which GitHub
+# blocks in public repositories since 2026-12-02 (bats-lang/bridge#303).
+# That job checks out nothing and runs no code of the pull request; the
+# event's head SHA is its one input. Pending grants nothing, and the gate's
+# run that follows decides. A fork's or Dependabot's pull request has a
+# read-only token on pull_request: its post fails, and the gate decides.
 
 on:
   pull_request_review:
     types: [submitted, edited, dismissed]
+  pull_request:
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
@@ -19,5 +30,24 @@ jobs:
   relay:
     runs-on: ubuntu-24.04
     steps:
-      - name: Hand the review to review-gate
+      - name: Hand the event to review-gate
         run: "true"
+  pending:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Set adversarial-review pending on the new head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state=pending -f context=adversarial-review \
+            -f description="A new head: pending until review-gate decides" \
+            -f target_url="$RUN_URL" > /dev/null
+          echo "adversarial-review: pending on $HEAD_SHA"

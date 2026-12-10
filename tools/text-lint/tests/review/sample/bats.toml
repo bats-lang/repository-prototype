@@ -1,0 +1,6 @@
+[package]
+name = "review-sample"
+kind = "lib"
+unsafe = false
+
+[dependencies]

@@ -4,7 +4,7 @@
 #
 #   name: text-lint
 #   on:
-#     pull_request_target:
+#     pull_request:
 #       types: [opened, edited, synchronize, reopened]
 #   permissions:
 #     contents: read
@@ -23,22 +23,29 @@
 # description, success saying exempt for a relock/ branch and for a bot's pull request.
 # The findings are all printed in the log of the run. It is not a required check: it reports.
 #
-# Called on: pull_request_target (a reusable workflow names the event of its callers so, which
-# gates a change of it: tools/text-lint/gated-triggers.txt, keyword: text-lint gated).
+# Called on: pull_request (a reusable workflow names the event of its callers so, which
+# gates a change of it: tools/text-lint/gated-triggers.txt, keyword: text-lint gated). A caller
+# still on the old event, which GitHub blocks in public repositories since 2026-12-02, starts no
+# run until its relock moves it to the template (#879, #876).
 #
 # The row scratch-run (bats-lang/repository-prototype#509, keyword: text-lint gated): a pull
 # request that changes a workflow the default branch runs (pull_request_target and the other
 # events of tools/text-lint/gated-triggers.txt) has no run of that change before it merges, so
 # its body must cite a job of the change in bats-lang/relock-scratch. The lint reads two more
-# files for it: the patches of the workflow files the pull request changes (`gh api`, below) and
-# a checkout of the base commit as data (never run), where the trigger of a changed file is read.
-# Non-bats code of ours, one `gh api` call with a `--jq` filter that picks the workflow files:
-# the avenue exhausted is to give the lint the API's whole JSON, which holds the patch of every
-# file of the pull request and exceeds the 512 KiB the lint reads on a large pull request.
+# files for it: the patches of the workflow files the pull request changes (`text_lint changes`,
+# tools/text-lint/src/changes.bats and its test on planted repositories, #915: git's diff from the
+# merge base of the base commit and the pull request's head, both checked out below, so no API call
+# can fail for server load: the pull request files API computes a patch on demand and answers HTTP
+# 500 under load, #803) and a checkout of the base commit as data (never run), where the trigger of
+# a changed file is read. The diff holds only the files under .github/workflows/, so it stays
+# small on a large pull request.
 #
-# Safe on pull_request_target: the job checks out this repository, never the pull request's,
-# and passes the pull request's text to the tool in the event's file only, never through a
-# shell, so no code of the pull request runs (the review gate of bridge reasons the same way).
+# The tools are this repository at tools-ref, never the pull request's: the caller names a
+# pinned commit or its base commit. The pull request's text reaches the tool in the event's file
+# only, never through a shell; the pull request's head is checked out as data (its history, for
+# the diff of its workflow files), never run. On pull_request the token of a fork's pull request
+# is read-only, so its status is not posted. The caller's permissions key raises a Dependabot
+# run's token, and this file posts its status (bats-lang/relock-scratch#104, run 48369577811).
 # A newer edit of the same pull request cancels the older run, so the last body decides.
 name: text-lint-check
 
@@ -92,15 +99,29 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
-          sparse-checkout: .github/workflows
+          fetch-depth: 0
           persist-credentials: false
 
+      # The pull request's head as data too, from the base repository's ref for it (a fork's head
+      # is there as well), with its history so that the merge base of the two is known. Neither
+      # checkout is sparse: a sparse checkout is a partial clone, whose blobs git would fetch
+      # at diff time with no credentials (persist-credentials is false), which fails on a
+      # private repository.
+      - name: Check out the pull request head as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The head checkout and the changes file are read from base (git -C base), as the tool says.
       - name: List the workflow files the pull request changes
         env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[] | select(.filename | startswith(".github/workflows/")) | "diff --git a/" + (.previous_filename // .filename) + " b/" + .filename + "\n" + (.patch // "")' > "$RUNNER_TEMP/changes.diff"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: tools/text-lint/dist/debug/text_lint changes base ../head "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/changes.diff"
 
       - name: Lint the pull request body
         env:

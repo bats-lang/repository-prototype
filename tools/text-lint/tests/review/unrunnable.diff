@@ -1,0 +1,5 @@
+diff --git a/unrunnable/src/lib.bats b/unrunnable/src/lib.bats
+--- a/unrunnable/src/lib.bats
++++ b/unrunnable/src/lib.bats
+@@ -0,0 +12 @@
++x
