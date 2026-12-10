@@ -9,6 +9,8 @@
      one-ticket   every "Fixes <ticket>" of the body is the same ticket
      head         a line "Head: <commit SHA>" is there, and the last one is the head
      evidence     an Evidence heading, and a fenced block that starts with "$ <command>"
+     expand       every fenced block of the Evidence is one pitboss expand wrote, and its
+                  command is a row of the Plan or the Execution (#1003)
      a footer is not checked (#615), and a session URL is ignored by every check (#559)
      phrases      none of the phrases of the phrases file (pattern.bats) is in the body
 
@@ -18,6 +20,7 @@
 
 #use array as A
 #use builder as B
+#use sha256 as S
 
 staload "pattern.sats"
 staload "support.sats"
@@ -259,6 +262,275 @@ fun _count_lf {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit
   else if byte2int0($A.read<byte>(bytes, i)) = 10 then _count_lf(bytes, limit, i + 1, count + 1)
   else _count_lf(bytes, limit, i + 1, count)
 
+(* expand (bats-lang/repository-prototype#1003, keyword: text-lint expand): every fenced block of
+   the Evidence section is one `pitboss expand <template>` wrote, read as dev-skill-up/pitboss
+   reads it (src/pitboss/expansion.py block, src/pitboss/digests.py EXPANDED, text_digest and
+   collapse): a fence of three or more backticks followed by pitboss-expand sha256=<16 hex digits>
+   and optionally head=<40 hex digits>; the closing fence the same backticks; contents that start
+   with "$ "; the first 16 hex digits of the SHA-256 of the contents, with CR LF and CR read as LF
+   and the white space at the end taken off, are the fence's; and the command of the "$ " line is
+   the first code span of a table row of the Plan or the Execution section (a line that starts with
+   "## Plan" or "## Execution", up to the next line that starts with "## "), with \| read as |.
+   The white space taken off is ASCII's and 28 to 31, where Python's str.rstrip takes Unicode's
+   too: a block whose output ends in a Unicode space is refused, a red to read, not a pass.
+   The section runs from an Evidence heading to the next line that starts with "## "; a line inside
+   a fenced block ends no section. The check reads the body as written, not the scrubbed copy:
+   the digest is of the bytes pitboss wrote. *)
+
+(* The end of the run of the byte wanted that starts at i *)
+fun _run_of {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i, wanted: int)
+  : [j:nat | i <= j; j <= limit] int j =
+  if i >= limit then i
+  else if byte2int0($A.read<byte>(bytes, i)) = wanted then _run_of(bytes, limit, i + 1, wanted)
+  else i
+
+(* The start of the line, at or after start, that closes a fence of width bytes of c: at least
+   width of them and then only blanks; the limit when no line does *)
+fun _closing {l:agz}{n:pos}{limit:nat | limit <= n}{start:nat | start <= limit} .<limit - start>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, c: int, width: int)
+  : [j:nat | start <= j; j <= limit] int j =
+  if start >= limit then limit
+  else let
+    val raw = find_byte(bytes, limit, start, 10)
+    val stop = _trim_cr(bytes, start, raw)
+    val e = _run_of(bytes, stop, start, c)
+    val closes = (if e - start >= width then _run(bytes, stop, e, 2) >= stop else false): bool
+  in
+    if closes then start
+    else if raw >= limit then limit
+    else _closing(bytes, limit, raw + 1, c, width)
+  end
+
+(* Whether bytes[a, e), with \| read as |, are bytes[c, ce) *)
+fun _unescaped_is {l:agz}{n:pos}{e:nat | e <= n}{a:nat | a <= e}{ce:nat | ce <= n}
+  {c:nat | c <= ce} .<e - a>.
+  (bytes: !$A.borrow(byte, l, n), a: int a, e: int e, c: int c, ce: int ce): bool =
+  if a >= e then c >= ce
+  else if c >= ce then false
+  else let
+    val x = byte2int0($A.read<byte>(bytes, a))
+    val y = byte2int0($A.read<byte>(bytes, c))
+  in
+    if a + 1 < e then
+      (if x = 92 then
+         (if byte2int0($A.read<byte>(bytes, a + 1)) = 124 then
+            (if y = 124 then _unescaped_is(bytes, a + 2, e, c + 1, ce) else false)
+          else if x = y then _unescaped_is(bytes, a + 1, e, c + 1, ce)
+          else false)
+       else if x = y then _unescaped_is(bytes, a + 1, e, c + 1, ce)
+       else false)
+    else if x = y then _unescaped_is(bytes, a + 1, e, c + 1, ce)
+    else false
+  end
+
+(* The start of the next run of exactly width backticks at or after i, else stop *)
+fun _span_end {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, i: int i, width: int)
+  : [j:nat | i <= j; j <= stop] int j =
+  if i >= stop then stop
+  else let
+    val k = find_byte(bytes, stop, i, 96)
+    val m = _run_of(bytes, stop, k, 96)
+  in
+    if k >= stop then stop
+    else if m - k = width then k
+    else if m > i then _span_end(bytes, stop, m, width)
+    else stop
+  end
+
+(* Whether the line bytes[start, stop) is a table row whose first code span, \| read as |, is
+   bytes[c, ce) (one space at each end of the span is taken off, as CommonMark does) *)
+fn _row_is {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}{ce:nat | ce <= n}
+  {c:nat | c <= ce}
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, start: int start, c: int c, ce: int ce)
+  : bool = let
+  val a = _run(bytes, stop, start, 2)
+in
+  if ~_is_at(bytes, stop, a, 124) then false
+  else let
+    val k = find_byte(bytes, stop, a, 96)
+    val m = _run_of(bytes, stop, k, 96)
+  in
+    if m <= k then false
+    else let
+      val q = _span_end(bytes, stop, m, m - k)
+    in
+      if q >= stop then false
+      else if q - m < 2 then _unescaped_is(bytes, m, q, c, ce)
+      else if ~_is_at(bytes, stop, m, 32) then _unescaped_is(bytes, m, q, c, ce)
+      else if ~_is_at(bytes, stop, q - 1, 32) then _unescaped_is(bytes, m, q, c, ce)
+      else if _run_of(bytes, q, m, 32) >= q then _unescaped_is(bytes, m, q, c, ce)
+      else _unescaped_is(bytes, m + 1, q - 1, c, ce)
+    end
+  end
+end
+
+(* Whether the line bytes[start, stop) is "## " and the name at a word edge *)
+fn _section_is {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}{name_len:nat}
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, start: int start, name: string name_len)
+  : bool =
+  if start + 3 > stop then false
+  else if ~_starts(bytes, stop, start, "## ", false) then false
+  else if ~_starts(bytes, stop, start + 3, name, false) then false
+  else ~_kind_at(bytes, stop, start + 3 + g1u2i(string1_length(name)), 4)
+
+(* Whether bytes[c, ce) is the command of a row of the Plan or the Execution, in the lines from
+   start (rows says whether start is in one of those sections) *)
+fun _row_command {l:agz}{n:pos}{limit:nat | limit <= n}{start:nat | start <= limit}
+  {ce:nat | ce <= n}{c:nat | c <= ce} .<limit - start>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, rows: bool, c: int c,
+   ce: int ce): bool = let
+  val raw = find_byte(bytes, limit, start, 10)
+  val stop = _trim_cr(bytes, start, raw)
+  val here_rows =
+    (if _section_is(bytes, stop, start, "Plan") then true
+     else if _section_is(bytes, stop, start, "Execution") then true
+     else if _starts(bytes, stop, start, "## ", false) then false
+     else rows): bool
+  val found = (if here_rows then _row_is(bytes, stop, start, c, ce) else false): bool
+in
+  if found then true
+  else if raw >= limit then false
+  else _row_command(bytes, limit, raw + 1, here_rows, c, ce)
+end
+
+(* White space as Python's str.isspace has it in ASCII: tab to CR, 28 to 31, space *)
+fn _white (c: int): bool = c = 32 || (c >= 9 && c <= 13) || (c >= 28 && c <= 31)
+
+fun _rstrip_white {l:agz}{n:pos}{a:nat}{e:nat | a <= e; e <= n} .<e - a>.
+  (bytes: !$A.borrow(byte, l, n), a: int a, e: int e): [x:nat | a <= x; x <= e] int x =
+  if e <= a then a
+  else if _white(byte2int0($A.read<byte>(bytes, e - 1))) then _rstrip_white(bytes, a, e - 1)
+  else e
+
+(* bytes[i, stop) appended to out with CR LF and CR as LF *)
+fun _as_lf {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop}
+  {used:nat | used + (stop - i) <= 524288} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), i: int i, stop: int stop,
+   out: !$B.builder(used) >> [m:nat | m <= used + (stop - i)] $B.builder(m)): void =
+  if i >= stop then ()
+  else if byte2int0($A.read<byte>(bytes, i)) <> 13 then let
+    val () = put_range(bytes, i, i + 1, out)
+  in _as_lf(bytes, i + 1, stop, out) end
+  else if i + 1 >= stop then $B.put_char(out, 10)
+  else if byte2int0($A.read<byte>(bytes, i + 1)) = 10 then _as_lf(bytes, i + 1, stop, out)
+  else let
+    val () = $B.put_char(out, 10)
+  in _as_lf(bytes, i + 1, stop, out) end
+
+(* Whether the text digest of bytes[inside, close) (text_digest of pitboss) is bytes[d, d + 16) *)
+fn _digest_is {l:agz}{n:pos}{close:nat | close <= n; close <= 524288}{inside:nat | inside <= close}
+  {d:nat | d + 16 <= n}
+  (bytes: !$A.borrow(byte, l, n), inside: int inside, close: int close, d: int d): bool = let
+  val e = _rstrip_white(bytes, inside, close)
+  var text : $B.builder(0) = $B.create()
+  val () = _as_lf(bytes, inside, e, text)
+  val @(array, used) = $B.to_arr(text)
+  val state = $S.init()
+  val () = $S.update(state, array, used)
+  val () = $A.free<byte>(array)
+  val digest = $A.alloc<byte>(64)
+  val () = $S.finish(state, digest)
+  val @(frozen, view) = $A.freeze<byte>(digest)
+  val same = spans_equal(view, 0, 16, bytes, d, d + 16)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in same end
+
+(* What is wrong with the fenced block whose opening line is bytes[start, stop), whose contents
+   are bytes[inside, close) and whose closing line starts at close (the limit when it has none):
+   0 nothing (pitboss expand wrote it), 1 its fence does not name a digest, 2 its closing fence
+   is not its opening one, 3 it does not start with "$ ", 4 its digest is not its contents', 5 its
+   command is no row's *)
+fn _block_fault {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}{stop:nat | stop <= limit}
+  {start:nat | start <= stop}{inside:nat | inside <= limit}{close:nat | inside <= close; close <= limit}
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, stop: int stop,
+   inside: int inside, close: int close): int = let
+  val f = _run_of(bytes, stop, start, 96)
+in
+  if f - start < 3 then 1
+  else if f + 22 > stop then 1
+  else if ~_starts(bytes, stop, f, "pitboss-expand sha256=", false) then 1
+  else let
+    val d = f + 22
+    val de = _run(bytes, stop, d, 3)
+    val head_end = (if de + 6 > stop then de
+      else if ~_starts(bytes, stop, de, " head=", false) then de
+      else _run(bytes, stop, de + 6, 3)): [x:nat | x <= stop] int x
+    val after = (if head_end - de = 46 then head_end else de): [x:nat | x <= stop] int x
+  in
+    if de - d <> 16 then 1
+    else if _run(bytes, stop, after, 2) < stop then 1
+    else if close >= limit then 2
+    else if _run_of(bytes, limit, close, 96) - close <> f - start then 2
+    else if inside + 2 > close then 3
+    else if ~_starts(bytes, close, inside, "$ ", false) then 3
+    else if ~_digest_is(bytes, inside, close, d) then 4
+    else let
+      val command_raw = find_byte(bytes, close, inside + 2, 10)
+      val command_stop = _trim_cr(bytes, inside + 2, command_raw)
+    in
+      if _row_command(bytes, limit, 0, false, inside + 2, command_stop) then 0 else 5
+    end
+  end
+end
+
+fn _expand_finding (out: !$B.sized_rope, line: int, fault: int): void = let
+  val () = $B.sized_rope_bput(out, "PR body:")
+  val () = put_number(out, line)
+  val () = $B.sized_rope_bput(out, ": Evidence block not produced by `pitboss expand <template>`: ")
+  val () =
+    if fault = 1 then $B.sized_rope_bput(out, "its fence does not open with pitboss-expand sha256=<16 hex digits>")
+    else if fault = 2 then $B.sized_rope_bput(out, "it does not end with a fence of the backticks it opens with")
+    else if fault = 3 then $B.sized_rope_bput(out, "its first line is not $ <command>")
+    else if fault = 4 then $B.sized_rope_bput(out, "its contents do not have the sha256 its fence names")
+    else $B.sized_rope_bput(out, "its $ line is not the command of a row of the Plan or the Execution")
+in $B.sized_rope_bput(out, " (expand)\n") end
+
+(* expand: the findings of the lines from start (line is its number, evidence whether it is in
+   the Evidence section), one for each fenced block of the Evidence that pitboss expand did not
+   write *)
+fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
+  {start:nat | start <= limit} .<limit - start>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, line: int,
+   evidence: bool, out: !$B.sized_rope): int =
+  if start >= limit then 0
+  else let
+    val raw = find_byte(bytes, limit, start, 10)
+    val stop = _trim_cr(bytes, start, raw)
+    val ticks = _run_of(bytes, stop, start, 96) - start
+    val tildes = _run_of(bytes, stop, start, 126) - start
+    val c = (if ticks >= 3 then 96 else 126): int
+    val width = (if ticks >= 3 then ticks else if tildes >= 3 then tildes else 0): int
+  in
+    if width <= 0 then let
+      val here_evidence =
+        (if _is_heading(bytes, stop, start) then true
+         else if _starts(bytes, stop, start, "## ", false) then false
+         else evidence): bool
+    in
+      if raw >= limit then 0
+      else _expand_findings(bytes, limit, raw + 1, line + 1, here_evidence, out)
+    end
+    else if raw >= limit then
+      (if evidence then let
+         val () = _expand_finding(out, line, _block_fault(bytes, limit, start, stop, limit, limit))
+       in 1 end
+       else 0)
+    else let
+      val close = _closing(bytes, limit, raw + 1, c, width)
+      val fault = (if evidence then _block_fault(bytes, limit, start, stop, raw + 1, close) else 0): int
+      val () = if fault > 0 then _expand_finding(out, line, fault) else ()
+      val here = (if fault > 0 then 1 else 0): int
+      val close_raw = find_byte(bytes, limit, close, 10)
+    in
+      if close_raw >= limit then here
+      else here + _expand_findings(bytes, limit, close_raw + 1,
+        line + _count_lf(bytes, close_raw + 1, start, 0), evidence, out)
+    end
+  end
+
 fn _malformed (out: !$B.sized_rope, line: int): int = let
   val () = $B.sized_rope_bput(out, "PR body: line ")
   val () = put_number(out, line)
@@ -388,11 +660,11 @@ end
 (* The findings of the body body[0, len) for the head head[0, head_len) (an empty head is not
    compared) and the phrases phrases[0, phrases_len), one line each appended to out: how
    many (the phrases alone are phrase_findings), of the body as _scrub made it *)
-fn _lint_clean {bl,hl,pl:agz}{bn,hn,pn:pos}{len:nat | len <= bn}{head_len:nat | head_len <= hn}
-  {phrases_len:nat | phrases_len <= pn}
-  (body: !$A.borrow(byte, bl, bn), len: int len, head: !$A.borrow(byte, hl, hn),
-   head_len: int head_len, phrases: !$A.borrow(byte, pl, pn), phrases_len: int phrases_len,
-   out: !$B.sized_rope): int = let
+fn _lint_clean {bl,rl,hl,pl:agz}{bn,rn,hn,pn:pos}{len:nat | len <= bn}{raw_len:nat | raw_len <= rn; raw_len <= 524288}
+  {head_len:nat | head_len <= hn}{phrases_len:nat | phrases_len <= pn}
+  (body: !$A.borrow(byte, bl, bn), len: int len, raw: !$A.borrow(byte, rl, rn), raw_len: int raw_len,
+   head: !$A.borrow(byte, hl, hn), head_len: int head_len, phrases: !$A.borrow(byte, pl, pn),
+   phrases_len: int phrases_len, out: !$B.sized_rope): int = let
   val first_ok = _first_line_fixes(body, len)
   val () = if first_ok then () else
     $B.sized_rope_bput(out, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\n")
@@ -420,6 +692,7 @@ fn _lint_clean {bl,hl,pl:agz}{bn,hn,pn:pos}{len:nat | len <= bn}{head_len:nat | 
     else if evidence = 1 then
     $B.sized_rope_bput(out, "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
     else ()
+  val expand_count = _expand_findings(raw, raw_len, 0, 1, false, out)
   val phrase_count = _phrases(body, len, phrases, phrases_len, 0, 1, out)
 in
   let
@@ -428,7 +701,7 @@ in
     val c = (if head_missing then 1 else 0): int
     val d = (if head_wrong then 1 else 0): int
     val e = (if evidence = 3 then 0 else 1): int
-  in a + b + c + d + e + phrase_count end
+  in a + b + c + d + e + expand_count + phrase_count end
 end
 
 (* The findings of the body body[0, len): the checks of _lint_clean on the scrubbed copy of it *)
@@ -443,7 +716,7 @@ implement lint_body (body, len, head, head_len, phrases, phrases_len, out) = let
   val () = _scrub(body, len, 0, clean)
   val @(array, used) = $B.to_arr(clean)
   val @(frozen, view) = $A.freeze<byte>(array)
-  val count = _lint_clean(view, used, head, head_len, phrases, phrases_len, out)
+  val count = _lint_clean(view, used, body, len, head, head_len, phrases, phrases_len, out)
   val () = $A.drop<byte>(frozen, view)
   val () = $A.free<byte>($A.thaw<byte>(frozen))
 in count end

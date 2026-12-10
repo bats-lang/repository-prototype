@@ -4,9 +4,13 @@ Head: 0123456789abcdef0123456789abcdef01234567
 
 Make it hold or remove the claim.
 
+## Plan
+
+| 1 | `text_lint body body.md 0123456789abcdef0123456789abcdef01234567` |
+
 ## Evidence
 
-```
+```pitboss-expand sha256=9f7f60b79c6af7f9
 $ text_lint body body.md 0123456789abcdef0123456789abcdef01234567
 ok
 ```
