@@ -651,6 +651,29 @@ fn test_check_aggregate_test_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check-aggregate-test.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* This repository's verify.yml (repository-prototype#795) is a template, not an allowlisted hash: its checkout and setup action pins and the two commits it passes the setup action move. It passes with two different sets of pins *)
+fn test_verify_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/verify"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "verify.yml", "templates/verify.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "verify.yml", "templates/verify.yml", "0123456789abcdef0123456789abcdef01234567", "bats main, PR #300", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/verify.yml: pass, equal to the template verify.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: verify.yml with one byte of a non-pin line changed (offset 10 of the template, inside `verify`) is not canonical *)
+fn test_verify_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/verify-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "verify.yml", "templates/verify.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/verify.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
@@ -1891,29 +1914,6 @@ fn test_quire_sync_identity_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/sync-identity.yml: not canonical", "1 not canonical", "", "pass, equal") end
-
-(* The new form of bats's check.yml (repository-prototype#687: the setup action in the two install steps, bats a6fd280) and the old form kept beside it for one cycle both pass, each by its own template's name *)
-fn test_bats_check_setup_action_both_forms_pass (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-setup-forms"
-  val () = _fresh(dir)
-  val () = _plant(dir, "new-form")
-  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _plant(dir, "old-form")
-  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-setup-action.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _commit(dir, "new-form")
-  val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-setup-action.yml", "0 not canonical", "::error") end
-
-(* The nearest refused input for the form before the setup action: one byte changed inside `check` is not canonical *)
-fn test_bats_check_before_setup_action_one_byte_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-setup-old-changed"
-  val () = _fresh(dir)
-  val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-setup-action.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
-  val () = _commit(dir, "changed")
-  val () = _names(dir, "changed\n")
-in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* The new form of bats's check.yml (repository-prototype#786: the `affected` job runs dorny/paths-filter, bats#597) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_bats_check_affected_step_both_forms_pass (): bool = let
