@@ -852,6 +852,12 @@ fn test_evidence_has_a_heading_and_a_command_block (): bool =
   && _fixture_is("tests/bodies/fail-no-command-block.md", _head(), _test_phrases(), 1,
     "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
 
+(* expand (#1003): an Evidence block typed by hand, not made by pitboss expand, is refused, and
+   the finding names pitboss expand *)
+fn test_evidence_block_typed_by_hand_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-evidence-typed.md", _head(), _test_phrases(), 1,
+    "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+
 (* #615: a footer is not text-lint's business: a body with no footer, one footer, a footer with the
    session URL or two footers has no finding, in text_lint body (the fixtures) *)
 fn test_footer_is_not_checked (): bool =
