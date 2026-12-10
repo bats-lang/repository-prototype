@@ -651,6 +651,29 @@ fn test_check_aggregate_test_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check-aggregate-test.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* This repository's publish.yml (repository-prototype#797), the reusable workflow every package's publish.yml calls, is a template, not an allowlisted hash: its checkout and setup action pins move. It passes with two different sets of pins *)
+fn test_publish_reusable_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/publish-reusable"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "publish.yml", "templates/publish-reusable.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "publish.yml", "templates/publish-reusable.yml", "0123456789abcdef0123456789abcdef01234567", "bats main, PR #300", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/publish.yml: pass, equal to the template publish-reusable.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: the reusable publish.yml with one byte of a non-pin line changed (offset 10 of the template, inside the first comment) is not canonical *)
+fn test_publish_reusable_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/publish-reusable-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "publish.yml", "templates/publish-reusable.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/publish.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
