@@ -77,3 +77,4 @@ runs:
         name: ${{ inputs.name }}-second
         path: ${{ inputs.path }}
         retention-days: ${{ inputs.retention-days }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
