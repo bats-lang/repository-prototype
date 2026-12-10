@@ -348,17 +348,44 @@ in @(arr, k) end
    The pull request's body
    ============================================================ *)
 
-(* The end of bytes[0, e) without its white space at the end (Python's str.isspace in ASCII: tab to
-   CR, 28 to 31, space), and the longest run of backticks in it *)
-fun _rstrip_white {l:agz}{n:pos}{e:nat | e <= n} .<e>.
-  (bytes: !$A.borrow(byte, l, n), e: int e): [x:nat | x <= e] int x =
-  if e <= 0 then 0
+(* The length of the white space character that ends at e, in UTF-8: 1 for ASCII's (tab to CR, 28
+   to 31, space), 2 for U+0085 and U+00A0, 3 for U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F,
+   U+205F and U+3000 (what Python's str.isspace, and so str.rstrip in pitboss's text_digest, takes),
+   0 when it is none. text-lint's lint.bats has the same reading (_white_end, keyword: text-lint
+   expand): the two packages share no module, so the check and the writer each have it *)
+fn _white_end {l:agz}{n:pos}{e:nat | e <= n}
+  (bytes: !$A.borrow(byte, l, n), e: int e): [k:nat | k <= e] int k =
+  if e < 1 then 0
   else let
-    val c = byte2int0($A.read<byte>(bytes, e - 1))
+    val z = byte2int0($A.read<byte>(bytes, e - 1))
   in
-    if c = 32 || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) then _rstrip_white(bytes, e - 1) else e
+    if z = 32 || (z >= 9 && z <= 13) || (z >= 28 && z <= 31) then 1
+    else if e < 2 then 0
+    else let
+      val y = byte2int0($A.read<byte>(bytes, e - 2))
+    in
+      if y = 194 && (z = 133 || z = 160) then 2
+      else if e < 3 then 0
+      else let
+        val x = byte2int0($A.read<byte>(bytes, e - 3))
+        val three =
+          (x = 225 && y = 154 && z = 128)
+          || (x = 226 && y = 128 && ((z >= 128 && z <= 138) || z = 168 || z = 169 || z = 175))
+          || (x = 226 && y = 129 && z = 159)
+          || (x = 227 && y = 128 && z = 128)
+      in if three then 3 else 0 end
+    end
   end
 
+(* The end of bytes[0, e) without its white space at the end *)
+fun _rstrip_white {l:agz}{n:pos}{e:nat | e <= n} .<e>.
+  (bytes: !$A.borrow(byte, l, n), e: int e): [x:nat | x <= e] int x = let
+  val k = _white_end(bytes, e)
+in
+  if k > 0 then _rstrip_white(bytes, e - k) else e
+end
+
+(* The longest run of backticks in bytes[i, k) *)
 fun _longest_ticks {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k}{r,g:nat} .<k - i>.
   (bytes: !$A.borrow(byte, l, n), k: int k, i: int i, run: int r, longest: int g): [x:nat] int x =
   if i >= k then longest

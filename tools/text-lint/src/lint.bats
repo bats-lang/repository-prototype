@@ -272,8 +272,7 @@ fun _count_lf {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit
    and the white space at the end taken off, are the fence's; and the command of the "$ " line is
    the first code span of a table row of the Plan or the Execution section (a line that starts with
    "## Plan" or "## Execution", up to the next line that starts with "## "), with \| read as |.
-   The white space taken off is ASCII's and 28 to 31, where Python's str.rstrip takes Unicode's
-   too: a block whose output ends in a Unicode space is refused, a red to read, not a pass.
+   The white space taken off is what Python's str.rstrip takes, read in UTF-8 (_white_end).
    The section runs from an Evidence heading to the next line that starts with "## "; a line inside
    a fenced block ends no section. An Evidence section with no fenced block is a finding of its
    own, and so is a block outside the Evidence that starts with "$ " (a command typed as evidence
@@ -399,14 +398,43 @@ in
   else _row_command(bytes, limit, raw + 1, here_rows, c, ce)
 end
 
-(* White space as Python's str.isspace has it in ASCII: tab to CR, 28 to 31, space *)
+(* White space as Python's str.isspace has it, in ASCII: tab to CR, 28 to 31, space *)
 fn _white (c: int): bool = c = 32 || (c >= 9 && c <= 13) || (c >= 28 && c <= 31)
 
+(* The length of the white space character that ends at e, in UTF-8, after a: 1 for ASCII's, 2 for
+   U+0085 and U+00A0, 3 for U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000 (the
+   code points above ASCII that Python's str.isspace, and so str.rstrip in pitboss's text_digest,
+   takes), 0 when it is none *)
+fn _white_end {l:agz}{n:pos}{a:nat}{e:nat | a <= e; e <= n}
+  (bytes: !$A.borrow(byte, l, n), a: int a, e: int e): [k:nat | k <= e - a] int k =
+  if e - a < 1 then 0
+  else let
+    val z = byte2int0($A.read<byte>(bytes, e - 1))
+  in
+    if _white(z) then 1
+    else if e - a < 2 then 0
+    else let
+      val y = byte2int0($A.read<byte>(bytes, e - 2))
+    in
+      if y = 194 && (z = 133 || z = 160) then 2
+      else if e - a < 3 then 0
+      else let
+        val x = byte2int0($A.read<byte>(bytes, e - 3))
+        val three =
+          (x = 225 && y = 154 && z = 128)
+          || (x = 226 && y = 128 && ((z >= 128 && z <= 138) || z = 168 || z = 169 || z = 175))
+          || (x = 226 && y = 129 && z = 159)
+          || (x = 227 && y = 128 && z = 128)
+      in if three then 3 else 0 end
+    end
+  end
+
 fun _rstrip_white {l:agz}{n:pos}{a:nat}{e:nat | a <= e; e <= n} .<e - a>.
-  (bytes: !$A.borrow(byte, l, n), a: int a, e: int e): [x:nat | a <= x; x <= e] int x =
-  if e <= a then a
-  else if _white(byte2int0($A.read<byte>(bytes, e - 1))) then _rstrip_white(bytes, a, e - 1)
-  else e
+  (bytes: !$A.borrow(byte, l, n), a: int a, e: int e): [x:nat | a <= x; x <= e] int x = let
+  val k = _white_end(bytes, a, e)
+in
+  if k > 0 then _rstrip_white(bytes, a, e - k) else e
+end
 
 (* bytes[i, stop) appended to out with CR LF and CR as LF *)
 fun _as_lf {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop}

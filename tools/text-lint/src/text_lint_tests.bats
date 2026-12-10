@@ -882,10 +882,12 @@ fn test_dollar_block_outside_the_evidence_is_refused (): bool =
   _fixture_is("tests/bodies/fail-dollar-block-outside.body", _head(), _test_phrases(), 1,
     "PR body:13: a $ block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
 
-(* expand: an output that ends in a Unicode space Python's str.rstrip takes off (U+00A0, U+3000),
-   written by pitboss expand, has the digest of its fence *)
+(* expand: an output that ends in a Unicode space Python's str.rstrip takes off (U+00A0, U+3000;
+   then each of the 19 above ASCII, and U+200B, which is no white space and is kept), written by
+   pitboss expand, has the digest of its fence *)
 fn test_evidence_block_ending_in_unicode_space_passes (): bool =
   _fixture_is("tests/bodies/pass-unicode-space.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-unicode-space-every.body", _head(), _test_phrases(), 0, "")
 
 (* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
    never closed are refused; a CR LF body has the digest of its LF form *)
