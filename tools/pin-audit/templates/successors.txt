@@ -3,6 +3,5 @@ check-pwa-before-e2e-waits.yml check-pwa.yml
 review-gate-before-pull-request.yml review-gate.yml
 review-gate-relay-before-pull-request.yml review-gate-relay.yml
 check-bats-before-concurrency.yml check-bats.yml
-check-bats-before-dependency-tests.yml check-bats.yml
 text-lint-before-dependabot-token.yml text-lint.yml
 text-lint-before-header-cut.yml text-lint.yml
