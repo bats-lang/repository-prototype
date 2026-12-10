@@ -2368,21 +2368,7 @@ fn test_quire_relock_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller, repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
@@ -2395,21 +2381,7 @@ fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller with its comments (quire's relock.yml on main), repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_comments_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_comments_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
