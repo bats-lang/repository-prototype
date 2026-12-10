@@ -1,0 +1,6 @@
+[package]
+name = "review-release"
+kind = "bin"
+unsafe = true
+
+[dependencies]

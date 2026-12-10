@@ -1,0 +1,262 @@
+# Hunts a rare hang: runs an app's command (its e2e group, say) in N fresh jobs, each on a new
+# runner with its own setup, and says which jobs hung (bats-lang/pwa#235, piece 6 of
+# bats-lang/pwa#132; area keyword: hunt, .claude/rules/e2e-setup.md). Called as android.yml is:
+#
+#   hunt:
+#     uses: bats-lang/pwa/.github/workflows/hunt.yml@<commit>
+#     with:
+#       command: ./dist/debug/gen-pwa test -- --project=desktop e2e/dictionary.spec.js
+#       prepare: bats build && ./dist/debug/gen-pwa
+#       jobs: 8
+#       limit: 30m
+#
+# Each of the `jobs` fresh jobs (HUNT_JOB, 1 to jobs, is set for `prepare` and `command`) checks out the caller, sets up Node and Playwright with the
+# e2e-setup action (e2e-setup: true), runs `prepare` once (a build, say) and then `command`
+# under GNU timeout(1) with `limit` (the tool's `hunt run`, tools/hunt). How the command ended is
+# written down by the tool, never read from GitHub's answer for the job: passed, failed N,
+# signaled N, hung (the limit ended it) or unknown, uploaded as the artifact hunt-result-I. A job
+# that does not even get to write it (the runner was lost, `job-timeout-minutes` ended it)
+# is a job with "no result". The last job reads the results back (the tool's `summary` and
+# `counts`), writes the job summary naming each job's outcome, and gives the counts as outputs;
+# it fails when a job did not pass, unless fail-on-finding is false (the pull request's own scratch
+# caller, which hangs on purpose, says so).
+#
+# The tool is built from this workflow's own commit (job.workflow_sha), with pwa's pins, as
+# android.yml builds the SDK pins tool. The workflow runs no JS of pwa's and changes nothing
+# pwa generates or an app runs: it is CI tooling that runs the caller's own command.
+name: hunt
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: The command to run in each fresh job, in bash, from the caller's checkout (an e2e group, say)
+        required: true
+        type: string
+      prepare:
+        description: A command to run once in each job before the command (a build); empty for none
+        required: false
+        type: string
+        default: ''
+      jobs:
+        description: How many fresh jobs (1 to 64)
+        required: false
+        type: number
+        default: 8
+      limit:
+        description: How long the command may run in a job, as timeout(1) writes a duration, one to three digits and s, m or h
+        required: false
+        type: string
+        default: 30m
+      job-timeout-minutes:
+        description: The most a job may take in all, setup included; it must be more than the limit and the setup, and a job it ends has no result
+        required: false
+        type: number
+        default: 90
+      e2e-setup:
+        description: Set up Node, the app's packages and Playwright's browsers with the e2e-setup action first
+        required: false
+        type: boolean
+        default: true
+      working-directory:
+        description: The directory of package.json and package-lock.json (e2e-setup's input)
+        required: false
+        type: string
+        default: .
+      playwright-minimum:
+        description: The least Playwright version (e2e-setup's input); empty for none
+        required: false
+        type: string
+        default: ''
+      stall-tools:
+        description: Install gdb, elfutils and libc6-dbg for a stall capture (e2e-setup's input)
+        required: false
+        type: boolean
+        default: false
+      fail-on-finding:
+        description: Fail the workflow when a job did not pass; false reports it in the outputs and the summary only
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      passed:
+        description: The jobs whose command exited with 0
+        value: ${{ jobs.summary.outputs.passed }}
+      failed:
+        description: The jobs whose command exited with a status other than 0 and 124
+        value: ${{ jobs.summary.outputs.failed }}
+      signaled:
+        description: The jobs whose command's timeout was ended by a signal
+        value: ${{ jobs.summary.outputs.signaled }}
+      hung:
+        description: The jobs whose command was still running at the limit
+        value: ${{ jobs.summary.outputs.hung }}
+      unknown:
+        description: The jobs whose command could not be started or waited for
+        value: ${{ jobs.summary.outputs.unknown }}
+      missing:
+        description: The jobs that wrote no result
+        value: ${{ jobs.summary.outputs.missing }}
+      unexpected:
+        description: The jobs whose result is a text the tool does not write
+        value: ${{ jobs.summary.outputs.unexpected }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The tool, built once for every job, and the list of jobs (hunt plan)
+  tool:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Get the tool's source
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pwa
+          sparse-checkout: |
+            tools/hunt
+            .github/bats-version
+            .github/repository-version
+          persist-credentials: false
+
+      # The compiler pwa pins and the package repository at its pin, as android.yml sets them up
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          working-directory: pwa/tools/hunt
+          bats-version-file: ../../.github/bats-version
+          repository-version-file: ../../.github/repository-version
+          commit: ${{ job.workflow_sha }}
+
+      - name: Build the tool
+        working-directory: pwa/tools/hunt
+        run: bats build --only release --repository "$HOME/repository"
+
+      - name: Plan the jobs
+        id: plan
+        env:
+          JOBS: ${{ inputs.jobs }}
+        run: pwa/tools/hunt/dist/release/hunt plan "$JOBS" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the tool to the jobs
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: hunt-tool
+          path: pwa/tools/hunt/dist/release/hunt
+          retention-days: 1
+          if-no-files-found: error
+
+  # One fresh job each: setup, prepare, the command under its limit, its result
+  hunt:
+    needs: tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.job-timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.tool.outputs.matrix) }}
+    name: hunt job ${{ matrix.job }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      # The e2e-setup action and its tool, from this workflow's own commit
+      - name: Get the e2e setup
+        if: inputs.e2e-setup
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pwa
+          sparse-checkout: |
+            tools/e2e-setup
+            .github/actions/e2e-setup
+          persist-credentials: false
+
+      - name: Set up the e2e tests
+        if: inputs.e2e-setup
+        uses: ./pwa/.github/actions/e2e-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          playwright-minimum: ${{ inputs.playwright-minimum }}
+          stall-tools: ${{ inputs.stall-tools }}
+
+      - name: Get the tool
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: hunt-tool
+          path: hunt-tool
+
+      - name: Make the tool runnable
+        run: chmod +x hunt-tool/hunt
+
+      - name: Prepare
+        if: inputs.prepare != ''
+        env:
+          HUNT_PREPARE: ${{ inputs.prepare }}
+          HUNT_JOB: ${{ matrix.job }}
+        run: bash -c "$HUNT_PREPARE"
+
+      # Always succeeds once the result is written: a hang is the finding, not a failure here
+      - name: Run the command
+        env:
+          HUNT_COMMAND: ${{ inputs.command }}
+          HUNT_JOB: ${{ matrix.job }}
+          HUNT_LIMIT: ${{ inputs.limit }}
+          HUNT_RESULT: ${{ runner.temp }}/hunt-result.txt
+        run: hunt-tool/hunt run "$HUNT_RESULT" "$HUNT_LIMIT" bash -c "$HUNT_COMMAND"
+
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: hunt-result-${{ matrix.job }}
+          path: ${{ runner.temp }}/hunt-result.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The results of every job, whatever each did
+  summary:
+    needs: [tool, hunt]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    outputs:
+      passed: ${{ steps.counts.outputs.passed }}
+      failed: ${{ steps.counts.outputs.failed }}
+      signaled: ${{ steps.counts.outputs.signaled }}
+      hung: ${{ steps.counts.outputs.hung }}
+      unknown: ${{ steps.counts.outputs.unknown }}
+      missing: ${{ steps.counts.outputs.missing }}
+      unexpected: ${{ steps.counts.outputs.unexpected }}
+    steps:
+      - name: Get the tool
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: hunt-tool
+          path: hunt-tool
+
+      - name: Make the tool runnable
+        run: chmod +x hunt-tool/hunt
+
+      # An artifact for each job, in a directory of its own name: hunt-results/hunt-result-I/hunt-result.txt
+      - name: Get the results
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          pattern: hunt-result-*
+          path: hunt-results
+
+      - name: Count the outcomes
+        id: counts
+        env:
+          JOBS: ${{ inputs.jobs }}
+        run: hunt-tool/hunt counts hunt-results "$JOBS" >> "$GITHUB_OUTPUT"
+
+      # The tool exits 1 when a job did not pass, after it wrote the summary
+      - name: Say which jobs hung
+        continue-on-error: ${{ !inputs.fail-on-finding }}
+        env:
+          JOBS: ${{ inputs.jobs }}
+        run: hunt-tool/hunt summary hunt-results "$JOBS" >> "$GITHUB_STEP_SUMMARY"

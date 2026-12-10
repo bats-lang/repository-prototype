@@ -1,0 +1,19 @@
+# The scratch page of tests/screen-readers read by NVDA and VoiceOver through screen-readers.yml
+# (bats-lang/pwa#229): the run that shows the workflow green on both runners. By hand only:
+# runners with a screen reader are scarce and slow.
+name: screen-readers-scratch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scratch:
+    uses: ./.github/workflows/screen-readers.yml
+    with:
+      playwright-config: playwright.config.js
+      serve-command: npx serve page -l 3738 --no-clipboard
+      working-directory: tests/screen-readers
+      node-version-file: ../../example/.nvmrc

@@ -12,11 +12,26 @@
                       status to post in the file STATUS (a JSON object: state, context
                       text-lint, description, target_url URL). A relock branch and a bot
                       are exempt (success).
+     text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES
+                      the diff of the workflow files the pull request changes written to the
+                      file CHANGES, from the merge base of the commits BASE and HEAD, with git
+                      in the checkout BASEDIR after a fetch of the checkout HEADDIR (changes.bats;
+                      HEADDIR and CHANGES, when relative, are taken from BASEDIR). It is the
+                      file CHANGES of event.
+     text_lint reporting CHANGES
+                      the findings of check 2 of review.bats (a default arm or a case or
+                      case- of a match of constructors, a copied definition) in the bats
+                      files the diff CHANGES (git diff -U0) adds to, one line each on standard
+                      output; "ok" when there is none.
+     text_lint mutants CHANGES REPOSITORY
+                      the findings of check 1 of review.bats (an added arm whose change no
+                      test fails), the package's steps run with the package repository
+                      REPOSITORY (from the package's directory); "ok" when there is none.
 
    Exit status: success when done (body: no finding; event: the status is written, whatever
-   its state), failure for a finding (body), a file that cannot be read or written or an event
-   that is refused, and a usage failure for a command line that is none of these. It reads the files it is given, makes no network
-   call, reads no YAML and no clock. *)
+   its state), failure for a finding (body, reporting, mutants), a file that cannot be read or written or an event
+   that is refused or a run of git that failed (changes), and a usage failure for a command line that is none of these. It reads the files it is given, makes no network
+   call, reads no YAML and no clock; changes runs git on the two checkouts it is given, and nothing else. *)
 
 #include "share/atspre_staload.hats"
 
@@ -25,8 +40,10 @@
 #use env as E
 #use result as R
 
+staload "changes.sats"
 staload "event.sats"
 staload "lint.sats"
+staload "review.sats"
 staload "support.sats"
 
 fun _skip_arguments {l:agz}{n:pos}{args_len:nat | args_len <= n}
@@ -197,9 +214,114 @@ in
   in status end
 end
 
+(* args[start, stop) copied to an array of its own, its length in the type *)
+fn _copied {l:agz}{n:pos | n <= 4096}{start,stop:nat | start <= stop; stop <= n}
+  (args: !$A.borrow(byte, l, n), start: int start, stop: int stop)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int (stop - start)) = let
+  var copy : $B.builder(0) = $B.create()
+  val () = put_range(args, start, stop, copy)
+in $B.to_arr(copy) end
+
+fn _changes {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(directory_start, directory_stop) = _argument(args, args_len, 2)
+  val @(head_directory_start, head_directory_stop) = _argument(args, args_len, 3)
+  val @(base_start, base_stop) = _argument(args, args_len, 4)
+  val @(head_start, head_stop) = _argument(args, args_len, 5)
+  val @(changes_start, changes_stop) = _argument(args, args_len, 6)
+  val @(extra_start, _) = _argument(args, args_len, 7)
+in
+  if changes_start >= args_len || extra_start < args_len then let
+    val () = prerrln! ("usage: text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
+  in 2 end
+  else let
+    val @(directory_array, directory_len) = _copied(args, directory_start, directory_stop)
+    val @(head_directory_array, head_directory_len) = _copied(args, head_directory_start, head_directory_stop)
+    val @(base_array, base_len) = _copied(args, base_start, base_stop)
+    val @(head_array, head_len) = _copied(args, head_start, head_stop)
+    val @(changes_array, changes_len) = _copied(args, changes_start, changes_stop)
+    val @(directory_frozen, directory_view) = $A.freeze<byte>(directory_array)
+    val @(head_directory_frozen, head_directory_view) = $A.freeze<byte>(head_directory_array)
+    val @(base_frozen, base_view) = $A.freeze<byte>(base_array)
+    val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
+    val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+    val written = workflow_changes(directory_view, 0, directory_len,
+      head_directory_view, 0, head_directory_len, base_view, 0, base_len,
+      head_view, 0, head_len, changes_view, 0, changes_len)
+    val () = $A.drop<byte>(directory_frozen, directory_view)
+    val () = $A.free<byte>($A.thaw<byte>(directory_frozen))
+    val () = $A.drop<byte>(head_directory_frozen, head_directory_view)
+    val () = $A.free<byte>($A.thaw<byte>(head_directory_frozen))
+    val () = $A.drop<byte>(base_frozen, base_view)
+    val () = $A.free<byte>($A.thaw<byte>(base_frozen))
+    val () = $A.drop<byte>(head_frozen, head_view)
+    val () = $A.free<byte>($A.thaw<byte>(head_frozen))
+    val () = $A.drop<byte>(changes_frozen, changes_view)
+    val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  in
+    if written then 0
+    else let
+      val () = prerrln! ("text-lint: the changes file was not written (the message above says why)")
+    in 1 end
+  end
+end
+
+(* The check of review over the changes file at args[changes_start, changes_stop), with the
+   package repository args[repository_start, repository_stop): its findings on standard output,
+   "ok" when there is none and it ran to the end *)
+fn _review {l:agz}{n:pos | n <= 4096}{changes_stop:nat | changes_stop <= n}
+  {changes_start:nat | changes_start <= changes_stop}
+  {repository_start,repository_stop:nat | repository_start <= repository_stop; repository_stop <= n}
+  (check: review_check, args: !$A.borrow(byte, l, n), changes_start: int changes_start,
+   changes_stop: int changes_stop, repository_start: int repository_start,
+   repository_stop: int repository_stop): int = let
+  val @(read, changes_array, changes_len) = _read(args, changes_start, changes_stop, "changes")
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val status =
+    (if read then let
+       val out = $B.sized_rope_create()
+       val @(count, whole) = review(check, changes_view, changes_len, args, repository_start,
+         repository_stop, out)
+       val () = print_rope(out)
+     in
+       if count = 0 && whole then let val () = println! ("ok") in 0 end
+       else 1
+     end
+     else 1): int
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+in status end
+
+(* reporting: the changes file and nothing after it *)
+fn _reporting {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(changes_start, changes_stop) = _argument(args, args_len, 2)
+  val @(extra_start, _) = _argument(args, args_len, 3)
+in
+  if changes_start >= args_len || extra_start < args_len then let
+    val () = prerrln! ("usage: text_lint reporting CHANGES")
+  in 2 end
+  else _review(Check_reporting(), args, changes_start, changes_stop, 0, 0)
+end
+
+fn _mutants {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(changes_start, changes_stop) = _argument(args, args_len, 2)
+  val @(repository_start, repository_stop) = _argument(args, args_len, 3)
+  val @(extra_start, _) = _argument(args, args_len, 4)
+in
+  if repository_start >= args_len || extra_start < args_len then let
+    val () = prerrln! ("usage: text_lint mutants CHANGES REPOSITORY")
+  in 2 end
+  else _review(Check_mutants(), args, changes_start, changes_stop, repository_start, repository_stop)
+end
+
 fn _usage (): int = let
   val () = prerrln! ("usage: text_lint body BODY HEAD [PHRASES]")
   val () = prerrln! ("       text_lint event EVENT STATUS URL [PHRASES [CHANGES BASEDIR TRIGGERS]]")
+  val () = prerrln! ("       text_lint changes BASEDIR HEADDIR BASE HEAD CHANGES")
+  val () = prerrln! ("       text_lint reporting CHANGES")
+  val () = prerrln! ("       text_lint mutants CHANGES REPOSITORY")
 in 2 end
 
 fn _command {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
@@ -209,6 +331,9 @@ in
   if command_start >= args_len then _usage()
   else if span_is(args, command_start, command_stop, "body") then _body(args, args_len)
   else if span_is(args, command_start, command_stop, "event") then _event(args, args_len)
+  else if span_is(args, command_start, command_stop, "changes") then _changes(args, args_len)
+  else if span_is(args, command_start, command_stop, "reporting") then _reporting(args, args_len)
+  else if span_is(args, command_start, command_stop, "mutants") then _mutants(args, args_len)
   else _usage()
 end
 

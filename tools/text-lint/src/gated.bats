@@ -23,8 +23,11 @@
    event being unknown (the reason is in gated-triggers.txt); the same word as a permission (issues: write under
    permissions:), as an option of a trigger or in a step is not one. In a patch the block is read
    from the lines it shows: a hunk header ends it and git's text after the second @@ (the last
-   line that starts a section, here on:) opens it again. A file with no base copy is new: only its
-   patch is read. A file that has pull_request or push as a trigger too is not gated (#597): the
+   line that starts a section, here on:) opens it again. A file with no base copy is new and is not
+   gated (#819, the owner's ruling: evidence that is impossible is not required): a workflow only
+   the default branch runs has no run of it before it merges, so the pull request's own runs of
+   its other files are the evidence. A changed or renamed file whose old copy is on the base is
+   gated as before. A file that has pull_request or push as a trigger too is not gated (#597): the
    pull request's own run executes its changed steps on that trigger. A deleted file (a hunk "+0,0 @@") runs nothing after the merge and is not gated.
    The URL is cited, not checked: the reviewer opens the run
    (the check needs the network, which text-lint does not use). *)
@@ -278,17 +281,18 @@ fun _find_b {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
   else if starts_with(diff, stop, i, " b/") then i
   else _find_b(diff, stop, i + 1)
 
-(* Where the line of the first event that is a trigger of the file at base_dir/path starts in
-   the events file, path being diff[path_start, path_stop); a negative number when none is; a
-   file that cannot be read has no base copy *)
+(* Whether the file at base_dir/path has a base copy, path being diff[path_start, path_stop), and
+   where the line of the first event that is a trigger of that copy starts in the events file (a
+   negative number when none is). A file that cannot be read has no base copy: it is new. A path
+   too long to read is taken as a base copy, so the rule still holds for it. *)
 fn _base_has {dl,bl,pl:agz}{dn,bn,pn:pos}{plimit:nat | plimit <= pn}
   {path_start,path_stop:nat | path_start <= path_stop; path_stop <= dn}
   {base_len:nat | base_len <= bn}
   (diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
    base: !$A.borrow(byte, bl, bn), base_len: int base_len,
-   events: !$A.borrow(byte, pl, pn), plimit: int plimit): [r:int | r <= plimit] int r =
-  if base_len > 1000 then ~1
-  else if path_stop - path_start > 1000 then ~1
+   events: !$A.borrow(byte, pl, pn), plimit: int plimit): @(bool, [r:int | r <= plimit] int r) =
+  if base_len > 1000 then @(true, ~1)
+  else if path_stop - path_start > 1000 then @(true, ~1)
   else let
     var path : $B.builder(0) = $B.create()
     val () = put_range(base, 0, base_len, path)
@@ -304,33 +308,35 @@ fn _base_has {dl,bl,pl:agz}{dn,bn,pn:pos}{plimit:nat | plimit <= pn}
     val @(text_frozen, text_view) = $A.freeze<byte>(text_array)
     val found =
       (case+ ended of
-       | Read_whole() => _triggers_in(events, plimit, text_view, text_len, 0, false, 0, ~1)
-       | Read_too_long() => ~1
-       | Read_failed() => ~1): [r:int | r <= plimit] int r
+       | Read_whole() => @(true, _triggers_in(events, plimit, text_view, text_len, 0, false, 0, ~1))
+       | Read_too_long() => @(true, ~1)
+       | Read_failed() => @(false, ~1)): @(bool, [r:int | r <= plimit] int r)
     val () = $A.drop<byte>(text_frozen, text_view)
     val () = $A.free<byte>($A.thaw<byte>(text_frozen))
   in found end
 
-(* Where the line of the first event of the events file that is a trigger of the file in the
-   section diff[header_end, section_end) (its patch) or of its base copy starts in the events
-   file, else a negative number *)
+(* Whether the file in the section diff[header_end, section_end) (its patch) has a base copy, and
+   where the line of the first event of the events file that is a trigger of its patch or of its
+   base copy starts in the events file, else a negative number *)
 fn _section_hit {dl,bl,pl:agz}{dn,bn,pn:pos}{plimit:nat | plimit <= pn}
   {header_start,b_at,header_end,section_end:nat | header_start + 13 <= b_at; b_at + 3 <= header_end;
    header_end <= section_end; section_end <= dn}{base_len:nat | base_len <= bn}
   (diff: !$A.borrow(byte, dl, dn), header_start: int header_start, b_at: int b_at,
    header_end: int header_end, section_end: int section_end,
    base: !$A.borrow(byte, bl, bn), base_len: int base_len,
-   events: !$A.borrow(byte, pl, pn), plimit: int plimit): [r:int | r <= plimit] int r = let
+   events: !$A.borrow(byte, pl, pn), plimit: int plimit): @(bool, [r:int | r <= plimit] int r) = let
   val in_patch = _triggers_in(events, plimit, diff, section_end, header_end, true, 0, ~1)
+  val @(present, in_base) = _base_has(diff, header_start + 13, b_at, base, base_len, events, plimit)
 in
-  if in_patch >= 0 then in_patch
-  else _base_has(diff, header_start + 13, b_at, base, base_len, events, plimit)
+  if in_patch >= 0 then @(present, in_patch) else @(present, in_base)
 end
 
 (* Where the event that gates the file of the section diff[header_end, section_end) (its header
    line is diff[header_start, header_end), b_at the place of " b/") starts in the events file: a
-   workflow the base branch runs and the change keeps, and that no event of the exempt file
-   (pull_request, push) beside it runs from the pull request's own head; else a negative number *)
+   workflow the base branch runs and the change keeps, that the base branch already has (a new
+   file, with no base copy, has no run before it merges, so the pull request's own runs of its
+   other files are its evidence, #819), and that no event of the exempt file (pull_request,
+   push) beside it runs from the pull request's own head; else a negative number *)
 fn _section_gated {dl,bl,pl,xl:agz}{dn,bn,pn,xn:pos}{plimit:nat | plimit <= pn}
   {xlimit:nat | xlimit <= xn}
   {header_start,b_at,header_end,section_end:nat | header_start + 13 <= b_at; b_at + 3 <= header_end;
@@ -343,13 +349,15 @@ fn _section_gated {dl,bl,pl,xl:agz}{dn,bn,pn,xn:pos}{plimit:nat | plimit <= pn}
   if ~starts_with(diff, header_end, b_at + 3, ".github/workflows/") then ~1
   else if contains_text(diff, section_end, header_end, "+0,0 @@") then ~1
   else let
-    val gate = _section_hit(diff, header_start, b_at, header_end, section_end, base, base_len,
-      events, plimit)
+    val @(present, gate) = _section_hit(diff, header_start, b_at, header_end, section_end, base,
+      base_len, events, plimit)
   in
     if gate < 0 then ~1
-    else if _section_hit(diff, header_start, b_at, header_end, section_end, base, base_len,
-      exempt, xlimit) >= 0 then ~1
-    else gate
+    else if ~present then ~1
+    else let
+      val @(_, exempt_hit) = _section_hit(diff, header_start, b_at, header_end, section_end, base,
+        base_len, exempt, xlimit)
+    in if exempt_hit >= 0 then ~1 else gate end
   end
 
 (* The findings of the sections diff[start, limit): one for each gated file, its path and the

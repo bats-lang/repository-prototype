@@ -8,10 +8,16 @@
 
 #use array as A
 #use builder as B
+#use list as L
+#use process as P
+#use file as F
+#use result as R
 
+staload "changes.sats"
 staload "event.sats"
 staload "gated.sats"
 staload "lint.sats"
+staload "review.sats"
 staload "support.sats"
 
 fn _test_phrases (): string 29 = "tests/bodies/test-phrases.txt"
@@ -604,74 +610,322 @@ fun _phrases_read {l:agz}{n:pos}{used:nat | used <= n}{start:nat | start <= used
     if raw >= used then here else here + _phrases_read(phrases, used, raw + 1)
   end
 
+(* The process's working directory changed to path: whether it was *)
+fn _entered {path_len:nat | path_len < 4096} (path: string path_len): bool = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, path)
+  val @(array, _) = $B.to_arr(text)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val changed = $F.file_chdir(view, 524288)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ changed of
+  | ~$R.ok(_) => true
+  | ~$R.err(_) => false
+end
+
+(* Whether the review check of the changes in the file (its path from tools/text-lint), run in
+   the directory place (from tools/text-lint, "." for it; back is tools/text-lint from it) with
+   the package repository repository (from the package's directory), gives that many findings,
+   runs to the end or not (whole), and writes that text *)
+fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | changes_len < 200;
+  place_len < 200; back_len < 200; repository_len < 4096}
+  (check: review_check, changes_path: string changes_len, place: string place_len,
+   back: string back_len, repository: string repository_len, count: int, whole: bool,
+   expected: string expected_len): bool = let
+  val @(changes_ok, changes_array, changes_used) = _file(changes_path)
+  var repository_text : $B.builder(0) = $B.create()
+  val () = $B.bput(repository_text, repository)
+  val @(repository_array, repository_used) = $B.to_arr(repository_text)
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val @(repository_frozen, repository_view) = $A.freeze<byte>(repository_array)
+  val entered = _entered(place)
+  val out = $B.sized_rope_create()
+  val @(found, ran) = review(check, changes_view, changes_used, repository_view, 0, repository_used, out)
+  val left = _entered(back)
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  val () = $A.drop<byte>(repository_frozen, repository_view)
+  val () = $A.free<byte>($A.thaw<byte>(repository_frozen))
+  val same = _rope_is(out, expected)
+  val () = if ~same then println! ("the review of ", changes_path, " is not: ", expected) else ()
+  val () = if found <> count then println! ("the review of ", changes_path, " found ", found) else ()
+in changes_ok && entered && left && found = count && ran = whole && same end
+
+(* Whether the line of the finding about tests/x.bats is the text *)
+fn _finding_is {expected_len:nat} (finding: finding, expected: string expected_len): bool = let
+  val @(place_array, place_len) = _text("tests/x.bats")
+  val @(place_frozen, place_view) = $A.freeze<byte>(place_array)
+  val line = $B.sized_rope_create()
+  val () = put_finding(line, place_view, 0, place_len, finding)
+  val () = $A.drop<byte>(place_frozen, place_view)
+  val () = $A.free<byte>($A.thaw<byte>(place_frozen))
+  val same = _rope_is(line, expected)
+  val () = if ~same then println! ("the finding is not: ", expected) else ()
+in same end
+
+(* A copy of the definition at tests/y.bats:7, found at line 3 *)
+fn _copied_finding (): finding = let
+  val @(other_array, other_len) = _text("tests/y.bats")
+in Copied_definition(3, other_array, other_len, 7) end
+
+(* The path (from tools/text-lint) as an array of the builder's size, a zero after it *)
+fn _path_of {path_len:nat | path_len < 200} (path: string path_len)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int path_len) = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, path)
+  val @(array, used) = $B.to_arr(text)
+in @(array, used) end
+
+(* Whether nothing is at the path after it is removed with all it holds *)
+fn _removed {path_len:nat | path_len < 200} (path: string path_len): bool = let
+  val @(array, _) = _path_of(path)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val removed = $F.file_remove_tree(view, 524288)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ removed of
+  | ~$F.TreeRemoved(_) => true
+  | ~$F.TreeAbsent() => true
+  | ~$F.TreeRefused(_) => false
+  | ~$F.TreeFailed(_) => false
+  | ~$F.TreeLeftMounts(_, _) => false
+  | ~$F.TreeLeftSome(_, _, _, _) => false
+end
+
+(* Whether the directory at the path and those before it were made *)
+fn _made {path_len:nat | path_len < 200} (path: string path_len): bool = let
+  val @(array, _) = _path_of(path)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val made = $F.file_make_directories(view, 524288, 493)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ made of
+  | ~$F.DirectoriesCreated(_) => true
+  | ~$F.DirectoryExisted() => true
+  | ~$F.MakeDirectoriesFailed(_) => false
+end
+
+(* Whether the text was written to a new file at the path *)
+fn _written {path_len:nat | path_len < 200} (path: string path_len, text: $B.sized_rope): bool = let
+  var name : $B.builder(0) = $B.create()
+  val () = $B.bput(name, path)
+  val @(array, used) = $B.to_arr(name)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val written = write_rope_new_file(view, used, text)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in written end
+
+(* A rope of the literal *)
+fn _rope_of {text_len:nat} (text: string text_len): $B.sized_rope = let
+  val rope = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(rope, text)
+in rope end
+
+(* count bytes x appended to the rope *)
+fun _put_bytes {count:nat} .<count>. (rope: !$B.sized_rope, count: int count): void =
+  if count <= 0 then () else let val () = $B.sized_rope_put(rope, 120) in _put_bytes(rope, count - 1) end
+
+(* build/review-huge/src/huge.bats: a comment of 524289 bytes, one more than text-lint reads *)
+fn _huge_made (): bool = let
+  val rope = _rope_of("(*")
+  val () = _put_bytes(rope, 524285)
+  val () = $B.sized_rope_bput(rope, "*)")
+  val ready = _removed("build/review-huge") && _made("build/review-huge/src")
+in
+  if ready then _written("build/review-huge/src/huge.bats", rope)
+  else let val () = discard_rope(rope) in false end
+end
+
+(* The file at from copied to the new file at to: whether it was read and written *)
+fn _copied {from_len,to_len:nat | from_len < 200; to_len < 200} (from: string from_len, to: string to_len): bool = let
+  val @(read, array, used) = _file(from)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val rope = $B.sized_rope_create()
+  val () = $B.sized_rope_copy(rope, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  if read then _written(to, rope)
+  else let val () = discard_rope(rope) in false end
+end
+
+(* The package copy (under build/) made fresh from a tracked fixture of tests/review: its
+   directory removed, source_directory made, and its bats.toml, bats.lock and source file copied
+   from the fixture's. The mutants tests change the copy, never the fixture, and make it again
+   first: a run that ends while an arm is changed (a mutant's stop in text-lint's own mutation
+   code, exit 97, or a kill) leaves only the copy changed, never a file git tracks, which every
+   later run would otherwise test (#940, keyword: text-lint review) *)
+fn _fresh {copy_len,directory_len,a_len,b_len,c_len,d_len,e_len,f_len:nat | copy_len < 200;
+  directory_len < 200; a_len < 200; b_len < 200; c_len < 200; d_len < 200; e_len < 200; f_len < 200}
+  (copy: string copy_len, source_directory: string directory_len,
+   toml_from: string a_len, toml_to: string b_len, lock_from: string c_len, lock_to: string d_len,
+   source_from: string e_len, source_to: string f_len): bool =
+  _removed(copy) && _made(source_directory) && _copied(toml_from, toml_to) && _copied(lock_from, lock_to)
+  && _copied(source_from, source_to)
+
+(* build/review-sample, a fresh copy of tests/review/sample *)
+fn _sample_fresh (): bool =
+  _fresh("build/review-sample", "build/review-sample/src",
+    "tests/review/sample/bats.toml", "build/review-sample/bats.toml",
+    "tests/review/sample/bats.lock", "build/review-sample/bats.lock",
+    "tests/review/sample/src/lib.bats", "build/review-sample/src/lib.bats")
+
+(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
+   repository given, src/lib.bats: the run with no change removes the file the change is then
+   written over *)
+fn _removed_made (): bool = let
+  val @(target_array, _) = _path_of("/bin/rm")
+  val @(target_frozen, target_view) = $A.freeze<byte>(target_array)
+  val @(link_array, _) = _path_of("build/review-removed/tests/dynamic/run.sh")
+  val @(link_frozen, link_view) = $A.freeze<byte>(link_array)
+  val made = _removed("build/review-removed") && _made("build/review-removed/src")
+    && _made("build/review-removed/tests/dynamic")
+    && _written("build/review-removed/bats.toml",
+      _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
+    && _written("build/review-removed/bats.lock", $B.sized_rope_create())
+    && _written("build/review-removed/src/lib.bats",
+      _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
+  val linked =
+    (if made then
+       (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
+        | ~$F.SymlinkMade() => true
+        | ~$F.SymlinkFailed(_) => false)
+     else false): bool
+  val () = $A.drop<byte>(target_frozen, target_view)
+  val () = $A.free<byte>($A.thaw<byte>(target_frozen))
+  val () = $A.drop<byte>(link_frozen, link_view)
+  val () = $A.free<byte>($A.thaw<byte>(link_frozen))
+in linked end
+
+(* The verdict as a number: 0 passed, 1 failed, 2 not judged *)
+fn _verdict_number (judged: verdict): int =
+  case+ judged of
+  | Passed() => 0
+  | Failed() => 1
+  | Not_judged() => 2
+
+(* Whether verdict_of judges an exit with the status as the number (_verdict_number) *)
+fn _exit_verdict_is (status: int, number: int): bool =
+  _verdict_number(verdict_of($R.ok($P.run_exit_mk(status, $B.sized_rope_create(), $B.sized_rope_create())))) = number
+
 $UNITTEST.run begin
 
 (* the bodies that pass: no finding *)
 fn test_passing_bodies_have_no_finding (): bool =
-  _fixture_is("tests/bodies/pass-fixes.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-fixes-other-repository.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-robot-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-crlf.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-line.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-footer.md", _head(), _test_phrases(), 0, "")
+  _fixture_is("tests/bodies/pass-fixes.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-fixes-other-repository.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-robot-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-crlf.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-line.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-footer.body", _head(), _test_phrases(), 0, "")
 
 (* first-line: Refs for Fixes, in either spelling of the ticket *)
 fn test_refs_instead_of_fixes_is_refused (): bool =
-  _fixture_is("tests/bodies/fail-refs.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-refs.body", _head(), _test_phrases(), 1,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\n")
-  && _fixture_is("tests/bodies/fail-refs-other-repository.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-refs-other-repository.body", _head(), _test_phrases(), 1,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\n")
 
 (* one-ticket: a second ticket *)
 fn test_two_tickets_are_refused (): bool =
-  _fixture_is("tests/bodies/fail-two-tickets.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-two-tickets.body", _head(), _test_phrases(), 1,
     "PR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\n")
 
 (* head: no Head line, and a Head line that is not the head *)
 fn test_head_line_is_there_and_is_the_head (): bool =
-  _fixture_is("tests/bodies/fail-no-head.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-no-head.body", _head(), _test_phrases(), 1,
     "PR body: no line Head: <the commit SHA>; the body names the head it describes (head)\n")
-  && _fixture_is("tests/bodies/fail-head-differs.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-head-differs.body", _head(), _test_phrases(), 1,
     "PR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\n")
-  && _fixture_is("tests/bodies/pass-fixes.md", "fedcba9876543210fedcba9876543210fedcba98", _test_phrases(), 1,
+  && _fixture_is("tests/bodies/pass-fixes.body", "fedcba9876543210fedcba9876543210fedcba98", _test_phrases(), 1,
     "PR body: it describes head 0123456789abcdef0123456789abcdef01234567 but the head is fedcba9876543210fedcba9876543210fedcba98; rewrite the body for the head (head)\n")
 
 (* evidence: the Evidence heading and a block of a command with its output *)
 fn test_evidence_has_a_heading_and_a_command_block (): bool =
-  _fixture_is("tests/bodies/fail-no-evidence.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-no-evidence.body", _head(), _test_phrases(), 1,
     "PR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
-  && _fixture_is("tests/bodies/fail-no-command-block.md", _head(), _test_phrases(), 1,
-    "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
+  && _fixture_is("tests/bodies/fail-no-command-block.body", _head(), _test_phrases(), 2,
+    "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:5: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
+
+(* expand (#1003): an Evidence block typed by hand, not made by pitboss expand, is refused, and
+   the finding names pitboss expand *)
+fn test_evidence_block_typed_by_hand_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-evidence-typed.body", _head(), _test_phrases(), 1,
+    "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+
+(* expand: the control, written by pitboss expand from a template: a row of the Plan and one of
+   the Execution (its \| read as |), each block with head=, and a block of the Plan that is not
+   an Evidence block *)
+fn test_evidence_block_expanded_passes (): bool =
+  _fixture_is("tests/bodies/pass-expanded.body", _head(), _test_phrases(), 0, "")
+
+(* expand: each fault of a block, one block each (made by pitboss expand, then changed): a tilde
+   fence, a longer closing fence, no $ line, an output changed by hand, a command that is no row *)
+fn test_evidence_block_faults_each_have_their_finding (): bool =
+  _fixture_is("tests/bodies/fail-evidence-faults.body", _head(), _test_phrases(), 5,
+    "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\nPR body:18: Evidence block not produced by `pitboss expand <template>`: it does not end with a fence of the backticks it opens with (expand)\nPR body:23: Evidence block not produced by `pitboss expand <template>`: its first line is not $ <command> (expand)\nPR body:28: Evidence block not produced by `pitboss expand <template>`: its contents do not have the sha256 its fence names (expand)\nPR body:33: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
+
+(* expand: an Evidence section with no fenced block (prose only, the expanded block put under the
+   Execution) is refused, naming pitboss expand *)
+fn test_evidence_with_no_block_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-evidence-prose.body", _head(), _test_phrases(), 1,
+    "PR body:18: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
+
+(* expand: a block that starts with $ outside the Evidence (under the Execution) and that pitboss
+   expand did not write is refused, naming pitboss expand *)
+fn test_dollar_block_outside_the_evidence_is_refused (): bool =
+  _fixture_is("tests/bodies/fail-dollar-block-outside.body", _head(), _test_phrases(), 1,
+    "PR body:13: a $ block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+
+(* expand: an output that ends in a Unicode space Python's str.rstrip takes off (U+00A0, U+3000;
+   then each of the 19 above ASCII, and U+200B, which is no white space and is kept), written by
+   pitboss expand, has the digest of its fence *)
+fn test_evidence_block_ending_in_unicode_space_passes (): bool =
+  _fixture_is("tests/bodies/pass-unicode-space.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-unicode-space-every.body", _head(), _test_phrases(), 0, "")
+
+(* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
+   never closed are refused; a CR LF body has the digest of its LF form *)
+fn test_evidence_block_edges (): bool =
+  _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| 1 | `echo text-lint` |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n```\n", 0, "")
+  && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| 1 | `echo text-lint` |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1 head=fb52c71\n$ echo text-lint\ntext-lint\n```\n", 1, "PR body:6: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| 1 | `echo text-lint` |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n", 1, "PR body:6: Evidence block not produced by `pitboss expand <template>`: it does not end with a fence of the backticks it opens with (expand)\n")
+  && _body_is("Fixes #1\r\nHead: 0123456789abcdef0123456789abcdef01234567\r\n## Plan\r\n| 1 | `echo text-lint` |\r\n## Evidence\r\n```pitboss-expand sha256=8f1bca13d795c3e1\r\n$ echo text-lint\r\ntext-lint\r\n```\r\n", 0, "")
 
 (* #615: a footer is not text-lint's business: a body with no footer, one footer, a footer with the
    session URL or two footers has no finding, in text_lint body (the fixtures) *)
 fn test_footer_is_not_checked (): bool =
-  _fixture_is("tests/bodies/pass-no-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-fixes.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-two-footers.md", _head(), _test_phrases(), 0, "")
+  _fixture_is("tests/bodies/pass-no-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-fixes.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-two-footers.body", _head(), _test_phrases(), 0, "")
 
 (* phrases: a phrase of a phrases file is refused with its place, label and reason, a body
    without it passes, and a line of another form is a finding of its own *)
 fn test_phrases_of_the_file_are_refused (): bool =
-  _fixture_is("tests/bodies/fail-phrase.md", _head(), _test_phrases(), 1,
-    "PR body:12: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase.md", _head(), "tests/bodies/none.txt", 0, "")
-  && _fixture_is("tests/bodies/pass-fixes.md", _head(), "phrases.txt", 0, "")
+  _fixture_is("tests/bodies/fail-phrase.body", _head(), _test_phrases(), 1,
+    "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
+  && _fixture_is("tests/bodies/fail-phrase.body", _head(), "tests/bodies/none.txt", 0, "")
+  && _fixture_is("tests/bodies/pass-fixes.body", _head(), "phrases.txt", 0, "")
   && (_hits("a\tb\n", "b") = 1)
   && (_hits("# a comment\n\n", "b") = 0)
 
 (* phrases: the patterns of the phrases that were regular expressions, each kind with its fixture
    body, found at the line of the body they are on, with the label of the file's line *)
 fn test_regular_expression_phrases_have_fixtures (): bool =
-  _fixture_starts("tests/bodies/fail-phrase-narrowing.md", "PR body:5: narrowing: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-refs.md", "PR body:5: refs: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-half-done.md", "PR body:5: half-done: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-rerun.md", "PR body:5: rerun: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-unverified.md", "PR body:5: unverified: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-waiting.md", "PR body:5: waiting: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-alternative.md", "PR body:5: alternative: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-waiting-go.md", "PR body:5: waiting-go: a refused phrase")
+  _fixture_starts("tests/bodies/fail-phrase-narrowing.body", "PR body:5: narrowing: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-refs.body", "PR body:5: refs: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-half-done.body", "PR body:5: half-done: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-rerun.body", "PR body:5: rerun: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-unverified.body", "PR body:5: unverified: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-waiting.body", "PR body:5: waiting: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-alternative.body", "PR body:5: alternative: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-waiting-go.body", "PR body:5: waiting-go: a refused phrase")
 
 (* phrases: the example of every line of the phrases file is found by that line alone *)
 fn test_every_example_is_found_by_its_line (): bool = let
@@ -714,7 +968,7 @@ fn test_class_spelled_patterns (): bool =
 
 (* an empty body fails every check but one-ticket *)
 fn test_empty_body_fails_each_row (): bool =
-  _fixture_is("tests/bodies/fail-empty.md", _head(), _test_phrases(), 3,
+  _fixture_is("tests/bodies/fail-empty.body", _head(), _test_phrases(), 3,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: no line Head: <the commit SHA>; the body names the head it describes (head)\nPR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
 
 (* the edges of first-line: blank lines before, any case, the word edge, the digits *)
@@ -738,7 +992,7 @@ fn test_head_line_edges (): bool =
 
 (* evidence: the heading is any level, Evidence at a word edge; a tilde fence works *)
 fn test_evidence_edges (): bool =
-  _body_is("Fixes #1\n#evidence\n~~~\n$ x\n~~~\n", 1, "PR body: no line Head: <the commit SHA>; the body names the head it describes (head)\n")
+  _body_is("Fixes #1\n#evidence\n~~~\n$ x\n~~~\n", 2, "PR body: no line Head: <the commit SHA>; the body names the head it describes (head)\nPR body:3: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
   && _body_is("Fixes #1\n## Evidenced\n", 2, "PR body: no line Head: <the commit SHA>; the body names the head it describes (head)\nPR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
 
 (* the events: the findings printed, the status posted *)
@@ -762,26 +1016,27 @@ fn test_events (): bool =
     "{\"state\":\"failure\",\"context\":\"text-lint\",\"description\":\"PR body: it describes head 0123456789abcdef0123456789abcdef01234567 but the head is ffffffffffffffffffffffffffffffffffffffff; rewrite the bo\",\"target_url\":\"https://github.com/o/r/actions/runs/1\"}\n")
 
 (* Done-when 1 of #559: the harness's session URL is ignored by every check, so a body with several
-   findings (first-line, one-ticket, head, evidence) has the very same findings with the
+   findings (first-line, one-ticket, head, evidence, expand) has the very same findings with the
    URL line at the start, in the middle and at the end, with the session suffix on the footer
-   links, and with all of them *)
+   links, and with all of them (the expand finding names the line of its block, which a URL line
+   before it moves) *)
 fn test_session_url_changes_no_finding_of_a_bad_body (): bool =
-  _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
-  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
-  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
-  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
-  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
-  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n", 4, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
+  _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:9: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:10: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:11: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n_Generated by [Claude Code](https://claude.ai/code)_\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:9: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:9: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
+  && _body_is("Refs #1\nFixes #2\nFixes #3\n\nHead: fedcba9876543210fedcba9876543210fedcba98\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n\n## Evidence\n\n```\nno command here\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n_Generated by [Claude Code](https://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek)_\n\nhttps://claude.ai/code/session_019S9ERgGHxM2KKvV9YNQ7ek\n", 5, "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\nPR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\nPR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:12: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
 
 (* the phrases check: the same finding, at its place, with the URL line after it and before it (the
    line is then the body's true line), and with the session suffix on the footer link *)
 fn test_session_url_changes_no_phrase_finding (): bool =
-  _fixture_is("tests/bodies/fail-phrase-session-url-end.md", _head(), _test_phrases(), 1,
-    "PR body:12: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase-session-url-middle.md", _head(), _test_phrases(), 1,
-    "PR body:14: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase-session-url-footer.md", _head(), _test_phrases(), 1,
-    "PR body:12: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
+  _fixture_is("tests/bodies/fail-phrase-session-url-end.body", _head(), _test_phrases(), 1,
+    "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
+  && _fixture_is("tests/bodies/fail-phrase-session-url-middle.body", _head(), _test_phrases(), 1,
+    "PR body:18: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
+  && _fixture_is("tests/bodies/fail-phrase-session-url-footer.body", _head(), _test_phrases(), 1,
+    "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
 
 (* text_lint event: a body with the session URL has the findings and the status of the one without *)
 fn test_session_url_changes_nothing_in_an_event (): bool =
@@ -865,10 +1120,19 @@ end
 fn test_gated_workflow_without_a_scratch_run_is_refused (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-modified-gated.diff", 1,
     "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
-  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-renamed-gated.diff", 1,
     "PR body: .github/workflows/check-new-name.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+
+(* #819: a new workflow file (no copy on the base) that only the default branch runs has no run
+   before it merges, so it needs no scratch-run: the pull request's own runs of its other files are
+   the evidence. An existing gated file changed beside it still needs one, and so does a rename of
+   one (above), whose old copy is on the base *)
+fn test_new_gated_workflow_needs_no_scratch_run (): bool =
+  _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 0, "")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-gated-and-modified-gated.diff", 1,
+    "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _event_full("tests/events/gated-no-url.json", "tests/gated/changes-added-gated.diff", 0, "",
+    "{\"state\":\"success\",\"context\":\"text-lint\",\"description\":\"the PR body is in form\",\"target_url\":\"https://github.com/o/r/actions/runs/1\"}\n")
 
 (* a job URL of relock-scratch in the body is the whole row; a run URL alone and a job of
    another repository are not *)
@@ -906,69 +1170,70 @@ fn test_one_finding_for_each_gated_file (): bool =
     "PR body: .github/workflows/check-gated.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
 (* #509, item 2 as written: every event of GitHub's table that runs the default branch's file is
-   a trigger that gates, in the key form under on: *)
+   a trigger that gates, in the key form under on: (these fixtures change grown.yml, which the
+   base has: a new file is not gated, #819) *)
 fn test_every_default_branch_event_gates (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-branch_protection_rule.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger branch_protection_rule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger branch_protection_rule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-check_run.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger check_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger check_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-check_suite.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger check_suite: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger check_suite: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-delete.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger delete: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger delete: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-discussion.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger discussion: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger discussion: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-discussion_comment.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger discussion_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger discussion_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-fork.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-gollum.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger gollum: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger gollum: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-image_version.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger image_version: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger image_version: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-issue_comment.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issue_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issue_comment: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-issues.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-label.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-milestone.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger milestone: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger milestone: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-page_build.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger page_build: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger page_build: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-public.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger public: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger public: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-pull_request_target.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-repository_dispatch.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger repository_dispatch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger repository_dispatch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-schedule.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-status.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-watch.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-workflow_run.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
 (* the other forms of on:, a reusable workflow that names its callers' event or does not (#538), and the base copy *)
 fn test_forms_of_on_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-single.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-flow.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger label: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-flow-multiline.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-list.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger fork: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-quoted-on.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger status: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-mapping-options.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-called-on.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-no-comment.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger workflow_call: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_call: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-called-on-pull-request.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-on-block.diff", 1,
     "PR body: .github/workflows/check-hunk.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
@@ -985,6 +1250,188 @@ fn test_permissions_and_words_do_not_gate (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-step-text.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-jobs.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-plain-permission.diff", 0, "")
+
+(* The text as an array, its length the text's own (so it stays under 4096 in the type) *)
+fn _short_text {text_len:nat | text_len < 4096} (text: string text_len)
+  : @([m:agz] $A.arr(byte, m, $B.BUILDER_CAP), int text_len) = let
+  var builder : $B.builder(0) = $B.create()
+  val () = $B.bput(builder, text)
+in $B.to_arr(builder) end
+
+(* git, in the planted repository named (a directory of build/text-lint-changes-test, made again by
+   each run of the case below), with a fixed identity and no signing: whether it succeeded *)
+fn _planted_git {name_len:nat | name_len < 100}
+  (name: string name_len, arguments: $L.listv($P.arg_entry)): bool = let
+  var directory : $B.builder(0) = $B.create()
+  val () = $B.bput(directory, "build/text-lint-changes-test/")
+  val () = $B.bput(directory, name)
+  val @(directory_array, directory_used) = $B.to_arr(directory)
+in
+  run_ok("git",
+    $L.list_vt_cons(text_argument("-C"),
+    $L.list_vt_cons(@(directory_array, directory_used),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("user.name=text-lint-test"),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("user.email=text-lint-test@example.com"),
+    $L.list_vt_cons(text_argument("-c"),
+    $L.list_vt_cons(text_argument("commit.gpgsign=false"), arguments)))))))))
+end
+
+(* Every file of the planted repository named added and committed *)
+fn _planted_commit {name_len:nat | name_len < 100} (name: string name_len): bool =
+  _planted_git(name, $L.list_vt_cons(text_argument("add"), $L.list_vt_cons(text_argument("-A"), $L.list_vt_nil())))
+  && _planted_git(name, $L.list_vt_cons(text_argument("commit"), $L.list_vt_cons(text_argument("-q"),
+       $L.list_vt_cons(text_argument("-m"), $L.list_vt_cons(text_argument("plant"), $L.list_vt_nil())))))
+
+(* The planted repository's file, name/file, made or emptied to hold the text: whether it was written *)
+fn _planted_file {name_len,file_len,text_len:nat | name_len < 100; file_len < 100}
+  (name: string name_len, file: string file_len, text: string text_len): bool = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "build/text-lint-changes-test/")
+  val () = $B.bput(path, name)
+  val () = $B.bput(path, "/")
+  val () = $B.bput(path, file)
+  val @(path_array, path_used) = $B.to_arr(path)
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  val content = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(content, text)
+  val written = write_rope_new_file(path_view, path_used, content)
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+in written end
+
+(* #935: the changes file holds the workflow changes of the pull request from the merge base, and
+   not the base branch's own later change. Planted: a base repository with two workflows and a
+   README; a clone of it, the pull request's head, that changes the workflow pull.yml and the
+   README; then the base branch changes the workflow main.yml. The commits are read from git
+   (git log --output); workflow_changes runs in base with the head checkout at ../head *)
+fn test_changes_are_the_pull_request_s_from_the_merge_base (): bool = let
+  val planted =
+    run_ok("rm", $L.list_vt_cons(text_argument("-rf"), $L.list_vt_cons(text_argument("build/text-lint-changes-test"), $L.list_vt_nil())))
+    && run_ok("mkdir", $L.list_vt_cons(text_argument("-p"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base/.github/workflows"), $L.list_vt_nil())))
+    && run_ok("git", $L.list_vt_cons(text_argument("init"), $L.list_vt_cons(text_argument("-q"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"), $L.list_vt_nil()))))
+    && _planted_file("base", ".github/workflows/pull.yml", "name: pull\non: pull_request\n")
+    && _planted_file("base", ".github/workflows/main.yml", "name: main\non: pull_request\n")
+    && _planted_file("base", "README", "the planted repository\n")
+    && _planted_commit("base")
+    && run_ok("git", $L.list_vt_cons(text_argument("clone"), $L.list_vt_cons(text_argument("-q"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/base"),
+         $L.list_vt_cons(text_argument("build/text-lint-changes-test/head"), $L.list_vt_nil())))))
+    && _planted_file("head", ".github/workflows/pull.yml", "name: pull\non: schedule\n")
+    && _planted_file("head", "README", "the pull request's README\n")
+    && _planted_commit("head")
+    && _planted_file("base", ".github/workflows/main.yml", "name: main\non: schedule\n")
+    && _planted_commit("base")
+    && _planted_git("base", $L.list_vt_cons(text_argument("log"), $L.list_vt_cons(text_argument("-1"),
+         $L.list_vt_cons(text_argument("--format=%H"), $L.list_vt_cons(text_argument("--output=../base-commit"), $L.list_vt_nil())))))
+    && _planted_git("head", $L.list_vt_cons(text_argument("log"), $L.list_vt_cons(text_argument("-1"),
+         $L.list_vt_cons(text_argument("--format=%H"), $L.list_vt_cons(text_argument("--output=../head-commit"), $L.list_vt_nil())))))
+  val @(base_ok, base_array, base_len) = _file("build/text-lint-changes-test/base-commit")
+  val @(head_ok, head_array, head_len) = _file("build/text-lint-changes-test/head-commit")
+  val @(directory_array, directory_len) = _short_text("build/text-lint-changes-test/base")
+  val @(head_directory_array, head_directory_len) = _short_text("../head")
+  val @(changes_path_array, changes_path_len) = _short_text("../changes.diff")
+  val @(base_frozen, base_view) = $A.freeze<byte>(base_array)
+  val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
+  val @(directory_frozen, directory_view) = $A.freeze<byte>(directory_array)
+  val @(head_directory_frozen, head_directory_view) = $A.freeze<byte>(head_directory_array)
+  val @(changes_path_frozen, changes_path_view) = $A.freeze<byte>(changes_path_array)
+  val base_stop = find_byte(base_view, base_len, 0, 10)
+  val head_stop = find_byte(head_view, head_len, 0, 10)
+  val written =
+    (if base_stop > 4096 then false
+     else if head_stop > 4096 then false
+     else workflow_changes(directory_view, 0, directory_len, head_directory_view, 0, head_directory_len,
+       base_view, 0, base_stop, head_view, 0, head_stop, changes_path_view, 0, changes_path_len)): bool
+  val () = $A.drop<byte>(base_frozen, base_view)
+  val () = $A.free<byte>($A.thaw<byte>(base_frozen))
+  val () = $A.drop<byte>(head_frozen, head_view)
+  val () = $A.free<byte>($A.thaw<byte>(head_frozen))
+  val () = $A.drop<byte>(directory_frozen, directory_view)
+  val () = $A.free<byte>($A.thaw<byte>(directory_frozen))
+  val () = $A.drop<byte>(head_directory_frozen, head_directory_view)
+  val () = $A.free<byte>($A.thaw<byte>(head_directory_frozen))
+  val () = $A.drop<byte>(changes_path_frozen, changes_path_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_path_frozen))
+  val @(changes_ok, changes_array, changes_len) = _file("build/text-lint-changes-test/changes.diff")
+  val @(changes_frozen, changes_view) = $A.freeze<byte>(changes_array)
+  val pull_request_s = contains_text(changes_view, changes_len, 0,
+      "diff --git a/.github/workflows/pull.yml b/.github/workflows/pull.yml\n")
+    && contains_text(changes_view, changes_len, 0, "+on: schedule\n")
+  val base_branch_s = contains_text(changes_view, changes_len, 0, "main.yml")
+  val outside = contains_text(changes_view, changes_len, 0, "README")
+  val () = $A.drop<byte>(changes_frozen, changes_view)
+  val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
+  val () = if ~planted then println! ("the planted repositories could not be made") else ()
+  val () = if ~written then println! ("workflow_changes failed") else ()
+  val () = if ~pull_request_s then println! ("the changes file lacks the pull request's change of pull.yml") else ()
+  val () = if base_branch_s then println! ("the changes file holds the base branch's own change of main.yml") else ()
+  val () = if outside then println! ("the changes file holds a file outside .github/workflows/") else ()
+in
+  planted && base_ok && head_ok && written && changes_ok && pull_request_s && ~base_branch_s && ~outside
+end
+
+(* The text_lint binary run with the arguments in the directory (a string, from tools/text-lint): its
+   answer. The directory is bytes with a zero after them, the zero proved in the array's own cells. *)
+fn _text_lint_in {directory_len:nat | directory_len < 524288}
+  (directory: string directory_len, arguments: $L.listv($P.arg_entry)): $R.result($P.run_exit, $P.run_directory_failure) = let
+  var text : $B.builder(0) = $B.create()
+  val () = $B.bput(text, directory)
+  val () = $B.put_char(text, 0)
+  val @(byte_array, length) = $B.to_arr(text)
+  val (cells | cell_array) = $A.barr_of_arr(byte_array)
+  val (set | cell_array) = $A.barr_set(cell_array, length - 1, 0)
+  prval length_ok = $A.setc_len(set, cells)
+  prval nul_ok = $A.setc_nth_same(set)
+  prval nul = $P.NUL_mk(length_ok, nul_ok)
+  val @(frozen, view) = $A.barr_freeze(cell_array)
+  val answer = $P.run_status_in_directory_proved(nul | "../../dist/debug/text_lint", view, 524288, arguments)
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in answer end
+
+(* #935: the binary says on standard error that git could not be started and that the changes file
+   was not written, and exits 1. dist/debug/text_lint (made by bats build) runs through env with a
+   PATH that holds no git; git never starts, so its five arguments are any text under build/ and no
+   repository is needed. The first lines are process's one message for a run that could not start
+   (the command, errno 2, its standard error, the step to take) *)
+fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool =
+  case+ $P.run_status("env",
+    $L.list_vt_cons(text_argument("PATH=/text-lint-test-no-such-directory"),
+    $L.list_vt_cons(text_argument("dist/debug/text_lint"),
+    $L.list_vt_cons(text_argument("changes"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-base"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-head"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-base-commit"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git-head-commit"),
+    $L.list_vt_cons(text_argument("build/text-lint-no-git.diff"), $L.list_vt_nil()))))))))) of
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
+      val () = discard_rope(output)
+      val () = if status = 1 then () else println! ("dist/debug/text_lint exited with status ", status, " and it was to exit with status 1")
+      val same = _rope_is(error_text, "git -C build/text-lint-no-git-base fetch --quiet --no-tags build/text-lint-no-git-head HEAD failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\ntext-lint: the changes file was not written (the message above says why)\n")
+    in status = 1 && same end
+  | ~$R.err(failure) => let
+      val () = discard_rope($P.run_failure_message(failure))
+    in false end
+
+(* #937, review: a step that could not be started says why on standard error, with process's text:
+   the unrunnable fixture's tests/static/run.sh is not executable (EACCES), and the check stops with
+   status 1. A directory the child could not enter is the other cause of the same message, printed by
+   the same line of verdict_of. *)
+fn test_review_says_on_standard_error_that_a_step_could_not_be_started (): bool =
+  case+ _text_lint_in("tests/review", $L.list_vt_cons(text_argument("mutants"),
+    $L.list_vt_cons(text_argument("unrunnable.diff"),
+    $L.list_vt_cons(text_argument("../../../../.."), $L.list_vt_nil())))) of
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
+      val () = discard_rope(output)
+      val same = _rope_is(error_text, "tests/static/run.sh ../../../../.. failed in unrunnable: could not be started, errno 13 (Permission denied)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\n")
+    in status = 1 && same end
+  | ~$R.err(failure) => let
+      val () = discard_rope($P.run_directory_failure_message(failure))
+    in false end
 
 (* #597: quire's real on: block (push, pull_request, merge_group, workflow_dispatch, schedule) with
    a changed step needs no scratch-run: the pull request's own run executes the step; the same
@@ -1005,6 +1452,166 @@ fn test_only_gated_triggers_are_still_refused (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-schedule-words-step.diff", 1,
     "PR body: .github/workflows/check-schedule-words.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-schedule-and-target.diff", 1,
-    "PR body: .github/workflows/new.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger schedule: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+
+(* #940, the path rule: a file under a tests/ directory is a fixture, never judged; the same lines
+   with the path taken from tests/review, where no tests/ comes before the src/, are *)
+fn test_review_judges_no_file_under_tests (): bool =
+  _review_is(Check_reporting(), "tests/review/fixture-path.diff", ".", ".", "", 0, true, "")
+  && _review_is(Check_reporting(), "tests/review/default-arm.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:31: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+
+(* #940, reporting: an added arm _ of a match of constructors is a finding, with its line and step;
+   the arms of a match that names every constructor are not *)
+fn test_review_finds_a_default_arm (): bool =
+  _review_is(Check_reporting(), "tests/review/default-arm.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:31: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+  && _review_is(Check_reporting(), "tests/review/default-arm-control.diff", "tests/review", "../..", "", 0, true, "")
+
+(* #940, reporting: an added case (not case+) over constructors is a finding *)
+fn test_review_finds_a_plain_case (): bool =
+  _review_is(Check_reporting(), "tests/review/plain-case.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:36: a match of constructors opens with case or case-, which leaves a constructor out with only a warning: write case+\n")
+
+(* #940, reporting: prerr_color, print_color with prerr_string for print_string (#934's
+   _prerr_range), is a finding that names the first; a change of color_name, which has no copy,
+   is not. A package at the top of the repository (its path src/lib.bats) with both added: each
+   names the other and neither names itself *)
+fn test_review_finds_a_copied_printer (): bool =
+  _review_is(Check_reporting(), "tests/review/copied-printer.diff", "tests/review", "../..", "", 1, true,
+    "sample/src/lib.bats:52: a copy of the definition at sample/src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+  && _review_is(Check_reporting(), "tests/review/copied-printer-control.diff", "tests/review", "../..", "", 0, true, "")
+  && _review_is(Check_reporting(), "tests/review/copied-pair.diff", "tests/review/sample", "../../..", "", 2, true,
+    "src/lib.bats:43: a copy of the definition at src/lib.bats:52: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\nsrc/lib.bats:52: a copy of the definition at src/lib.bats:43: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+
+(* #940: a changed file that is not there is a finding, for each check *)
+fn test_review_says_a_file_is_not_read (): bool =
+  _review_is(Check_reporting(), "tests/review/missing.diff", "tests/review", "../..", "", 1, true,
+    "missing/src/lib.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+  && _review_is(Check_mutants(), "tests/review/missing.diff", "tests/review", "../..", "", 1, true,
+    "missing/src/lib.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+
+(* #940, reporting: in listing/src, a directory named directory.bats cannot be read as a file, and
+   src/bin is a file, which cannot be listed (a src that is a file could not hold the changed
+   file, so the file is its bin) *)
+fn test_review_says_what_of_the_package_it_cannot_read (): bool =
+  _review_is(Check_reporting(), "tests/review/listing.diff", "tests/review", "../..", "", 2, true,
+    "listing/src/directory.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\nlisting/src/bin: the directory cannot be listed: check that it is a directory and readable\n")
+
+(* #940: a changed file one byte longer than text-lint reads is a finding *)
+fn test_review_says_a_file_is_too_long (): bool =
+  _huge_made()
+  && _review_is(Check_reporting(), "tests/review/huge.diff", ".", ".", "", 1, true,
+    "build/review-huge/src/huge.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
+
+(* #940: a changed path of 4106 bytes is a finding, which shows its first 64 *)
+fn test_review_says_a_path_is_too_long (): bool =
+  _review_is(Check_reporting(), "tests/review/long-path.diff", ".", ".", "", 1, true,
+    "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
+
+(* The mutants check of the changes (tests/review/arms.diff) in build/review-sample (bats runs
+   there, so the repository is four directories up) *)
+fn _sample_judged {changes_len:nat | changes_len < 200} (changes: string changes_len): bool =
+  _review_is(Check_mutants(), changes, ".", ".", "../../../..", 2, true,
+    "build/review-sample/src/lib.bats:24: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\nbuild/review-sample/src/lib.bats:14: caught, with the arm's handling its words changed (a letter of each string in the other case)\nbuild/review-sample/src/lib.bats:16: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+
+(* #940, mutants: in a fresh copy of tests/review/sample, whose tests need color_name's red and
+   green arms and not its blue one nor is_red's blue one, the red arm's words changed fail a test
+   (caught) and the two blue arms are findings: color_name's with its words changed, is_red's (no
+   string) with a stop *)
+fn test_review_mutates_each_changed_arm (): bool =
+  _sample_fresh() && _sample_judged("tests/review/arms.diff")
+
+(* #940, mutants: a copy left changed by a run that ended inside a change is made again before
+   the check, so the check says what it says of a fresh copy. tools-test's mutants of text-lint
+   itself (run 48055552219) ended such a run with a stop while tests/review/sample was changed,
+   and every later run tested the changed fixture. Here the copy left is one that does not build *)
+fn test_review_mutates_a_fresh_copy_of_a_changed_one (): bool =
+  _sample_fresh() && _removed("build/review-sample/src/lib.bats")
+  && _written("build/review-sample/src/lib.bats", _rope_of("x\n"))
+  && test_review_mutates_each_changed_arm()
+
+(* #940, mutants: a package that does not build with no change, and one whose tests fail with no
+   change, are findings about the package; no arm of theirs is changed *)
+fn test_review_needs_the_package_to_pass_first (): bool =
+  _review_is(Check_mutants(), "tests/review/broken.diff", "tests/review", "../..", "../../../../..", 1, true,
+    "broken: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
+  && _review_is(Check_mutants(), "tests/review/failing.diff", "tests/review", "../..", "../../../../..", 1, true,
+    "failing: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+
+(* #940, mutants: in a fresh copy of tests/review/release, its arm with its words changed
+   type-checks (bats check passes) and does not build (bats build fails): never built, not caught *)
+fn test_review_says_a_change_that_does_not_build (): bool =
+  _fresh("build/review-release", "build/review-release/src/bin",
+    "tests/review/release/bats.toml", "build/review-release/bats.toml",
+    "tests/review/release/bats.lock", "build/review-release/bats.lock",
+    "tests/review/release/src/bin/release.bats", "build/review-release/src/bin/release.bats")
+  && _review_is(Check_mutants(), "tests/review/release.diff", ".", ".", "../../../..", 1, true,
+    "build/review-release/src/bin/release.bats:20: the package does not build with this arm's handling its words changed (a letter of each string in the other case): move the arm's handling to a function it calls, which a stop can replace\n")
+
+(* #940, mutants: a tests/static/run.sh that is not executable cannot be started (EACCES): the
+   run is not judged, its line is on standard error, and the check stops *)
+fn test_review_stops_at_a_run_it_cannot_judge (): bool =
+  _review_is(Check_mutants(), "tests/review/unrunnable.diff", "tests/review", "../..", "../../../../..", 0, false, "")
+
+(* #940, mutants: build/review-removed's run with no change removes src/lib.bats (its
+   tests/dynamic/run.sh is rm, given src/lib.bats as the repository, which a package with no
+   dependency does not read): the change cannot be written over it, nor the file put back *)
+fn test_review_says_a_file_it_cannot_write (): bool =
+  _removed_made()
+  && _review_is(Check_mutants(), "tests/review/removed.diff", ".", ".", "src/lib.bats", 2, false,
+    "build/review-removed/src/lib.bats: a change could not be written over the file: make the file writable and run the check again\nbuild/review-removed/src/lib.bats: the file could not be put back after a change, so it holds the change now: put it back with git checkout before anything else\n")
+
+(* #940: the line of every finding, made from its data by put_finding *)
+fn test_review_says_every_finding (): bool =
+  _finding_is(Default_arm(4),
+    "tests/x.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+  && _finding_is(Plain_case(9),
+    "tests/x.bats:9: a match of constructors opens with case or case-, which leaves a constructor out with only a warning: write case+\n")
+  && _finding_is(_copied_finding(),
+    "tests/x.bats:3: a copy of the definition at tests/y.bats:7: the same tokens, names and constants aside: make one function of the two, with what differs as a parameter\n")
+  && _finding_is(Mutant_survived(5, Words_mutant()),
+    "tests/x.bats:5: the tests pass with this arm's handling its words changed (a letter of each string in the other case): add a test that fails without this arm's handling\n")
+  && _finding_is(Mutant_survived(6, Stop_mutant()),
+    "tests/x.bats:6: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\n")
+  && _finding_is(Mutant_never_built(8, Stop_mutant()),
+    "tests/x.bats:8: the package does not build with this arm's handling replaced by a stop (exit 97): move the arm's handling to a function it calls, which a stop can replace\n")
+  && _finding_is(Package_not_built(),
+    "tests/x.bats: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
+  && _finding_is(Package_tests_fail(),
+    "tests/x.bats: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+  && _finding_is(File_too_long(),
+    "tests/x.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
+  && _finding_is(File_not_read(),
+    "tests/x.bats: the file cannot be read: check that it is there and readable from the directory text-lint runs in, where the paths of the changes start\n")
+  && _finding_is(Directory_not_listed(),
+    "tests/x.bats: the directory cannot be listed: check that it is a directory and readable\n")
+  && _finding_is(Mutant_not_written(),
+    "tests/x.bats: a change could not be written over the file: make the file writable and run the check again\n")
+  && _finding_is(File_not_restored(),
+    "tests/x.bats: the file could not be put back after a change, so it holds the change now: put it back with git checkout before anything else\n")
+  && _finding_is(Path_too_long(),
+    "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
+
+(* #940: the verdict of a run in a directory: an exit with status 0 passed, an exit with any other
+   status failed (with no line: the run's output is not shown, so a line pointing at it would name
+   nothing), and a directory the child could not enter is not judged, with process's message on
+   standard error. The ends that are not an exit are process's, and its message says each. *)
+fn test_review_judges_an_exit_by_its_status (): bool =
+  _exit_verdict_is(0, 0)
+  && _exit_verdict_is(1, 1)
+  && _exit_verdict_is(124, 1)
+  && _exit_verdict_is(125, 1)
+  && _exit_verdict_is(127, 1)
+  && _exit_verdict_is(255, 1)
+  && _verdict_number(verdict_of($R.err($P.run_directory_failure_mk($B.sized_rope_create(), $B.sized_rope_create(),
+       $P.run_directory_not_entered(2), $B.sized_rope_create())))) = 2
+
+(* #937: run_ok for real runs: true, false, and a program found nowhere on PATH (not started, ENOENT,
+   which process's message says on standard error) *)
+fn test_run_ok_only_for_a_success (): bool =
+  run_ok("true", $L.list_vt_nil())
+  && ~run_ok("false", $L.list_vt_nil())
+  && ~run_ok("text-lint-test-no-such-program", $L.list_vt_nil())
 
 end
