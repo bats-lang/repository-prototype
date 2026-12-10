@@ -1,0 +1,7 @@
+diff --git a/src/lib.bats b/src/lib.bats
+--- a/src/lib.bats
++++ b/src/lib.bats
+@@ -0,0 +43,1 @@
++x
+@@ -0,0 +52,1 @@
++x
