@@ -2085,7 +2085,7 @@ in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover 
 fn test_quire_relock_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
 
 (* quire's relock caller with its comments (quire's relock.yml on main): the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
    the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
@@ -2112,7 +2112,7 @@ in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover 
 fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
 
 (* The new form of the compiler's relock caller (repository-prototype#599: the check-aggregate action in workflow-pins) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_regenerating_relock_check_aggregate_forms_pass (): bool = let
