@@ -1635,7 +1635,7 @@ fn test_quire_artifact_upload_check_with_old_relock_fails (): bool = let
   val () = _names(dir, "adopter\n")
 in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/actions/artifact-upload' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "not canonical") end
+     "1 repository errors", "check.yml: not canonical") end
 
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
