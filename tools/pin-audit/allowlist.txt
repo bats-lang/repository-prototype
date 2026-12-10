@@ -36,7 +36,7 @@ repository-prototype/.github/workflows/text-lint-check.yml 54a7302344004540dea9e
 repository-prototype/.github/workflows/tools-test.yml 8be65740814ddf594456e37d65907a8933347f6ff44418c072ead3af7e0a2110 4379d3880bb893f4caf3da6c94b9b0ef76f422ee237e4d3167dedb31c273464d # repository-prototype#397 and repository-prototype#853
 repository-prototype/.github/workflows/verify.yml 1a5c9600d9d3c6d6a5beaeefd3f386154eed17665b9caf3a921f25ca58c35290 390a50b193c2133685e4623bd25cd1d8a84e67944922f8873d681cb03ca73957 # repository-prototype#397
 repository-prototype/.github/workflows/pin-audit.yml 1804851257659f6dad3bb9f0b4029d3c39775a8614305c8c7e01e3b96a915ec6 9282feda73ca437712d5f3533a74ac2ee9dd05af2ef744b5a2320446fe2fc9a5 # repository-prototype#397
-repository-prototype/.github/workflows/artifact-upload-test.yml 5bd62041d365af94977590e33ad7121d9a5cc9d53722628cc7e779e57a24e376 # repository-prototype#1008
+repository-prototype/.github/workflows/artifact-upload-test.yml b0e227d3762497f36e1d67ee4d16ee040d2673c603036ce728522d21d9feccf9 # repository-prototype#1008
 relock-scratch/.github/workflows/scratch-1232-check.yml 355236bcee8ef416cd091c5ee96a7e5a851ceed6729fbaad8a6c925ae94d3c16 # repository-prototype#807 the fixture copy of quire#1232's check-ready job (#509 scratch run)
 relock-scratch/.github/workflows/scratch-1232-plan-gate.yml 7ced5b705a51ff087fc12ee4a9497bc493752968e696a5872d9d7b64f9f65f6e # repository-prototype#807 the fixture copy of quire#1232's plan-gate.yml (#509 scratch run)
 relock-scratch/.github/workflows/scratch-229-screen-readers.yml 0c217bd1e0b30ac14b7d66f2a2089fb4c5319ce79a6ac67590c379cfd8f5472c # repository-prototype#833 the fixture caller of pwa's screen-readers.yml at pwa#347 (#509 scratch run)

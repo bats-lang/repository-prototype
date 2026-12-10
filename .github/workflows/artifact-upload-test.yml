@@ -6,8 +6,9 @@
 # The first upload is made to fail deterministically: the job uploads the
 # name itself first, so the action's own first upload of that name gets the
 # 409 of a taken name, as the upload after a failed FinalizeArtifact does
-# (bats-lang/quire#1397). The files uploaded are two directories of the
-# checkout, and each download is compared with them.
+# (bats-lang/quire#1397). The files uploaded are the two directories of
+# tests/artifact-upload, one with a dotfile (quire's uploads carry .nvmrc,
+# .java-version and build/.bats_stamp), and each download is compared with them.
 name: artifact-upload test
 
 on:
@@ -15,6 +16,7 @@ on:
     paths:
       - '.github/actions/artifact-upload/**'
       - '.github/workflows/artifact-upload-test.yml'
+      - 'tests/artifact-upload/**'
   workflow_dispatch:
 
 permissions: {}
@@ -36,8 +38,8 @@ jobs:
         with:
           name: ${{ env.PLAIN }}
           path: |
-            .github/actions/artifact-upload
-            .github/actions/check-aggregate
+            tests/artifact-upload/files
+            tests/artifact-upload/hidden
           retention-days: 1
           include-hidden-files: true
           wait-seconds: 5
@@ -53,11 +55,11 @@ jobs:
           name: ${{ steps.plain.outputs.name }}
           path: ${{ runner.temp }}/plain
 
-      - name: The download holds the files uploaded, the action's own
-        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/plain/artifact-upload"
+      - name: The download holds the files uploaded
+        run: diff -r tests/artifact-upload/files "$RUNNER_TEMP/plain/files"
 
-      - name: The download holds the files uploaded, check-aggregate's
-        run: diff -r .github/actions/check-aggregate "$RUNNER_TEMP/plain/check-aggregate"
+      - name: The download holds the files uploaded, the dotfile too
+        run: diff -r tests/artifact-upload/hidden "$RUNNER_TEMP/plain/hidden"
 
       # A name the job took first, with other files: the action's first upload gets 409
       - name: Take the name first
@@ -74,8 +76,8 @@ jobs:
         with:
           name: ${{ env.TAKEN }}
           path: |
-            .github/actions/artifact-upload
-            .github/actions/check-aggregate
+            tests/artifact-upload/files
+            tests/artifact-upload/hidden
           retention-days: 1
           include-hidden-files: true
           wait-seconds: 5
@@ -91,11 +93,11 @@ jobs:
           name: ${{ steps.taken.outputs.name }}
           path: ${{ runner.temp }}/taken
 
-      - name: The second artifact holds the files uploaded, the action's own
-        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/taken/artifact-upload"
+      - name: The second artifact holds the files uploaded
+        run: diff -r tests/artifact-upload/files "$RUNNER_TEMP/taken/files"
 
-      - name: The second artifact holds the files uploaded, check-aggregate's
-        run: diff -r .github/actions/check-aggregate "$RUNNER_TEMP/taken/check-aggregate"
+      - name: The second artifact holds the files uploaded, the dotfile too
+        run: diff -r tests/artifact-upload/hidden "$RUNNER_TEMP/taken/hidden"
 
       # Both names taken first: the second upload fails, and so does the action
       - name: Take the third name first
