@@ -26,6 +26,8 @@ jobs:
         bats-lang/repository-prototype/.github/workflows/relock-pins.yml
         bats-lang/repository-prototype/.github/workflows/text-lint-check.yml
         bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml
+        bats-lang/repository-prototype/.github/workflows/supersede-check.yml
         bats-lang/bats/.github/actions/setup
         bats-lang/repository-prototype/.github/actions/check-aggregate
       pin-copies: |
@@ -33,3 +35,5 @@ jobs:
         bats-lang/pwa/.github/workflows/play-release.yml pwa-ref
         bats-lang/repository-prototype/.github/workflows/text-lint-check.yml tools-ref
         bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/supersede-check.yml tools-ref

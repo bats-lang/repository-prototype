@@ -72,19 +72,20 @@ fun _put_repeated {n:nat} .<n>. (rope: !$B.sized_rope, n: int n): void =
    stand-in gh, an allowlist with no entry and an empty name list. The old one, if any, is
    removed first. *)
 fn _fresh {dir_len:nat | dir_len < 200} (dir: string dir_len): void = let
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
-  val _ = run_program("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
+  val _ = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
             args3(join_text2(dir, "/tools/pin-audit"), join_text2(dir, "/planted"), join_text2(dir, "/bin")))))
-  val _ = run_program("cp", args3(arg_text("-R"), arg_text("templates"), join_text2(dir, "/tools/pin-audit/templates")))
-  val _ = run_program("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), arg_text(dir)))
-  val _ = run_with("git", $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
+  val _ = run_ok("cp", args3(arg_text("-R"), arg_text("templates"), join_text2(dir, "/tools/pin-audit/templates")))
+  val _ = run_ok("cp", args2(arg_text("dist/debug/gh_stand_in"), join_text2(dir, "/bin/gh")))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), arg_text(dir)))
+  val _ = run_ok("env", $L.list_vt_cons(arg_text("GIT_AUTHOR_DATE=2026-01-01T00:00:00+0000"),
+            $L.list_vt_cons(arg_text("GIT_COMMITTER_DATE=2026-01-01T00:00:00+0000"),
+            $L.list_vt_cons(arg_text("git"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("commit.gpgsign=false"),
             $L.list_vt_cons(arg_text("commit"), $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("--allow-empty"),
-            args2(arg_text("-m"), arg_text("plant")))))))))))))),
-            args2(arg_text("GIT_AUTHOR_DATE=2026-01-01T00:00:00+0000"), arg_text("GIT_COMMITTER_DATE=2026-01-01T00:00:00+0000")))
+            args2(arg_text("-m"), arg_text("plant")))))))))))))))))
   var allowlist : $B.sized_rope = $B.sized_rope_create()
   val () = $B.sized_rope_bput(allowlist, "# no entries\n")
   val _ = write_rope(join_path3(dir, "/", "tools/pin-audit/allowlist.txt"), allowlist)
@@ -114,13 +115,13 @@ in () end
 
 (* The repository dir/planted/name.git, a new one, with no commit *)
 fn _plant {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len): void = let
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), _repo_arg(dir, name)))
 in () end
 
 (* The repository's commit of everything written in it *)
 fn _commit {dir_len,name_len:nat | dir_len < 200; name_len < 100} (dir: string dir_len, name: string name_len): void = let
-  val _ = run_program("git", args4(arg_text("-C"), _repo_arg(dir, name), arg_text("add"), arg_text("-A")))
-  val _ = run_program("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
+  val _ = run_ok("git", args4(arg_text("-C"), _repo_arg(dir, name), arg_text("add"), arg_text("-A")))
+  val _ = run_ok("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_repo_arg(dir, name),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
             args4(arg_text("commit"), arg_text("-q"), arg_text("-m"), arg_text("plant")))))))))
@@ -130,7 +131,7 @@ in () end
    directory is made) *)
 fn _put_rope {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 100; rel_len < 300; file_len < 300}
   (dir: string dir_len, name: string name_len, rel: string rel_len, file: string file_len, text: $B.sized_rope): void = let
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/")))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/")))
   var folder : $B.builder(0) = $B.create()
   val () = $B.bput(folder, dir)
   val () = $B.bput(folder, "/planted/")
@@ -138,7 +139,7 @@ fn _put_rope {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 
   val () = $B.bput(folder, ".git/")
   val () = $B.bput(folder, rel)
   val @(folder_array, folder_len) = $B.to_arr(folder)
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len)))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), @(folder_array, folder_len)))
   val _ = write_rope(_repo_path(dir, name, rel, file), text)
 in () end
 
@@ -154,31 +155,42 @@ fn _workflow {dir_len,name_len,file_len,content_len:nat | dir_len < 200; name_le
   (dir: string dir_len, name: string name_len, file: string file_len, content: string content_len): void =
   _put(dir, name, ".github/workflows/", file, content)
 
+(* mutate = ~2 fills each hole with a value of its own, by its order k from 0: a commit that ends in the hex digit k mod 16, a comment
+   that ends in the digit k mod 10 after a space (the minute is the given one), so that no two holes of one kind hold the same value *)
 fun _fill_loop {l:agz}{template_len:nat | template_len <= 524288}{template_at:nat | template_at <= template_len}{commit_len,comment_len,minute_len:nat} .<template_len - template_at>.
   (template_text: !$A.borrow(byte, l, 524288), template_len: int template_len, template_at: int template_at, out: !$B.sized_rope,
-   commit: string commit_len, comment: string comment_len, minute: string minute_len, mutate: int): void = let
+   commit: string commit_len, comment: string comment_len, minute: string minute_len, mutate: int, k: int): void = let
   val commit_end = lit_step(template_text, template_len, template_at, "@@COMMIT@@")
 in
   if commit_end >= 0 then let
-    val () = $B.sized_rope_bput(out, commit)
-  in _fill_loop(template_text, template_len, commit_end, out, commit, comment, minute, mutate) end
+    val () =
+      if mutate = ~2 then let
+        val () = $B.sized_rope_bput(out, "0123456789abcdef0123456789abcdef0123456")
+      in $B.sized_rope_put(out, $AR.low_byte(if k mod 16 < 10 then 48 + k mod 16 else 87 + k mod 16)) end
+      else $B.sized_rope_bput(out, commit)
+  in _fill_loop(template_text, template_len, commit_end, out, commit, comment, minute, mutate, k + 1) end
   else let
     val comment_end = lit_step(template_text, template_len, template_at, "@@COMMENT@@")
   in
     if comment_end >= 0 then let
       val () = $B.sized_rope_bput(out, comment)
-    in _fill_loop(template_text, template_len, comment_end, out, commit, comment, minute, mutate) end
+      val () =
+        if mutate = ~2 then let
+          val () = $B.sized_rope_put(out, $AR.low_byte(32))
+        in $B.sized_rope_put(out, $AR.low_byte(48 + k mod 10)) end
+        else ()
+    in _fill_loop(template_text, template_len, comment_end, out, commit, comment, minute, mutate, k + 1) end
     else let
       val minute_end = lit_step(template_text, template_len, template_at, "@@MINUTE@@")
     in
       if minute_end >= 0 then let
         val () = $B.sized_rope_bput(out, minute)
-      in _fill_loop(template_text, template_len, minute_end, out, commit, comment, minute, mutate) end
+      in _fill_loop(template_text, template_len, minute_end, out, commit, comment, minute, mutate, k + 1) end
       else if template_at >= template_len then ()
       else let
         val byte_value = byte2int0($A.read<byte>(template_text, template_at))
         val () = $B.sized_rope_put(out, $AR.low_byte(if template_at = mutate then 126 else byte_value))
-      in _fill_loop(template_text, template_len, template_at + 1, out, commit, comment, minute, mutate) end
+      in _fill_loop(template_text, template_len, template_at + 1, out, commit, comment, minute, mutate, k) end
     end
   end
 end
@@ -194,7 +206,7 @@ fn _fill {dir_len,name_len,file_len,template_path_len,commit_len,comment_len,min
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
   var text : $B.sized_rope = $B.sized_rope_create()
-  val () = _fill_loop(template_view, template_len, 0, text, commit, comment, minute, mutate)
+  val () = _fill_loop(template_view, template_len, 0, text, commit, comment, minute, mutate, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in _put_rope(dir, name, ".github/workflows/", file, text) end
@@ -308,10 +320,11 @@ fn _audit_run {dir_len,token_len:nat | dir_len < 200; token_len < 200}
   val () = $B.bput(config_entry, dir)
   val () = $B.bput(config_entry, "/gitconfig")
   val @(config_entry_array, config_entry_len) = $B.to_arr(config_entry)
-  val result = capture_with("env",
-    $L.list_vt_cons(arg_text("env"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(arg_text(dir),
-      $L.list_vt_cons(arg_text("../../../dist/debug/pin_audit"), options)))),
-    $L.list_vt_cons(arg_text(token), args2(@(path_entry_array, path_entry_len), @(config_entry_array, config_entry_len))), out)
+  var directory : $B.builder(0) = $B.create()
+  val () = $B.bput(directory, dir)
+  val result = run_keeping_in(directory, "env",
+    $L.list_vt_cons(arg_text(token), $L.list_vt_cons(@(path_entry_array, path_entry_len), $L.list_vt_cons(@(config_entry_array, config_entry_len),
+      $L.list_vt_cons(arg_text("../../../dist/debug/pin_audit"), options)))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
@@ -392,7 +405,7 @@ fn _expect_section {path_len,template_path_len,commit_len,comment_len,minute_len
   val @(ended, _) = read_constant(template_path, template)
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
-  val () = _fill_loop(template_view, template_len, 0, body, commit, comment, minute, ~1)
+  val () = _fill_loop(template_view, template_len, 0, body, commit, comment, minute, ~1, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in $B.sized_rope_bput(body, "```\n\n") end
@@ -423,14 +436,20 @@ in @(actual_array, actual_len) end
 fn _body_is {dir_len,repository_len:nat | dir_len < 100; repository_len < 100}
   (dir: string dir_len, repository: string repository_len, expected: $B.sized_rope): bool = let
   val _ = write_rope(join_path3(dir, "/", "expected-body.md"), expected)
-  val same = run_program("cmp", args3(arg_text("-s"), join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
+  val same = run_ok("cmp", args3(arg_text("-s"), join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
   val () =
-    if same = 0 then ()
+    if same then ()
     else let
       val () = println! ("FAIL ", dir, ": the ticket's body is not the expected text; diff expected actual:")
-      val _ = run_program("diff", args2(join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)))
+      var shown : $B.builder(0) = $B.create()
+      val @(_, _) = run_keeping("diff", args2(join_text2(dir, "/expected-body.md"), _actual_body_arg(dir, repository)), shown)
+      val @(shown_array, shown_len) = $B.to_arr(shown)
+      val @(shown_frozen, shown_view) = $A.freeze<byte>(shown_array)
+      val () = print_range(shown_view, 0, shown_len)
+      val () = $A.drop<byte>(shown_frozen, shown_view)
+      val () = $A.free<byte>($A.thaw<byte>(shown_frozen))
     in () end
-in same = 0 end
+in same end
 
 (* ============================================================
    The templates' holes, in the matcher
@@ -609,12 +628,91 @@ fn test_quire_pinned_workflows_pass_with_any_pins (): bool = let
   val () = _names(dir, "after\nbefore\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", "::error") end
 
-(* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, inside `check`) is not canonical *)
+(* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
   val () = _fill(dir, "changed", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* pwa's hunt.yml (repository-prototype#827) passes at any pins, equal to its template *)
+fn test_hunt_workflow_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/hunt-pinned"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "hunt.yml", "templates/hunt.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _names(dir, "before\n")
+in _judge(dir, 0, ".github/workflows/hunt.yml: pass, equal to the template hunt.yml", "1 passed by a template, 0 not canonical", "0 over the bound, 0 unreadable", "::error") end
+
+(* The nearest refused input: hunt.yml with one byte of a non-pin line changed (offset 5, inside `Hunts`) is not canonical *)
+fn test_hunt_workflow_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/hunt-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "hunt.yml", "templates/hunt.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/hunt.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* pwa's check.yml (repository-prototype#793) is a template, not an allowlisted hash: the relock and Dependabot move its pins. It passes with two different sets of pins, by its template's name *)
+fn test_pwa_check_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "check.yml", "templates/check-pwa.yml", "0123456789abcdef0123456789abcdef01234567", "bats 0123456 (#287)", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", "2 passed by a template", "0 not canonical", "::error") end
+
+(* The nearest refused input: pwa's check.yml with one byte of a non-pin line changed (offset 5 of the template, inside `check`) is not canonical *)
+fn test_pwa_check_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of pwa's check.yml (bats-lang/pwa#354: the job e2e-setup-shallow) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_pwa_check_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", ".github/workflows/check.yml: pass, equal to the template check-pwa-before-e2e-setup-shallow.yml", "0 not canonical", "::error") end
+
+(* The new form of pwa's check.yml (bats-lang/pwa#361: the step gen-pwa e2e-waits, after gen-pwa pages) and the old form kept beside it for one cycle both pass, each by its own template's name (keyword: e2e waits) *)
+fn test_pwa_check_e2e_waits_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-e2e-waits-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-pwa.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-pwa.yml", ".github/workflows/check.yml: pass, equal to the template check-pwa-before-e2e-waits.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for pwa's old form: one byte changed inside `check` is not canonical *)
+fn test_pwa_check_old_form_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-check-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 5)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
@@ -687,6 +785,65 @@ fn test_quire_check_before_review_churn_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of quire's check.yml (quire#1195: the job clock is the bats program job-clock) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_quire_check_job_clock_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-job-clock.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-job-clock.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before the job-clock program: one byte changed inside `check` is not canonical *)
+fn test_quire_check_before_job_clock_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-before-job-clock.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new forms of quire's check.yml and deploy.yml (quire#923: the sync clients command is built and run) and the old forms kept beside them for one cycle both pass, each by its own template's name *)
+fn test_quire_sync_clients_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-clients-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "new-form", "deploy.yml", "templates/deploy-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "old-form", "deploy.yml", "templates/deploy-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "comments-new-form")
+  val () = _fill(dir, "comments-new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "comments-new-form", "deploy.yml", "templates/deploy-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "comments-old-form")
+  val () = _fill(dir, "comments-old-form", "check.yml", "templates/check-quire-before-comments-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "comments-old-form", "deploy.yml", "templates/deploy-quire-before-comments-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "shell-clock-form")
+  val () = _fill(dir, "shell-clock-form", "check.yml", "templates/check-quire-before-comments-sync-clients-before-job-clock.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _commit(dir, "comments-new-form")
+  val () = _commit(dir, "comments-old-form")
+  val () = _commit(dir, "shell-clock-form")
+  val () = _names(dir, "new-form\nold-form\ncomments-new-form\ncomments-old-form\nshell-clock-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-sync-clients-before-job-clock.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire-before-comments-before-sync-clients.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before the sync clients command: one byte changed inside `deploy` is not canonical *)
+fn test_quire_deploy_before_sync_clients_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-deploy-sync-clients-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "deploy.yml", "templates/deploy-quire-before-sync-clients.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/deploy.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* The new form of quire's check.yml (quire#1113: the job checked, the memo transfer) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_quire_check_memo_transfer_both_forms_pass (): bool = let
@@ -780,6 +937,763 @@ fn test_quire_check_before_smoke_probes_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of quire's check.yml (quire#1152: e2e-setup at pwa 0e5f4b0, no playwright-minimum) and the older forms kept beside it for one cycle (the stripped one and quire's own, with comments) all pass, each by its own template's name *)
+fn test_quire_check_e2e_tool_built_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "comments-old-form")
+  val () = _fill(dir, "comments-old-form", "check.yml", "templates/check-quire-before-comments-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _commit(dir, "comments-old-form")
+  val () = _names(dir, "new-form\nold-form\ncomments-old-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for the form before quire#1152: one byte changed inside `check` is not canonical *)
+fn test_quire_check_before_e2e_tool_built_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml with comments: the new form (check-ready, no playwright-minimum), quire#1152 before quire#1232 (no check-ready, no playwright-minimum) and quire's main before both (no check-ready, playwright-minimum) all pass, each by its own template's name *)
+fn test_quire_check_e2e_tool_built_before_check_ready_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-check-ready-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "e2e-first")
+  val () = _fill(dir, "e2e-first", "check.yml", "templates/check-quire-e2e-tool-built-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "before-both")
+  val () = _fill(dir, "before-both", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "e2e-first")
+  val () = _commit(dir, "before-both")
+  val () = _names(dir, "new-form\ne2e-first\nbefore-both\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-e2e-tool-built-before-check-ready.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-check-ready.yml", "::error") end
+
+(* The nearest refused input for quire#1152 before quire#1232: one byte changed inside `check` is not canonical *)
+fn test_quire_check_e2e_tool_built_before_check_ready_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-tool-built-before-check-ready-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-e2e-tool-built-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml with its e2e step as one ci-groups call (quire#1202, quire#1243): the new form, quire#1243 on quire's main and quire's main before it all pass, each by its own template's name *)
+fn test_quire_check_ci_groups_e2e_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "on-main")
+  val () = _fill(dir, "on-main", "check.yml", "templates/check-quire-ci-groups-e2e-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "main")
+  val () = _fill(dir, "main", "check.yml", "templates/check-quire-before-comments-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "on-main")
+  val () = _commit(dir, "main")
+  val () = _names(dir, "new-form\non-main\nmain\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-e2e-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1243 on quire's main: one byte changed inside `check` is not canonical *)
+fn test_quire_check_ci_groups_e2e_before_e2e_tool_built_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-ci-groups-e2e-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose check job has no shell steps (quire#1201, quire#1245) on quire#1243's form: it, quire#1243's form and quire's main all pass, each by its own template's name *)
+fn test_quire_check_job_no_shell_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-no-shell-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "no-shell")
+  val () = _fill(dir, "no-shell", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "ci-groups")
+  val () = _fill(dir, "ci-groups", "check.yml", "templates/check-quire-ci-groups-e2e-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "main")
+  val () = _fill(dir, "main", "check.yml", "templates/check-quire-before-comments-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "no-shell")
+  val () = _commit(dir, "ci-groups")
+  val () = _commit(dir, "main")
+  val () = _names(dir, "no-shell\nci-groups\nmain\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-check-job-no-shell-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-e2e-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1245: one byte of the app's aggregate step changed (offset 36739, `jobs: app`) is not canonical *)
+fn test_quire_check_job_no_shell_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-no-shell-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 36739)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose e2e evidence check is a bats program (quire#1193, quire#1249) on quire#1245's form: it, quire#1245's form and quire#1243's form all pass, each by its own template's name *)
+fn test_quire_check_evidence_check_bats_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-evidence-check-bats-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-shell")
+  val () = _fill(dir, "no-shell", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "ci-groups")
+  val () = _fill(dir, "ci-groups", "check.yml", "templates/check-quire-ci-groups-e2e-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "evidence")
+  val () = _commit(dir, "no-shell")
+  val () = _commit(dir, "ci-groups")
+  val () = _names(dir, "evidence\nno-shell\nci-groups\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-job-no-shell-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-e2e-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1249: one byte of the evidence check's working directory changed (offset 27634, `tools/evidence-check`) is not canonical *)
+fn test_quire_check_evidence_check_bats_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-evidence-check-bats-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 27634)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose e2e job checks out two commits deep for the bats setup action (repository-prototype#866, quire#1249) on quire#1249's first form: it, quire#1249's first form and quire#1245's form all pass, each by its own template's name *)
+fn test_quire_check_e2e_checkout_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-checkout-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-shell")
+  val () = _fill(dir, "no-shell", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "evidence")
+  val () = _commit(dir, "no-shell")
+  val () = _names(dir, "depth\nevidence\nno-shell\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-job-no-shell-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#866: the e2e checkout's depth changed (offset 25777, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_e2e_checkout_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-e2e-checkout-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25777)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose book to share is made by a script of quire (quire#1199, quire#1251) on quire#1249's form: it, quire#1249's form and quire#1245's form all pass, each by its own template's name *)
+fn test_quire_check_smoke_share_script_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-shell")
+  val () = _fill(dir, "no-shell", "check.yml", "templates/check-quire-check-job-no-shell-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "smoke")
+  val () = _commit(dir, "evidence")
+  val () = _commit(dir, "no-shell")
+  val () = _names(dir, "smoke\nevidence\nno-shell\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-job-no-shell-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1251: one byte of the script's path changed (offset 13862, `e2e/make-smoke-share.js`) is not canonical *)
+fn test_quire_check_smoke_share_script_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13862)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml of quire#1251 on quire#1249's depth-2 e2e checkout (repository-prototype#868): it, its depth-1 form and the earlier depth-2 form all pass, each by its own template's name *)
+fn test_quire_check_smoke_share_script_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "shallow")
+  val () = _fill(dir, "shallow", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "earlier")
+  val () = _fill(dir, "earlier", "check.yml", "templates/check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "shallow")
+  val () = _commit(dir, "earlier")
+  val () = _names(dir, "depth\nshallow\nearlier\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-e2e-checkout-depth-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#868: the e2e checkout's depth changed (offset 25598, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_smoke_share_script_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-script-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25598)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose step `Verify PWA output` is gone, its checks made by gen-pwa (quire#1198, quire#1252) on quire#1251's form: it, quire#1251's form and quire#1249's form all pass, each by its own template's name *)
+fn test_quire_check_gen_pwa_check_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "evidence")
+  val () = _fill(dir, "evidence", "check.yml", "templates/check-quire-evidence-check-bats-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _commit(dir, "evidence")
+  val () = _names(dir, "gen-pwa\nsmoke\nevidence\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-evidence-check-bats-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1252: one byte of the comment that now follows `Check the version` changed (offset 13123, `A book`) is not canonical *)
+fn test_quire_check_gen_pwa_check_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13123)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml of quire#1252 on quire#1249's depth-2 e2e checkout (repository-prototype#870): it, its depth-1 form and the earlier depth-2 form all pass, each by its own template's name *)
+fn test_quire_check_gen_pwa_check_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-gen-pwa-check-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "shallow")
+  val () = _fill(dir, "shallow", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "earlier")
+  val () = _fill(dir, "earlier", "check.yml", "templates/check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "shallow")
+  val () = _commit(dir, "earlier")
+  val () = _names(dir, "depth\nshallow\nearlier\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-e2e-checkout-depth-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#870: the e2e checkout's depth changed (offset 24969, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_gen_pwa_check_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-gen-pwa-check-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-gen-pwa-check-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 24969)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose step `The queue run's number` calls the bats program tools/run-id (quire#1200, quire#1253) on quire#1252's form: it, quire#1252's form and quire#1251's form all pass, each by its own template's name *)
+fn test_quire_check_run_id_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-run-id-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _names(dir, "run-id\ngen-pwa\nsmoke\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1253: one byte of the new step's name changed (offset 4765, the `B` of `Build the run id command`) is not canonical *)
+fn test_quire_check_run_id_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-run-id-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 4765)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml of quire#1253 on quire#1249's depth-2 e2e checkout (repository-prototype#872): it, its depth-1 form and the earlier depth-2 form all pass, each by its own template's name *)
+fn test_quire_check_run_id_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-run-id-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-run-id-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "shallow")
+  val () = _fill(dir, "shallow", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "earlier")
+  val () = _fill(dir, "earlier", "check.yml", "templates/check-quire-gen-pwa-check-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "shallow")
+  val () = _commit(dir, "earlier")
+  val () = _names(dir, "depth\nshallow\nearlier\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-e2e-checkout-depth-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#872: the e2e checkout's depth changed (offset 25572, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_run_id_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-run-id-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-run-id-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25572)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose two steps of a base commit call ci-groups by the event's name (quire#1196, quire#1254) on quire#1253's form: it, quire#1252's form and quire#1251's form all pass, each by its own template's name *)
+fn test_quire_check_ci_groups_base_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "ci-groups-base")
+  val () = _fill(dir, "ci-groups-base", "check.yml", "templates/check-quire-ci-groups-base-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "ci-groups-base")
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _names(dir, "ci-groups-base\ngen-pwa\nsmoke\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-base-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1254: one byte of the new call changed (offset 6988, the `p` of `plan-event`) is not canonical *)
+fn test_quire_check_ci_groups_base_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-ci-groups-base-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 6988)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml of quire#1254 on quire#1249's depth-2 e2e checkout (repository-prototype#874): it, its depth-1 form and the earlier depth-2 form all pass, each by its own template's name *)
+fn test_quire_check_ci_groups_base_depth_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-depth-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "depth")
+  val () = _fill(dir, "depth", "check.yml", "templates/check-quire-ci-groups-base-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "shallow")
+  val () = _fill(dir, "shallow", "check.yml", "templates/check-quire-ci-groups-base-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "earlier")
+  val () = _fill(dir, "earlier", "check.yml", "templates/check-quire-run-id-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "depth")
+  val () = _commit(dir, "shallow")
+  val () = _commit(dir, "earlier")
+  val () = _names(dir, "depth\nshallow\nearlier\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-base-e2e-checkout-depth-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-ci-groups-base-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-e2e-checkout-depth-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for repository-prototype#874: the e2e checkout's depth changed (offset 25214, the `2` of `fetch-depth: 2`) is not canonical *)
+fn test_quire_check_ci_groups_base_depth_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ci-groups-base-depth-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-ci-groups-base-e2e-checkout-depth-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25214)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose job clock is the bats program job-clock (quire#1195, quire#1262) on quire#1254's form: it, quire#1252's form and quire#1251's form all pass, each by its own template's name *)
+fn test_quire_check_job_clock_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "job-clock")
+  val () = _fill(dir, "job-clock", "check.yml", "templates/check-quire-job-clock-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "smoke")
+  val () = _fill(dir, "smoke", "check.yml", "templates/check-quire-smoke-share-script-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "job-clock")
+  val () = _commit(dir, "gen-pwa")
+  val () = _commit(dir, "smoke")
+  val () = _names(dir, "job-clock\ngen-pwa\nsmoke\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-job-clock-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-script-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1262: one byte of the new call changed (offset 5636, the `j` of the first `job_clock` call) is not canonical *)
+fn test_quire_check_job_clock_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-job-clock-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-job-clock-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5636)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose sync clients step is the bats program sync-clients (quire#923, quire#1268) on quire#1262's form: it, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+fn test_quire_check_sync_clients_command_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "sync-clients")
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _names(dir, "sync-clients\nrun-id\ngen-pwa\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "::error") end
+
+(* The nearest refused input for quire#1268: one byte of the new call changed (offset 13169, the `s` of the `sync_clients` call) is not canonical *)
+fn test_quire_check_sync_clients_command_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-command-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13169)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose build job runs the record generator's tests (quire#920, quire#1269) on quire#1268's form: it, quire#1268's form, quire#1253's form and quire#1252's form all pass, each by its own template's name *)
+fn test_quire_check_record_generator_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-record-generator-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "record-gen")
+  val () = _fill(dir, "record-gen", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "gen-pwa")
+  val () = _fill(dir, "gen-pwa", "check.yml", "templates/check-quire-gen-pwa-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "record-gen")
+  val () = _commit(dir, "sync-clients")
+  val () = _commit(dir, "run-id")
+  val () = _commit(dir, "gen-pwa")
+  val () = _names(dir, "record-gen\nsync-clients\nrun-id\ngen-pwa\n")
+  val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", "::error")
+  (* A second run of the audit clones again, so the first run's clones go *)
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-gen-pwa-check-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
+in newest && oldest end
+
+(* The nearest refused input for quire#1269: one byte of the new step changed (offset 19225, the `r` of `tools/record-gen`) is not canonical *)
+fn test_quire_check_record_generator_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-record-generator-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 19225)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose memo artifact keeps its hidden mark (quire#1274, quire#1289) on quire#1269's form: it, quire#1269's form, quire#1268's form and quire#1253's form all pass, each by its own template's name *)
+fn test_quire_check_memo_mark_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-memo-mark-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "memo-mark")
+  val () = _fill(dir, "memo-mark", "check.yml", "templates/check-quire-memo-mark-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "record-gen")
+  val () = _fill(dir, "record-gen", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "run-id")
+  val () = _fill(dir, "run-id", "check.yml", "templates/check-quire-run-id-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "memo-mark")
+  val () = _commit(dir, "record-gen")
+  val () = _commit(dir, "sync-clients")
+  val () = _commit(dir, "run-id")
+  val () = _names(dir, "memo-mark\nrecord-gen\nsync-clients\nrun-id\n")
+  val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-memo-mark-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", "::error")
+  (* A second run of the audit clones again, so the first run's clones go *)
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-run-id-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
+in newest && oldest end
+
+(* The nearest refused input for quire#1289: one byte of the new line changed (offset 25400, the `i` of `include-hidden-files`) is not canonical *)
+fn test_quire_check_memo_mark_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-memo-mark-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-memo-mark-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 25400)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose Play signing SHA-1 step calls the sync clients command (quire#1197) on quire#1289's form: it, quire#1289's form, quire#1269's form and quire#923's form all pass, each by its own template's name *)
+fn test_quire_check_sync_clients_check_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-check-e2e-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "clients-check")
+  val () = _fill(dir, "clients-check", "check.yml", "templates/check-quire-sync-clients-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "memo-mark")
+  val () = _fill(dir, "memo-mark", "check.yml", "templates/check-quire-memo-mark-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "record-gen")
+  val () = _fill(dir, "record-gen", "check.yml", "templates/check-quire-record-generator-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "sync-clients")
+  val () = _fill(dir, "sync-clients", "check.yml", "templates/check-quire-sync-clients-command-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "clients-check")
+  val () = _commit(dir, "memo-mark")
+  val () = _commit(dir, "record-gen")
+  val () = _commit(dir, "sync-clients")
+  val () = _names(dir, "clients-check\nmemo-mark\nrecord-gen\nsync-clients\n")
+  val newest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-check-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-memo-mark-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-record-generator-before-e2e-tool-built.yml", "::error")
+  (* A second run of the audit clones again, so the first run's clones go *)
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val oldest = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-command-before-e2e-tool-built.yml", "4 passed by a template", "0 not canonical", "::error")
+in newest && oldest end
+
+(* The nearest refused input for quire#1197: one byte of the new step changed (offset 13147, the `g` of `--github-output`) is not canonical *)
+fn test_quire_check_sync_clients_check_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-sync-clients-check-e2e-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-sync-clients-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 13147)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml whose static and e2e matrices have only the groups with something to run (quire#1274) on the form of quire#1197: it and quire#1197's form pass, each by its own template's name *)
+fn test_quire_check_matrix_jobs_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "clients-check")
+  val () = _fill(dir, "clients-check", "check.yml", "templates/check-quire-sync-clients-check-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "matrix-jobs")
+  val () = _commit(dir, "clients-check")
+  val () = _names(dir, "matrix-jobs\nclients-check\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-sync-clients-check-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1274: one byte of the new matrix output changed (offset 6511, the `j` of `static_jobs`) is not canonical *)
+fn test_quire_check_matrix_jobs_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 6511)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Whether the template at the path, read whole, holds the one text and lacks the other *)
+fn _template_has_lacks {path_len,has_len,lacks_len:nat | path_len < 4096}
+  (template_path: string path_len, has: string has_len, lacks: string lacks_len): bool = let
+  var template : $B.builder(0) = $B.create()
+  val @(ended, _) = read_constant(template_path, template)
+  val @(template_array, template_len) = $B.to_arr(template)
+  val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
+  val whole = (case+ ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
+  val good = whole && output_has(template_view, template_len, has) && output_lacks(template_view, template_len, lacks): bool
+  val () = $A.drop<byte>(template_frozen, template_view)
+  val () = $A.free<byte>($A.thaw<byte>(template_frozen))
+  val () = if good then () else println! ("FAIL ", template_path, ": read whole: ", whole, ", wanted to hold: ", has, " | and to lack: ", lacks)
+in good end
+
+(* Quire's check.yml with the e2e-setup calls of quire#1152 (quire#1257) on the matrix-jobs form of quire's main: neither
+   call has `playwright-minimum`, and today's form (check-quire-matrix-jobs-before-e2e-tool-built.yml) still has it, kept
+   for one cycle and removed by bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_has_no_playwright_minimum (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-matrix-jobs-e2e-tool-built.yml", "is gen-pwa test's own floor (keyword: the fake clock)", "playwright-minimum")
+  val old_form = _template_has_lacks("templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
+in new_form && old_form end
+
+(* Quire#1257's form and today's form of quire's main each pass by their own template's name *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-e2e-tool-built-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "tool-built")
+  val () = _fill(dir, "tool-built", "check.yml", "templates/check-quire-matrix-jobs-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "tool-built")
+  val () = _commit(dir, "matrix-jobs")
+  val () = _names(dir, "tool-built\nmatrix-jobs\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-e2e-tool-built.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 29528, the `s` of `stall-tools`) is not canonical *)
+fn test_quire_check_matrix_jobs_e2e_tool_built_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-matrix-jobs-e2e-tool-built-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-matrix-jobs-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 29528)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml once the five tool test steps of the job `build` (review churn, run id, job clock, sync clients,
+   record generator) have no `if: steps.app.outcome == 'success'` (quire#1370, bats-lang/repository-prototype#992): the
+   step `app` is in the job `checked`, and a step id is local to its job, so in `build` the condition was always false and the
+   five steps never ran. The form of quire's main (check-quire-matrix-jobs-before-e2e-tool-built.yml) is kept for one cycle and
+   removed by bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_build_tool_tests_have_no_app_condition (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-build-tool-tests.yml", "name: Record generator tests\n        working-directory: tools/record-gen", "name: Review churn tests\n        if:")
+  val old_form = _template_has_lacks("templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "name: Review churn tests\n        if: steps.app.outcome == 'success'", "name: Record generator tests\n        working-directory: tools/record-gen")
+in new_form && old_form end
+
+(* The form of quire#1370 and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_build_tool_tests_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "tool-tests")
+  val () = _fill(dir, "tool-tests", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "matrix-jobs")
+  val () = _fill(dir, "matrix-jobs", "check.yml", "templates/check-quire-matrix-jobs-before-e2e-tool-built.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "tool-tests")
+  val () = _commit(dir, "matrix-jobs")
+  val () = _names(dir, "tool-tests\nmatrix-jobs\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1370: one byte of the template changed (offset 18727, the `s` of `--repository` in the run line of the step `Sync clients tests`, template line 417) is not canonical *)
+fn test_quire_check_build_tool_tests_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-build-tool-tests-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 18727)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml once its three uploads the later jobs need call the artifact-upload action (bats-lang/quire#1397,
+   bats-lang/repository-prototype#1006, keyword: artifact upload): no same-name upload again, and each consumer takes the
+   name the action's output gives. The form of quire's main (check-quire-build-tool-tests.yml) keeps both, for one cycle;
+   it is removed by bats-lang/repository-prototype#1010 (p2) *)
+fn test_quire_check_artifact_upload_calls_the_action (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "uses: bats-lang/repository-prototype/.github/actions/artifact-upload@@@COMMIT@@ # @@COMMENT@@\n        with:\n          name: quire-android", "overwrite: true")
+  val consumer = _template_has_lacks("templates/check-quire-artifact-upload.yml", "artifact: ${{ needs.build.outputs.android_artifact }}", "artifact: quire-android")
+  val old_form = _template_has_lacks("templates/check-quire-build-tool-tests.yml", "name: Upload Android project again", "actions/artifact-upload")
+in new_form && consumer && old_form end
+
+(* The form that calls the action and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_artifact_upload_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-artifact-upload-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "artifact-upload")
+  val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "tool-tests")
+  val () = _fill(dir, "tool-tests", "check.yml", "templates/check-quire-build-tool-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "artifact-upload")
+  val () = _commit(dir, "tool-tests")
+  val () = _names(dir, "artifact-upload\ntool-tests\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input: one byte of the form that calls the action changed (offset 10029, the `u` of `upload` in the
+   first artifact-upload line, template line 206) is not canonical *)
+fn test_quire_check_artifact_upload_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-artifact-upload-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 10029)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's relock.yml that lists the action's pin in workflow-pins (bats-lang/repository-prototype#1006) and the form of
+   quire's main (relock-quire-before-comments.yml, kept for one cycle, removed by #1010) each pass by their own name *)
+fn test_quire_relock_artifact_upload_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-artifact-upload-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "relock.yml", "templates/relock-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input: the relock form with one byte of the action's workflow-pins line changed (offset 1767, the `u`
+   of `upload`, template line 38) is neither form *)
+fn test_quire_relock_artifact_upload_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-artifact-upload-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "relock.yml", "templates/relock-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", 1767)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's two new forms in one repository pass the file audit and bats check-pins --discover: the relock lists the pin of
+   the action check.yml calls *)
+fn test_quire_artifact_upload_check_and_relock_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-artifact-upload-adopter"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", "0 repository errors", "::error") end
+
+(* ... but beside the relock of quire's main, which lists no such pin, check-pins fails: the daily relock would never move it *)
+fn test_quire_artifact_upload_check_with_old_relock_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-artifact-upload-old-relock"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/actions/artifact-upload' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "check.yml: not canonical") end
+
+(* Quire's check.yml once its two e2e-setup calls pass no `playwright-minimum` (bats-lang/quire#1257, quire#1152): the least
+   Playwright the suite may run on is gen-pwa test's own floor, and `stall-tools` stays. The form of quire's main
+   (check-quire-artifact-upload.yml) still has the input, kept for one cycle and removed by
+   bats-lang/repository-prototype#1013 (p2) *)
+fn test_quire_check_no_playwright_minimum_has_no_floor_input (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "is gen-pwa test's own floor (keyword: the fake clock)", "playwright-minimum")
+  val kept = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "        with:\n          stall-tools: \"true\"\n", "1.58\"")
+  val old_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
+in new_form && kept && old_form end
+
+(* Quire#1257's form and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "no-minimum")
+  val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "artifact-upload")
+  val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "no-minimum")
+  val () = _commit(dir, "artifact-upload")
+  val () = _names(dir, "no-minimum\nartifact-upload\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 28280, the `s` of `stall-tools`,
+   template line 600) is not canonical *)
+fn test_quire_check_no_playwright_minimum_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 28280)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
+fn test_quire_check_comments_stripped_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments-stripped.yml", "", "::error") end
+
+(* The old form check-quire-before-comments-stripped.yml, kept for one cycle, with one byte changed (offset 5, the space after `name:` on the first line, so `name:~check`) is not canonical; the same refusal for the new form check-quire.yml is test_quire_check_one_byte_changed_fails *)
+fn test_quire_check_before_comments_stripped_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-comments-stripped-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-before-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml, deploy.yml and mutation.yml as they were before quire#728 (comments stripped) are kept for one cycle: each old form passes by its own template's name, beside the new form *)
 fn test_quire_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-comment-forms"
@@ -795,6 +1709,58 @@ fn test_quire_comment_forms_pass (): bool = let
   val () = _names(dir, "new-form\nold-form\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire-before-comments.yml", "::error") end
 
+(* Quire's mutation.yml with the issue title of the run (quire#1204, quire#1242) and the form before it, kept beside it for one cycle (bats-lang/repository-prototype#744), both pass, each by its own template's name; the form with the comments is the one quire's main will have *)
+fn test_quire_mutation_issue_title_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-issue-title-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "mutation.yml", "templates/mutation-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "stripped")
+  val () = _fill(dir, "stripped", "mutation.yml", "templates/mutation-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "mutation.yml", "templates/mutation-quire-before-issue-title.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "stripped")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nstripped\nold-form\n")
+in _judge(dir, 0, ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-comments.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-issue-title.yml", "::error") end
+
+(* The nearest refused input for the form before the issue title: one byte changed inside the file is not canonical *)
+fn test_quire_mutation_before_issue_title_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-issue-title-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "mutation.yml", "templates/mutation-quire-before-issue-title.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's mutation.yml whose groups step is one ci-groups call (quire#1203, quire#1244) and the form before it, quire's main once quire#1242 has merged (the issue title of the run), kept beside it for one cycle (bats-lang/repository-prototype#746), both pass, each by its own template's name *)
+fn test_quire_mutation_groups_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-groups-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "mutation.yml", "templates/mutation-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "stripped")
+  val () = _fill(dir, "stripped", "mutation.yml", "templates/mutation-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "mutation.yml", "templates/mutation-quire-before-mutation-groups.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "stripped")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nstripped\nold-form\n")
+in _judge(dir, 0, ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-comments.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-mutation-groups.yml", "::error") end
+
+(* The nearest refused input for the form before the groups call: one byte changed inside the file is not canonical *)
+fn test_quire_mutation_before_mutation_groups_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-groups-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "mutation.yml", "templates/mutation-quire-before-mutation-groups.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's relock caller before quire#728 and the form after it both pass, each by its own template's name *)
 fn test_quire_relock_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-comment-forms"
@@ -807,6 +1773,29 @@ fn test_quire_relock_comment_forms_pass (): bool = let
   val () = _commit(dir, "old-form")
   val () = _names(dir, "new-form\nold-form\n")
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", "0 not canonical", "::error") end
+
+(* The form of quire's check.yml with the check-ready job (quire#1232) and the form before it, kept beside it for one cycle, both pass, each by its own template's name *)
+fn test_quire_check_ready_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-before-comments.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-before-check-ready.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before check-ready: one byte changed inside `check` is not canonical *)
+fn test_quire_check_before_check_ready_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-before-check-ready.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* Bats's check.yml (repository-prototype#667) is a template, not an allowlisted hash: the relock moves its check-aggregate pin, so its bytes change at every move. It passes with two different sets of pins *)
 fn test_bats_check_passes_with_any_pins (): bool = let
@@ -830,6 +1819,166 @@ fn test_bats_check_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's sync-identity.yml (repository-prototype#931, quire#1323) is a template, not an allowlisted hash: the relock moves its bats setup pin, so its bytes change at every move. It passes with two different pins *)
+fn test_quire_sync_identity_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-identity"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "sync-identity.yml", "templates/sync-identity.yml", "0d4aa568e809d001aff8c521b71ffe7f02de5f05", "bats main 0d4aa56", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "sync-identity.yml", "templates/sync-identity.yml", "f1ab9265d223273e7514c5abf3ece30b50bab88f", "bats main f1ab926", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/sync-identity.yml: pass, equal to the template sync-identity.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: quire's sync-identity.yml with one byte of a non-pin line changed (offset 5 of the template, in its first comment line) is not canonical *)
+fn test_quire_sync_identity_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-sync-identity-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "sync-identity.yml", "templates/sync-identity.yml", "f1ab9265d223273e7514c5abf3ece30b50bab88f", "bats main f1ab926", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/sync-identity.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of bats's check.yml (repository-prototype#786: the `affected` job runs dorny/paths-filter, bats#597) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_bats_check_affected_step_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-affected-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-affected-step.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-affected-step.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before the paths-filter step: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_affected_step_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-affected-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-affected-step.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of bats's check.yml (repository-prototype#925: a concurrency group that cancels a superseded pull_request head, bats#722) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_bats_check_concurrency_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-concurrency-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-concurrency.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+  val has_group = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "concurrency:")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-concurrency.yml", "0 not canonical", "::error")
+in has_group && old_has_none && judged end
+
+(* The nearest refused input for the form before the concurrency group: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_concurrency_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-concurrency-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-concurrency.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of bats's check.yml (repository-prototype#945: the steps that build and run the dependency-tests test, bats#726) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_bats_check_dependency_tests_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+  val has_steps = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository", "")
+  val has_path = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "            tests/dependency-tests/work", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "dependency-tests")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-dependency-tests.yml", "0 not canonical", "::error")
+in has_steps && has_path && old_has_none && judged end
+
+(* The nearest refused input for the form before the dependency-tests steps: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_dependency_tests_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of bats's check.yml (repository-prototype#959: the build job restores and saves patsopt's C through BATS_CACHE_DIR, bats#725) and the old form kept beside it for one cycle both pass, each by its own template's name *)
+fn test_bats_check_patsopt_cache_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-patsopt-cache-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-patsopt-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+  val has_env = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "BATS_CACHE_DIR: /home/runner/bats-cache", "")
+  val has_key = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "key: bats-patsopt-c@${{ github.sha }}", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "BATS_CACHE_DIR")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-patsopt-cache.yml", "0 not canonical", "::error")
+in has_env && has_key && old_has_none && judged end
+
+(* The nearest refused input for the form before the patsopt cache: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_patsopt_cache_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-patsopt-cache-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-patsopt-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* pwa's screen-readers.yml and screen-readers-scratch.yml (repository-prototype#801, pwa#229) are templates: the reusable workflow passes with two different sets of action pins, and the scratch caller, which has no pin, passes as it is *)
+fn test_pwa_screen_readers_pass_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/pwa-screen-readers"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "screen-readers.yml", "templates/screen-readers.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _fill(dir, "before", "screen-readers-scratch.yml", "templates/screen-readers-scratch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "screen-readers.yml", "templates/screen-readers.yml", "0123456789abcdef0123456789abcdef01234567", "v8.0.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/screen-readers.yml: pass, equal to the template screen-readers.yml", ".github/workflows/screen-readers-scratch.yml: pass, equal to the template screen-readers-scratch.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input: pwa's screen-readers.yml with one byte of a non-pin line changed (offset 1811 of the template, inside `name: screen-readers`) is not canonical *)
+fn test_pwa_screen_readers_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-screen-readers-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "screen-readers.yml", "templates/screen-readers.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 1811)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/screen-readers.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The nearest refused input: pwa's screen-readers-scratch.yml with one byte changed (offset 247 of the template, inside `name: screen-readers-scratch`) is not canonical *)
+fn test_pwa_screen_readers_scratch_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/pwa-screen-readers-scratch-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "screen-readers-scratch.yml", "templates/screen-readers-scratch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 247)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/screen-readers-scratch.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* The old forms of the library and the compiler's relock callers (repository-prototype#605: before the canonical-files-check.yml pin and its tools-ref copy) stay beside the new ones for one cycle, each by its own template's name *)
 fn test_library_and_regenerating_relock_before_canonical_files_pass (): bool = let
@@ -866,6 +2015,232 @@ fn test_library_relock_canonical_files_line_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* A repository with the library relock caller and the recheck caller, each from its template, passes the file audit and
+   bats check-pins --discover: the relock caller lists the recheck's pin in workflow-pins (repository-prototype#974, keyword: relock recheck pin) *)
+fn test_library_relock_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/relock-recheck-caller"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of the library relock caller (repository-prototype#974: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_library_relock_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/before-canonical-files-recheck"
+  val () = _fresh(dir)
+  val () = _plant(dir, "library")
+  val () = _fill(dir, "library", "relock.yml", "templates/relock-before-canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "library")
+  val () = _names(dir, "library\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller the old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_library_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/before-canonical-files-recheck-adopted"
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "relock.yml", "templates/relock-before-canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "adopter")
+  val () = _names(dir, "adopter\n")
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new library form with one byte of the recheck's workflow-pins line changed (offset 935 of the template, inside `bats-lang`) is neither form *)
+fn test_library_relock_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/canonical-files-recheck-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "relock.yml", "templates/relock.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 935)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* A planted repository `adopter` whose relock.yml is filled from the relock template at template_path (with its minute, and one byte
+   changed at mutate, or ~1 for none), beside the recheck caller filled from its template when with_caller (repository-prototype#971,
+   keyword: relock recheck pin) and the supersede caller filled from its template when with_supersede (repository-prototype#994,
+   keyword: relock supersede pin) *)
+fn _plant_relock_adopter_with {dir_len,template_path_len,minute_len:nat | dir_len < 200; template_path_len < 4096}
+  (dir: string dir_len, template_path: string template_path_len, minute: string minute_len, mutate: int, with_caller: bool, with_supersede: bool): void = let
+  val () = _fresh(dir)
+  val () = _plant(dir, "adopter")
+  val () = _fill(dir, "adopter", "relock.yml", template_path, "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", minute, mutate)
+  val () = (if with_caller then _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1) else ()): void
+  val () = (if with_supersede then _fill(dir, "adopter", "supersede.yml", "templates/supersede.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1) else ()): void
+  val () = _commit(dir, "adopter")
+in _names(dir, "adopter\n") end
+
+(* The same without a supersede caller *)
+fn _plant_relock_adopter {dir_len,template_path_len,minute_len:nat | dir_len < 200; template_path_len < 4096}
+  (dir: string dir_len, template_path: string template_path_len, minute: string minute_len, mutate: int, with_caller: bool): void =
+  _plant_relock_adopter_with(dir, template_path, minute, mutate, with_caller, false)
+
+(* The compiler's relock caller (bats) from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+   the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
+fn test_regenerating_relock_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/regenerating-relock-recheck-caller"
+  val () = _plant_relock_adopter(dir, "templates/relock-regenerate.yml", "41", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-regenerate.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of the compiler's relock caller (bats) (repository-prototype#971: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_regenerating_relock_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/regenerating-relock-before-recheck"
+  val () = _plant_relock_adopter(dir, "templates/relock-regenerate-before-canonical-files-recheck.yml", "41", ~1, false)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-regenerate-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_regenerating_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/regenerating-relock-before-recheck-adopted"
+  val () = _plant_relock_adopter(dir, "templates/relock-regenerate-before-canonical-files-recheck.yml", "41", ~1, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form of the compiler's relock caller (bats) with one byte of the recheck's workflow-pins line changed (offset 1538 of the template, inside `bats-lang`) is neither form *)
+fn test_regenerating_relock_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/regenerating-relock-recheck-changed"
+  val () = _plant_relock_adopter(dir, "templates/relock-regenerate.yml", "41", 1538, false)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The relock caller of pwa from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+   the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
+fn test_repinning_relock_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/repinning-relock-recheck-caller"
+  val () = _plant_relock_adopter(dir, "templates/relock-repin.yml", "13", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-repin.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of pwa's relock caller (repository-prototype#971: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_repinning_relock_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/repinning-relock-before-recheck"
+  val () = _plant_relock_adopter(dir, "templates/relock-repin-before-canonical-files-recheck.yml", "13", ~1, false)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-repin-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_repinning_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/repinning-relock-before-recheck-adopted"
+  val () = _plant_relock_adopter(dir, "templates/relock-repin-before-canonical-files-recheck.yml", "13", ~1, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form of pwa's relock caller with one byte of the recheck's workflow-pins line changed (offset 896 of the template, inside `bats-lang`) is neither form *)
+fn test_repinning_relock_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/repinning-relock-recheck-changed"
+  val () = _plant_relock_adopter(dir, "templates/relock-repin.yml", "13", 896, false)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The relock caller of quire from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+   the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
+fn test_quire_relock_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-recheck-caller"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire.yml", "17", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of quire's relock caller (repository-prototype#971: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_quire_relock_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-recheck"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-canonical-files-recheck.yml", "17", ~1, false)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_quire_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-recheck-adopted"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-canonical-files-recheck.yml", "17", ~1, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form of quire's relock caller with one byte of the recheck's workflow-pins line changed (offset 968 of the template, inside `bats-lang`) is neither form *)
+fn test_quire_relock_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-recheck-changed"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire.yml", "17", 968, false)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The relock caller of quire with its comments (quire's relock.yml on main) from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+   the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
+fn test_quire_relock_before_comments_with_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-comments-recheck-caller"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml", "0 repository errors", "::error") end
+
+(* The old form of quire's relock caller with its comments (quire's relock.yml on main) (repository-prototype#971: before the recheck's pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_quire_relock_before_comments_before_canonical_files_recheck_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-comments-before-recheck"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-canonical-files-recheck.yml", "17", ~1, false)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+fn test_quire_relock_before_comments_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-comments-before-recheck-adopted"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-canonical-files-recheck.yml", "17", ~1, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form of quire's relock caller with its comments (quire's relock.yml on main) with one byte of the recheck's workflow-pins line changed (offset 1435 of the template, inside `bats-lang`) is neither form *)
+fn test_quire_relock_before_comments_canonical_files_recheck_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-relock-before-comments-recheck-changed"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments.yml", "17", 1435, false)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* quire's relock caller: the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
+   the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
+fn test_quire_relock_with_supersede_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock-supersede-caller"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", ~1, true, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
+
+(* The old form (quire's relock caller, repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_quire_relock_before_supersede_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock-before-supersede"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
+fn test_quire_relock_before_supersede_with_supersede_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock-before-supersede-adopted"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is neither form *)
+fn test_quire_relock_supersede_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock-supersede-changed"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
+
+(* quire's relock caller with its comments (quire's relock.yml on main): the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
+   the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
+fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-caller"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
+
+(* The old form (quire's relock caller with its comments (quire's relock.yml on main), repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
+fn test_quire_relock_before_comments_before_supersede_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede"
+  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true)
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
+
+(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
+fn test_quire_relock_before_comments_before_supersede_with_supersede_caller_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede-adopted"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
+     "1 repository errors", "relock.yml: not canonical") end
+
+(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is neither form *)
+fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
+  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
+in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
 
 (* The new form of the compiler's relock caller (repository-prototype#599: the check-aggregate action in workflow-pins) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_regenerating_relock_check_aggregate_forms_pass (): bool = let
@@ -1018,7 +2393,7 @@ fn test_repository_without_workflows_fails (): bool = let
   val () = _put(dir, "quiet", "", "README.md", "nothing here\n")
   val () = _commit(dir, "quiet")
   val () = _names(dir, "quiet\n")
-in _judge(dir, 1, "::error title=pin audit::quiet: bats check-pins --discover failed (status 2)", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
+in _judge(dir, 1, "::error title=pin audit::quiet: bats check-pins --discover failed: a CI input", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
 
 (* A path over the bound is a failure of its own, said and counted *)
 fn test_path_over_bound_fails (): bool = let
@@ -1059,7 +2434,7 @@ fn test_symbolic_link_fails (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "link")
   val () = _workflow(dir, "link", "real.yml", "name: real\n")
-  val _ = run_program("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
+  val _ = run_ok("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
   val () = _commit(dir, "link")
   val () = _names(dir, "link\n")
 in _judge(dir, 1, "link: .github/workflows/link.yml: not canonical: it is a symbolic link", "link.yml", "", "") end
@@ -1083,7 +2458,16 @@ fn test_gh_failure_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-fails"
   val () = _fresh(dir)
   val () = _flag(dir, "gh-fail")
-in _judge(dir, 1, "the organisation's repositories could not be listed (gh status 1)", "", "", "== 0") end
+in _judge(dir, 1, "::error title=pin audit::the organisation's repositories could not be listed", "failed: exited with status 1", "", "== 0") end
+
+(* A repository with no commit is cloned and its workflow files cannot be listed (git ls-tree HEAD exits
+   128): the repository's error line, process's message for the exit, and the line of its own *)
+fn test_ls_tree_failure_is_reported (): bool = let
+  val dir = "build/pin-audit-tests/no-commit"
+  val () = _fresh(dir)
+  val () = _plant(dir, "nocommit")
+  val () = _names(dir, "nocommit\n")
+in _judge(dir, 1, "::error title=pin audit::nocommit: git ls-tree could not list .github/workflows", "failed: exited with status 128", "2 repository errors", "") end
 
 fn test_gh_list_over_bound_fails (): bool = let
   val dir = "build/pin-audit-tests/gh-flood"
@@ -1181,7 +2565,7 @@ fn test_floating_input_fails (): bool = let
   val () = _workflow(dir, "floating", "own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n")
   val () = _commit(dir, "floating")
   val () = _allow(dir, "floating/.github/workflows/own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n", "", "floating#1")
-in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: bats check-pins --discover failed (status 1)",
+in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: bats check-pins --discover failed: a CI input",
      ".github/workflows/own.yml:5:", "1 repository errors", "not canonical:") end
 
 (* ============================================================
@@ -1280,7 +2664,7 @@ fn test_symbolic_link_section_says_delete (): bool = let
   val () = _fresh(dir)
   val () = _plant(dir, "link")
   val () = _workflow(dir, "link", "real.yml", "name: real\n")
-  val _ = run_program("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
+  val _ = run_ok("ln", args3(arg_text("-s"), arg_text("real.yml"), join_text2(dir, "/planted/link.git/.github/workflows/link.yml")))
   val () = _commit(dir, "link")
   val () = _allow(dir, "link/.github/workflows/real.yml", "name: real\n", "", "link#1")
   val judged = _judge_run(dir, _only_with_tickets("link"), "GH_TOKEN=test-token", 1, "ticket created", "1 not canonical", "", "ticket updated")
@@ -1332,6 +2716,43 @@ fn test_required_file_not_canonical_fails (): bool = let
   val () = _commit(dir, "ownlint")
   val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
 in _judge_run(dir, _only("ownlint"), "GH_TOKEN=", 1, "::error title=pin audit::ownlint: .github/workflows/text-lint.yml: not canonical", "1 repositories, 1 workflow files", "1 not canonical", "missing") end
+
+(* text-lint.yml runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since 2026-12-02
+   (bats-lang/repository-prototype#879, keyword: text-lint pull-request): a caller on pull_request, written out, passes by the template text-lint.yml *)
+fn test_text_lint_on_pull_request_passes (): bool = let
+  val dir = "build/pin-audit-tests/text-lint-pull-request"
+  val () = _fresh(dir)
+  val () = _plant(dir, "withlint")
+  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\n# It runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since\n# 2026-12-02 (bats-lang/repository-prototype#879). A fork's pull request has a read-only token there; the\n# permissions key raises a Dependabot run's, and this call sets its status (bats-lang/relock-scratch#104).\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
+  val () = _commit(dir, "withlint")
+  val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
+in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml", "::error") end
+
+(* ... and the form on pull_request_target, the one every repository has until its relock moves it, passes for one cycle by the old form, its own template (the overlap rule) *)
+fn test_text_lint_on_pull_request_target_passes_as_the_old_form (): bool = let
+  val dir = "build/pin-audit-tests/text-lint-old-form"
+  val () = _fresh(dir)
+  val () = _plant(dir, "withlint")
+  val () = _fill(dir, "withlint", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _commit(dir, "withlint")
+  val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
+in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-pull-request.yml", "::error") end
+
+
+(* review-gate.yml no longer runs on pull_request_target, which GitHub blocks in public repositories since 2026-12-02, and
+   review-gate-relay.yml sets adversarial-review pending on a push (bats-lang/repository-prototype#910, keyword: review-gate
+   pull-request): bridge's two files as they stand pass for one cycle by the old forms, their own templates (the overlap rule) *)
+fn test_review_gate_old_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/review-gate-old-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "gated")
+  val () = _fill(dir, "gated", "review-gate.yml", "templates/review-gate-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _fill(dir, "gated", "review-gate-relay.yml", "templates/review-gate-relay-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _commit(dir, "gated")
+in _judge_run(dir, _only("gated"), "GH_TOKEN=", 0,
+     ".github/workflows/review-gate.yml: pass, equal to the template review-gate-before-pull-request.yml", "1 repositories, 2 workflow files",
+     ".github/workflows/review-gate-relay.yml: pass, equal to the template review-gate-relay-before-pull-request.yml", "::error") end
+
 
 (* ============================================================
    The skip list (bats-lang/repository-prototype#430)
@@ -1397,7 +2818,7 @@ fn _issue_template {dir_len,name_len,file_len:nat | dir_len < 200; name_len < 10
   val @(template_array, template_len) = $B.to_arr(template)
   val @(template_frozen, template_view) = $A.freeze<byte>(template_array)
   var text : $B.sized_rope = $B.sized_rope_create()
-  val () = _fill_loop(template_view, template_len, 0, text, "", "", "", mutate)
+  val () = _fill_loop(template_view, template_len, 0, text, "", "", "", mutate, 0)
   val () = $A.drop<byte>(template_frozen, template_view)
   val () = $A.free<byte>($A.thaw<byte>(template_frozen))
 in _put_rope(dir, name, ".github/ISSUE_TEMPLATE/", file, text) end
@@ -1415,7 +2836,7 @@ fn test_issue_template_equal_passes (): bool = let
   val () = _fresh(dir)
   val () = _plant_with_issue_template(dir, "tidy", ~1)
   val () = _names(dir, "tidy\n")
-in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", "templates: 36 read, 0 failing", "::error") end
+in _judge(dir, 0, ".github/ISSUE_TEMPLATE/ticket.md: pass, equal to the template ticket.md with its holes filled", "1 repositories, 2 workflow files: 0 passed by an allowlisted hash, 2 passed by a template, 0 not canonical", " read, 0 failing", "::error") end
 
 (* ... and the same file with one byte changed fails, named *)
 fn test_issue_template_one_byte_changed_fails (): bool = let
@@ -1484,6 +2905,13 @@ in judged && body end
 (* ============================================================
    canonical-files: pin_audit --check (bats-lang/repository-prototype#603)
    ============================================================ *)
+
+(* A file of the case's directory (a relative path), as written *)
+fn _put_raw {dir_len,rel_len,content_len:nat | dir_len < 200; rel_len < 200; content_len < 100000} (dir: string dir_len, rel: string rel_len, content: string content_len): void = let
+  var text : $B.sized_rope = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(text, content)
+  val _ = write_rope(join_path3(dir, "/", rel), text)
+in () end
 
 (* The list of the changed paths of the case, as the workflow writes it: one path on each line *)
 fn _changes {dir_len,content_len:nat | dir_len < 200; content_len < 100000} (dir: string dir_len, content: string content_len): void = let
@@ -1586,6 +3014,213 @@ fn test_check_canonical_files_caller_passes (): bool = let
 in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
      ".github/workflows/canonical-files.yml: pass, equal to the template canonical-files.yml with its holes filled", "1 passed by a template", "", "::error") end
 
+(* The caller of the recheck (bats-lang/repository-prototype#967, keyword: recheck own token), filled, passes by its own name *)
+fn test_check_canonical_files_recheck_caller_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-recheck-caller"
+  val () = _fresh(dir)
+  val () = _plant(dir, "ok")
+  val () = _fill(dir, "ok", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/canonical-files-recheck.yml\n")
+in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
+     ".github/workflows/canonical-files-recheck.yml: pass, equal to the template canonical-files-recheck.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* A fixture's scratch caller of text-lint-check.yml (bats-lang/repository-prototype#805, keyword: text-lint scratch):
+   relock-scratch#64's scratch-803-text-lint.yml, byte for byte, passes by the template text-lint-scratch.yml *)
+fn test_check_text_lint_scratch_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 0,
+     ".github/workflows/scratch-803-text-lint.yml: pass, equal to the template text-lint-scratch.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* ... and the form on pull_request_target (the file relock-scratch#64 put on its main) passes for one cycle by the old form (the overlap rule) *)
+fn test_check_text_lint_scratch_old_form_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch-old"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 0,
+     ".github/workflows/scratch-803-text-lint.yml: pass, equal to the template text-lint-scratch-before-pull-request.yml with its holes filled", "1 passed by a template", "", "::error") end
+
+(* ... and with a fifth comment line it is refused: the four comment lines are part of the template *)
+fn test_check_text_lint_scratch_fifth_comment_line_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-text-lint-scratch-five"
+  val () = _fresh(dir)
+  val () = _plant(dir, "relock-scratch")
+  val () = _workflow(dir, "relock-scratch", "scratch-803-text-lint.yml", "# The shared text-lint-check.yml of bats-lang/repository-prototype#803 at its head, on the default\n# branch of this repository, so that the run the default branch makes for a pull request is the real\n# one (bats-lang/repository-prototype#509, keyword: text-lint gated). The pull request it lints is\n# a pull request that changes a workflow file\n# one more line (the files come from git diff of a checkout).\nname: scratch-803-text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@9a5c1f4bead803d43c21886b6c0e025bad5ae9bf # repository-prototype worker/803 9a5c1f4\n    with:\n      tools-ref: 9a5c1f4bead803d43c21886b6c0e025bad5ae9bf\n")
+  val () = _changes(dir, ".github/workflows/scratch-803-text-lint.yml\n")
+in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::relock-scratch: .github/workflows/scratch-803-text-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* ============================================================
+   the relock brings a caller's file back to the template: pin_audit --refresh (bats-lang/repository-prototype#899)
+   ============================================================ *)
+
+(* `--refresh <repository> <head directory> <workflows directory>`: the files of the workflows directory are listed by the tool and
+   rewritten *)
+fn _refresh_options_in {repository_len,head_len,directory_len:nat | repository_len < 100; head_len < 100; directory_len < 100}
+  (repository: string repository_len, head: string head_len, directory: string directory_len): $L.listv($P.arg_entry) =
+  $L.list_vt_cons(arg_text("--refresh"), $L.list_vt_cons(arg_text(repository), args2(arg_text(head), arg_text(directory))))
+
+fn _refresh_options {repository_len,head_len:nat | repository_len < 100; head_len < 100} (repository: string repository_len, head: string head_len): $L.listv($P.arg_entry) =
+  _refresh_options_in(repository, head, ".github/workflows")
+
+(* A file that equals an old form of a template is rewritten to the template that replaced it, with the holes the caller's own values:
+   the commit and the comment stay, the trigger and the comment lines are the new form's; the next --check passes it by the new template *)
+fn test_refresh_rewrites_an_old_form_to_the_template (): bool = let
+  val dir = "build/pin-audit-tests/refresh-old-form"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-pull-request.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in refreshed && checked end
+
+(* bridge's review-gate.yml and review-gate-relay.yml as they stand (bats-lang/repository-prototype#910): the relock rewrites both to the new templates (successors.txt), which the next --check passes *)
+fn test_refresh_rewrites_review_gate_old_forms (): bool = let
+  val dir = "build/pin-audit-tests/refresh-review-gate"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "review-gate.yml", "templates/review-gate-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _fill(dir, "caller", "review-gate-relay.yml", "templates/review-gate-relay-before-pull-request.yml", "x", "x", "7", ~1)
+  val () = _changes(dir, ".github/workflows/review-gate.yml\n.github/workflows/review-gate-relay.yml\n")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/review-gate.yml: rewritten, from the template review-gate-before-pull-request.yml to the template review-gate.yml",
+    "2 files: 2 rewritten, 0 unchanged, 0 left alone",
+    ".github/workflows/review-gate-relay.yml: rewritten, from the template review-gate-relay-before-pull-request.yml to the template review-gate-relay.yml", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/review-gate.yml: pass, equal to the template review-gate.yml", "2 passed by a template",
+    ".github/workflows/review-gate-relay.yml: pass, equal to the template review-gate-relay.yml with its holes filled", "::error")
+in refreshed && checked end
+
+(* text-lint.yml as #894 left it in every caller on pull_request (bats-lang/repository-prototype#895): it passes for one cycle as its
+   own old form, and the relock rewrites it to the template whose comment says what GitHub documents of a Dependabot run's token, which --check passes *)
+fn test_refresh_rewrites_text_lint_before_dependabot_token (): bool = let
+  val dir = "build/pin-audit-tests/refresh-dependabot-token"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-dependabot-token.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val before = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-dependabot-token.yml with its holes filled", "1 passed by a template", "", "::error")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-dependabot-token.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in before && refreshed && checked end
+
+(* A file that is already the current template is left as it is, and so is a file that equals no template (a bespoke one) *)
+fn test_refresh_leaves_the_current_form_and_a_bespoke_file (): bool = let
+  val dir = "build/pin-audit-tests/refresh-current"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _workflow(dir, "caller", "own.yml", "name: own\non: push\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+     ".github/workflows/text-lint.yml: unchanged, equal to the template text-lint.yml", ".github/workflows/own.yml: left alone, equal to no template",
+     "2 files: 0 rewritten, 1 unchanged, 1 left alone", "::error") end
+
+(* The argument of cmp: the file of the planted repository *)
+fn _file_arg {dir_len,name_len,rel_len,file_len:nat | dir_len < 200; name_len < 100; rel_len < 300; file_len < 300}
+  (dir: string dir_len, name: string name_len, rel: string rel_len, file: string file_len): $P.arg_entry = let
+  var out : $B.builder(0) = $B.create()
+  val () = $B.bput(out, dir)
+  val () = $B.bput(out, "/planted/")
+  val () = $B.bput(out, name)
+  val () = $B.bput(out, ".git/")
+  val () = $B.bput(out, rel)
+  val () = $B.bput(out, file)
+  val @(arr, k) = $B.to_arr(out)
+in @(arr, k) end
+
+(* The holes are matched by order, not by value (the review of #900): pwa's check.yml has ten holes with ten values of their own (each action
+   its commit and its comment), and the refresh from the form before e2e-waits to check-pwa.yml gives each of the new template's holes the
+   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values *)
+fn test_refresh_keeps_distinct_values_by_order (): bool = let
+  val dir = "build/pin-audit-tests/refresh-distinct"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _plant(dir, "expected")
+  val () = _fill(dir, "expected", "check.yml", "templates/check-pwa.yml", "x", "x", "7", ~2)
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/check.yml: rewritten, from the template check-pwa-before-e2e-waits.yml to the template check-pwa.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val same = run_ok("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
+    _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
+  val () = (if same then () else println! ("FAIL ", dir, ": the refreshed file is not the new template filled with the old form's ten values"))
+in refreshed && same end
+
+(* A form and a successor with not the same holes (the form before e2e-setup-shallow has four actions, check-pwa.yml five) are left as they
+   are and said, whatever a line of successors.txt says: the fifth action has no value to take *)
+fn test_refresh_leaves_a_form_with_fewer_holes (): bool = let
+  val dir = "build/pin-audit-tests/refresh-fewer-holes"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-setup-shallow.yml", "x", "x", "7", ~2)
+  val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "check-pwa-before-e2e-setup-shallow.yml check-pwa.yml\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+     ".github/workflows/check.yml: left alone, its form and its successor have not the same holes (kinds or number) in the same order",
+     "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
+
+(* Every name of successors.txt is a template file: the refresh reads the list first, and a name that is not one fails it before any file is
+   changed. The real list passes in each refresh test above (the case's templates directory is a copy of the real one, successors.txt too) *)
+fn test_refresh_fails_for_a_successor_that_is_no_template (): bool = let
+  val dir = "build/pin-audit-tests/refresh-bad-name"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _put_raw(dir, "tools/pin-audit/templates/successors.txt", "text-lint-before-pull-request.yml text-lint-nowhere.yml\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::successors.txt: text-lint-nowhere.yml is not a template file", "", "", "rewritten, from") end
+
+
+(* successors.txt that cannot be read fails the run, said: an empty list would call every file "unchanged" (the review of #900) *)
+fn test_refresh_fails_for_a_missing_successors_list (): bool = let
+  val dir = "build/pin-audit-tests/refresh-no-successors"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-pull-request.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val _ = run_ok("rm", args2(arg_text("-f"), join_text2(dir, "/tools/pin-audit/templates/successors.txt")))
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::tools/pin-audit/templates/successors.txt could not be read whole, so no file is refreshed", "", "", "unchanged, equal") end
+
+(* A file of the workflows directory that cannot be read is a failure, said, not a deleted file (the files are listed from the directory) *)
+fn test_refresh_fails_for_a_listed_file_that_cannot_be_read (): bool = let
+  val dir = "build/pin-audit-tests/refresh-unreadable"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", ".github/workflows/broken.yml/", "inner.txt", "a directory named like a workflow\n")
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 1,
+     ".github/workflows/broken.yml: failed, the file of the workflows directory could not be read", "1 files: 0 rewritten, 0 unchanged, 0 left alone, 1 failed", "", "not in the head") end
+
+(* The root is chosen by the tool: a workflows directory under a path is judged under that path, and the workflow files above it are not read *)
+fn test_refresh_judges_a_workflows_directory_under_a_path (): bool = let
+  val dir = "build/pin-audit-tests/refresh-root"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", "sub/.github/workflows/", "own.yml", "name: own\non: push\n")
+  val () = _workflow(dir, "caller", "top.yml", "name: top\non: push\n")
+in _judge_run(dir, _refresh_options_in("caller", "planted/caller.git", "sub/.github/workflows"), "GH_TOKEN=", 0,
+     ".github/workflows/own.yml: left alone, equal to no template", "1 files: 0 rewritten, 0 unchanged, 1 left alone, 0 failed", "", "top.yml") end
+
+(* A directory that is not a .github/workflows is not refreshed, said *)
+fn test_refresh_says_a_directory_that_is_no_workflows_directory (): bool = let
+  val dir = "build/pin-audit-tests/refresh-not-workflows"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _put(dir, "caller", "elsewhere/", "text-lint.yml", "name: x\n")
+in _judge_run(dir, _refresh_options_in("caller", "planted/caller.git", "elsewhere"), "GH_TOKEN=", 0,
+     "the workflows directory is not a .github/workflows, nothing is refreshed", "", "", "::error") end
+
 (* Only the changed files are judged: a file of the head that is not canonical and not in the list is not read *)
 fn test_check_unchanged_file_is_not_judged (): bool = let
   val dir = "build/pin-audit-tests/check-unchanged"
@@ -1652,5 +3287,68 @@ fn test_check_missing_changes_file_fails (): bool = let
   val () = _fresh(dir)
 in _judge_run(dir, $L.list_vt_cons(arg_text("--check"), $L.list_vt_cons(arg_text("ok"), args2(arg_text("planted/ok.git"), arg_text("absent.txt")))), "GH_TOKEN=", 1,
      "::error title=pin audit::the list of changed files could not be read", "", "", "pass") end
+
+(* #937: a program found nowhere on PATH is not started (ENOENT): run_ok says no, run_into is
+   Read_failed and run_keeping is ~1 with Read_failed, each with process's one message on standard output *)
+fn test_a_program_found_nowhere_is_not_started (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  var read : $B.builder(0) = $B.create()
+  val ran = run_ok("pin-audit-test-no-such-program", no_arguments())
+  val ended = run_into("pin-audit-test-no-such-program", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("pin-audit-test-no-such-program", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ~ran && ~is_whole(ended) && status = ~1 && ~is_whole(kept_ended) end
+
+(* #937: a program that exits is whole for run_ok and run_into, and run_keeping gives the status of a
+   failing exit with what it wrote *)
+fn test_a_program_that_exits_gives_its_status (): bool = let
+  var read : $B.builder(0) = $B.create()
+  var kept : $B.builder(0) = $B.create()
+  val ran = run_ok("true", no_arguments())
+  val ended = run_into("true", no_arguments(), read)
+  val @(status, kept_ended) = run_keeping("false", no_arguments(), kept)
+  val @(read_array, _) = $B.to_arr(read)
+  val () = $A.free<byte>(read_array)
+  val @(kept_array, _) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in ran && is_whole(ended) && status = 1 && is_whole(kept_ended) end
+
+(* #937: a failing exit keeps the standard output it wrote, with its status (run_status gives an
+   exit as an answer, its standard error dropped) *)
+fn test_a_failing_exit_keeps_its_standard_output (): bool = let
+  var kept : $B.builder(0) = $B.create()
+  val @(status, ended) = run_keeping("sh", args2(arg_text("-c"), arg_text("echo kept; echo lost >&2; exit 3")), kept)
+  val @(kept_array, kept_length) = $B.to_arr(kept)
+  val () = $A.free<byte>(kept_array)
+in status = 3 && is_whole(ended) && kept_length = 5 end
+
+(* #937: each helper that runs a program says why it did not run, with process's text. dist/debug/run_probe
+   runs each helper on a program found nowhere on PATH and, for the directory forms, on a directory
+   that is not there; its standard output is the label of each helper and the message the helper
+   printed, which is read here whole, so a helper that drops its message fails this test *)
+fn test_every_helper_says_why_it_did_not_run (): bool = let
+  var said : $B.builder(0) = $B.create()
+  val @(status, ended) = run_keeping("dist/debug/run_probe", no_arguments(), said)
+  val @(said_array, length) = $B.to_arr(said)
+  val @(frozen, view) = $A.freeze<byte>(said_array)
+  val good = status = 0 && is_whole(ended)
+  && output_has(view, length, "run_ok:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_into:\n")
+  && output_has(view, length, "run_into:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_keeping:\n")
+  && output_has(view, length, "run_keeping:\npin-audit-probe-no-such-program failed: could not be started, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\nrun_keeping_in:\n")
+  && output_has(view, length, "run_keeping_in:\ntrue failed in pin-audit-probe-no-such-directory: the directory could not be entered, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the directory exists, is a directory and may be entered\nrun_into_in:\n")
+  && output_has(view, length, "run_into_in:\ntrue failed in pin-audit-probe-no-such-directory: the directory could not be entered, errno 2 (No such file or directory)\nit wrote nothing to standard error\nnext step: check that the directory exists, is a directory and may be entered\n"): bool
+  val () = if good then () else print_range(view, 0, length)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in good end
+
+(* #937: every end of a read *)
+fn test_every_end_of_a_read (): bool =
+  is_whole(Read_whole())
+  && ~is_whole(Read_too_long())
+  && ~is_whole(Read_failed())
 
 end

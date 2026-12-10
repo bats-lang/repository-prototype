@@ -5,7 +5,9 @@
 # src/gated.bats, keyword: text-lint gated) when one of them is a trigger of it: a key or a list item of
 # the block of on:, a word of a flow list or of a single event after on:, or a word after
 # "Called on:" in a comment (a reusable workflow names the event of its callers so). The same
-# word as a permission (issues: write under permissions:) or inside a trigger's options is not one.
+# word as a permission (issues: write under permissions:) or inside a trigger's options is not one. A new
+# file (no copy on the base) is not gated (#819): the pull request's own runs of its other files
+# are its evidence.
 branch_protection_rule
 check_run
 check_suite
