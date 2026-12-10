@@ -1216,7 +1216,7 @@ fn test_every_default_branch_event_gates (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-workflow_run.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
-(* the other forms of on:, a reusable workflow that names its callers' event, and the base copy *)
+(* the other forms of on:, a reusable workflow that names its callers' event or does not (#538), and the base copy *)
 fn test_forms_of_on_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-single.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
@@ -1232,6 +1232,9 @@ fn test_forms_of_on_gate (): bool =
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-called-on.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-no-comment.diff", 1,
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_call: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-called-on-pull-request.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-on-block.diff", 1,
     "PR body: .github/workflows/check-hunk.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-gated-list.diff", 1,
@@ -1244,7 +1247,6 @@ fn test_permissions_and_words_do_not_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-permission.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-nested-word.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-comment-word.diff", 0, "")
-  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-workflow-call-plain.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-step-text.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-jobs.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-plain-permission.diff", 0, "")
