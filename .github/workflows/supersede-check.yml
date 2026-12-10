@@ -45,7 +45,7 @@ on:
         required: true
         type: string
       queue-ref:
-        description: The merge group's head_ref, gh-readonly-queue/<base>/pr-<N>-<sha>.
+        description: The merge group's head_ref as the event gives it, refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha> (the branch alone, without refs/heads/, is taken too).
         required: true
         type: string
       group-sha:

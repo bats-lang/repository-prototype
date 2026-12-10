@@ -529,7 +529,7 @@ fn test_a_ref_that_is_not_a_queue_ref_stops (): bool = let
   val ready = _fresh(dir, "-", "-")
 in
   ready && _judge(dir, _arguments("main", GROUP_SHA), 1, true,
-    "supersede: main is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
+    "supersede: main is not a merge-queue ref (refs/heads/gh-readonly-queue/<base>/pr-<number>-<40 hex>, or the branch alone): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
 end
 
 (* Three arguments, or five, are not taken *)

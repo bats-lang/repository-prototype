@@ -3,7 +3,8 @@
    bats-lang/quire#729). Keyword: supersede.
 
    supersede REPOSITORY WORKFLOW QUEUE_REF GROUP_SHA is run when the merge queue requests the
-   group whose ref is QUEUE_REF (gh-readonly-queue/<base>/pr-<N>-<40 hex>) and whose head is
+   group whose ref is QUEUE_REF (refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>, the branch
+   alone taken too) and whose head is
    GROUP_SHA: the merge_group event's head_ref and head_sha. With gh it lists the runs of
    WORKFLOW of event merge_group that are queued, then those in progress (100 of each), and
    cancels a run when all of these hold: it is queued or in progress; its head branch is a
@@ -250,7 +251,9 @@ in $A.free<byte>(digits) end
 
 (* text[start, stop) parsed as a head branch: Queue_ref of its pull request when it is
    gh-readonly-queue/<base>/pr-<N>-<sha>, with a base of at least one byte, N of one to nine
-   digits and the sha of 40 lowercase hexadecimal digits; else Not_a_queue_ref *)
+   digits and the sha of 40 lowercase hexadecimal digits, or that branch after refs/heads/ (the
+   merge_group event's head_ref is the full ref, gh run list's headBranch the branch, #1004);
+   else Not_a_queue_ref *)
 #pub fn parse_queue_ref {l:agz}{c:pos}{stop:nat | stop <= c}{start:nat | start <= stop}
   (text: !$A.arr(byte, l, c), start: int start, stop: int stop): queue_ref
 
@@ -280,10 +283,17 @@ fn _queue_ref_after_base {l:agz}{c:pos}{stop:nat | stop <= c}{base_start:nat | b
        | ~No_place() => Not_a_queue_ref()
        | ~Place_at(number_start) => _queue_ref_from(text, stop, number_start))
 
-implement parse_queue_ref (text, start, stop) =
-  case+ literal_at(text, stop, start, "gh-readonly-queue/") of
+(* The queue ref of text[branch_start, stop), the branch without refs/heads/ *)
+fn _queue_ref_of_branch {l:agz}{c:pos}{stop:nat | stop <= c}{branch_start:nat | branch_start <= stop}
+  (text: !$A.arr(byte, l, c), stop: int stop, branch_start: int branch_start): queue_ref =
+  case+ literal_at(text, stop, branch_start, "gh-readonly-queue/") of
   | ~No_place() => Not_a_queue_ref()
   | ~Place_at(base_start) => _queue_ref_after_base(text, stop, base_start)
+
+implement parse_queue_ref (text, start, stop) =
+  case+ literal_at(text, stop, start, "refs/heads/") of
+  | ~No_place() => _queue_ref_of_branch(text, stop, start)
+  | ~Place_at(branch_start) => _queue_ref_of_branch(text, stop, branch_start)
 
 (* ============================================================
    The listing
@@ -732,7 +742,7 @@ in
              | ~Not_a_queue_ref() => let
                  val () = print! ("supersede: ")
                  val () = print_text(args, workflow_end + 1, ref_end)
-                 val () = println! (" is not a merge-queue ref (gh-readonly-queue/<base>/pr-<number>-<40 hex>): nothing is cancelled")
+                 val () = println! (" is not a merge-queue ref (refs/heads/gh-readonly-queue/<base>/pr-<number>-<40 hex>, or the branch alone): nothing is cancelled")
                  val () = println! ("next step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF")
                in 1 end)
         end
