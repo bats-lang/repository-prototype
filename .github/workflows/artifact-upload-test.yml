@@ -45,7 +45,7 @@ jobs:
       - name: The output is the name itself
         env:
           OUTPUT: ${{ steps.plain.outputs.name }}
-        run: '[ "$OUTPUT" = "$PLAIN" ] || { echo "::error::the output name is $OUTPUT, not $PLAIN"; exit 1; }'
+        run: test "$OUTPUT" = "$PLAIN"
 
       - name: Download the artifact the output names
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -53,8 +53,11 @@ jobs:
           name: ${{ steps.plain.outputs.name }}
           path: ${{ runner.temp }}/plain
 
-      - name: The download holds the files uploaded
-        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/plain/artifact-upload" && diff -r .github/actions/check-aggregate "$RUNNER_TEMP/plain/check-aggregate"
+      - name: The download holds the files uploaded, the action's own
+        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/plain/artifact-upload"
+
+      - name: The download holds the files uploaded, check-aggregate's
+        run: diff -r .github/actions/check-aggregate "$RUNNER_TEMP/plain/check-aggregate"
 
       # A name the job took first, with other files: the action's first upload gets 409
       - name: Take the name first
@@ -80,7 +83,7 @@ jobs:
       - name: The output is the second name
         env:
           OUTPUT: ${{ steps.taken.outputs.name }}
-        run: '[ "$OUTPUT" = "$TAKEN-second" ] || { echo "::error::the output name is $OUTPUT, not $TAKEN-second"; exit 1; }'
+        run: test "$OUTPUT" = "$TAKEN-second"
 
       - name: Download the second artifact the output names
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -88,8 +91,11 @@ jobs:
           name: ${{ steps.taken.outputs.name }}
           path: ${{ runner.temp }}/taken
 
-      - name: The second artifact holds the files uploaded
-        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/taken/artifact-upload" && diff -r .github/actions/check-aggregate "$RUNNER_TEMP/taken/check-aggregate"
+      - name: The second artifact holds the files uploaded, the action's own
+        run: diff -r .github/actions/artifact-upload "$RUNNER_TEMP/taken/artifact-upload"
+
+      - name: The second artifact holds the files uploaded, check-aggregate's
+        run: diff -r .github/actions/check-aggregate "$RUNNER_TEMP/taken/check-aggregate"
 
       # Both names taken first: the second upload fails, and so does the action
       - name: Take the third name first
@@ -122,4 +128,4 @@ jobs:
       - name: The action failed
         env:
           OUTCOME: ${{ steps.both-taken.outcome }}
-        run: '[ "$OUTCOME" = failure ] || { echo "::error::the action ended $OUTCOME, not failure, though both names were taken"; exit 1; }'
+        run: test "$OUTCOME" = failure
