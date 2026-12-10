@@ -1,16 +1,16 @@
-(* verify_tests -- the tests of scripts/verify-archives.sh (bats-lang/
-   repository-prototype#396), run by `bats test` in tests/verify-archives
-   after `bats build`. Keyword: verify-archives tests.
+(* verify_tests -- the tests of the verify_archives program (bats-lang/repository-prototype#396,
+   #1056), run by `bats test` in tools/verify-archives after `bats build`. Keyword: verify-archives
+   tests.
 
    Each case plants a git repository under build/verify-tests/<case>/repo
    with `git init`: a base commit holding the archive pkg/old_1.bats (a real
    zip, made with `zip`, and its sidecar), then the change under test as a
-   second commit. It runs the script there as `sh <script> HEAD~1`, with a
+   second commit. It runs the program there as `verify_archives HEAD~1`, with a
    stand-in `bats` first on PATH (the package's own bats_stand_in binary,
-   copied as bin/bats; its rules are in its source). The script's exit
+   copied as bin/bats; its rules are in its source). The program's exit
    status and output are what is judged; every case prints its output, so
-   the run is its own evidence. The script is scripts/verify-archives.sh, or
-   the file named by the environment variable VERIFY_ARCHIVES_SCRIPT. *)
+   the run is its own evidence. The program is dist/debug/verify_archives of
+   this package, built by `bats build` before the tests run. *)
 
 #include "share/atspre_staload.hats"
 
@@ -140,22 +140,15 @@ fn _base {dir_len:nat | dir_len < 200} (dir: string dir_len): void = let
 in () end
 
 (* ============================================================
-   Running the script
+   Running the program
    ============================================================ *)
 
-(* The script named by the environment, as an argument *)
-fn _override_argument {l:agz}{k:nat | k <= 8192} (view: !$A.borrow(byte, l, 8192), length: int k): $P.arg_entry = let
-  var out : $B.builder(0) = $B.create()
-  val () = put_range(view, 0, length, out)
-  val @(array, kept) = $B.to_arr(out)
-in @(array, kept) end
-
-(* scripts/verify-archives.sh of this checkout (the current directory is
-   tests/verify-archives), as an argument *)
-fn _default_argument {l:agz}{k:nat | k <= 4096} (cwd_view: !$A.borrow(byte, l, 4096), cwd_len: int k): $P.arg_entry = let
+(* dist/debug/verify_archives of this package (the current directory is
+   tools/verify-archives), as an argument *)
+fn _program_argument {l:agz}{k:nat | k <= 4096} (cwd_view: !$A.borrow(byte, l, 4096), cwd_len: int k): $P.arg_entry = let
   var out : $B.builder(0) = $B.create()
   val () = put_range(cwd_view, 0, cwd_len, out)
-  val () = $B.bput(out, "/../../scripts/verify-archives.sh")
+  val () = $B.bput(out, "/dist/debug/verify_archives")
   val @(array, kept) = $B.to_arr(out)
 in @(array, kept) end
 
@@ -168,22 +161,16 @@ fn _variable {name_len:nat | name_len < 100} {l:agz} (name: string name_len, buf
   val () = $A.free<byte>(name_array)
 in length end
 
-(* The script on the case's repository with the stand-in bats first on PATH:
-   its exit status, its output (standard output; the errors of the script
-   are sent to it by `2>&1` in the call) in out *)
-fn _script {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder(0) >> $B.builder_v): @(int, read_end) = let
+(* The program on the case's repository with the stand-in bats first on PATH:
+   its exit status, its output (standard output) in out *)
+fn _program {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder(0) >> $B.builder_v): @(int, read_end) = let
   val cwd = $A.alloc<byte>(4096)
   val cwd_len = cwd_length(cwd)
   val @(cwd_frozen, cwd_view) = $A.freeze<byte>(cwd)
   val old_path = $A.alloc<byte>(8192)
   val old_path_len = _variable("PATH", old_path)
   val @(old_frozen, old_view) = $A.freeze<byte>(old_path)
-  val override = $A.alloc<byte>(8192)
-  val override_len = _variable("VERIFY_ARCHIVES_SCRIPT", override)
-  val @(override_frozen, override_view) = $A.freeze<byte>(override)
-  val script_argument =
-    (if override_len > 0 then _override_argument(override_view, override_len)
-     else _default_argument(cwd_view, cwd_len)): $P.arg_entry
+  val program_argument = _program_argument(cwd_view, cwd_len)
   var path_entry : $B.builder(0) = $B.create()
   val () = $B.bput(path_entry, "PATH=")
   val () = put_range(cwd_view, 0, cwd_len, path_entry)
@@ -197,22 +184,20 @@ fn _script {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder(
   val () = $B.bput(repository, "/repo")
   val result = run_keeping_in(repository, "env",
     $L.list_vt_cons(@(path_entry_array, path_entry_len),
-      $L.list_vt_cons(arg_text("sh"), args3(script_argument, arg_text("HEAD~1"), arg_text("--")))), out)
-  val () = $A.drop<byte>(override_frozen, override_view)
-  val () = $A.free<byte>($A.thaw<byte>(override_frozen))
+      args2(program_argument, arg_text("HEAD~1"))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
   val () = $A.free<byte>($A.thaw<byte>(cwd_frozen))
 in result end
 
-(* Runs the script on the case and judges it: the exit status is want, the
+(* Runs the program on the case and judges it: the exit status is want, the
    output holds the three texts and lacks the last. The output is printed
    for every case; a failing case says what was wanted. *)
 fn _judge {dir_len,first_len,second_len,third_len,absent_len:nat | dir_len < 200}
   (dir: string dir_len, want: int, first: string first_len, second: string second_len, third: string third_len, absent: string absent_len): bool = let
   var out : $B.builder(0) = $B.create()
-  val @(status, ended) = _script(dir, out)
+  val @(status, ended) = _program(dir, out)
   val @(output_array, output_len) = $B.to_arr(out)
   val @(output_frozen, output_view) = $A.freeze<byte>(output_array)
   val whole = (case+ ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
@@ -296,6 +281,18 @@ fn test_namespace_matching_sidecar_passes (): bool = let
   val () = _sidecar(dir, "wasm.bats-packages.dev/bridge", "new_2.bats", true)
   val () = _commit(dir, "change")
 in _judge(dir, 0, "ok   wasm.bats-packages.dev/bridge/new_2.bats", "", "", "FAIL") end
+
+(* An added archive whose package fails bats check against the repository as
+   the change leaves it fails: the change adds it with the file depends and
+   adds BROKEN, so the stand-in's check fails for it *)
+fn test_added_archive_failing_check_fails (): bool = let
+  val dir = "build/verify-tests/added-failing-check"
+  val () = _base(dir)
+  val () = _zip(dir, "other", "new_1.bats", true)
+  val () = _sidecar(dir, "other", "new_1.bats", true)
+  val () = _text(dir, ".", "BROKEN", "the repository now breaks its dependents\n")
+  val () = _commit(dir, "change")
+in _judge(dir, 1, "FAIL: other/new_1.bats does not pass bats check against this repository", "BROKEN exists", "", "ok   other/new_1.bats") end
 
 (* A published archive that is modified fails *)
 fn test_modified_archive_fails (): bool = let
