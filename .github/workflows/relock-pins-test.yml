@@ -80,8 +80,10 @@
 # The previous relock (#545, area: relock hold): `hold` runs the workflow with
 # the open pull request relock-scratch#29 (branch relock-hold/2026-10-01) in
 # its prefix, `hold-none` with a prefix no open pull request has, and
-# `hold-check` requires the first to be held (output held 29, nothing
-# relocked) and the second to relock as before.
+# `hold-check` requires the first to be held (output held 29) and refreshed
+# (repository-prototype#1032, quire#1409: the relock is made against the newest
+# pins, and its output branch is the held pull request's own branch, not today's)
+# and the second to relock as before on a branch of the day.
 # One resolution for each repository (#494, area: relock heads): `skew` runs the
 # program between the pin-moves markers of relock-pins.yml on
 # tests/relock-pins/skew with a git whose main moves at every ls-remote, two
@@ -825,20 +827,28 @@ jobs:
       HELD: ${{ needs.hold.outputs.held }}
       HELD_CHANGED: ${{ needs.hold.outputs.changed }}
       HELD_PATCH: ${{ needs.hold.outputs.patch }}
+      HELD_BRANCH: ${{ needs.hold.outputs.branch }}
       NONE_HELD: ${{ needs.hold-none.outputs.held }}
       NONE_CHANGED: ${{ needs.hold-none.outputs.changed }}
       NONE_PATCH: ${{ needs.hold-none.outputs.patch }}
+      NONE_BRANCH: ${{ needs.hold-none.outputs.branch }}
     steps:
-      - name: The open pull request holds the relock back, and none lets it go on
+      - name: The open pull request is refreshed, and none lets the relock go on to a branch of the day
         run: |
           set -eu
           [ "$HELD" = 29 ] || { echo "::error::held is '$HELD', expected 29 (relock-scratch#29, from relock-hold/2026-10-01)"; exit 1; }
-          [ -z "$HELD_CHANGED" ] && [ -z "$HELD_PATCH" ] \
-            || { echo "::error::a held run relocked (changed='$HELD_CHANGED', patch of ${#HELD_PATCH} characters)"; exit 1; }
+          [ "$HELD_CHANGED" = yes ] && [ -n "$HELD_PATCH" ] \
+            || { echo "::error::a held run did not refresh the open relock (changed='$HELD_CHANGED', patch of ${#HELD_PATCH} characters)"; exit 1; }
+          [ "$HELD_BRANCH" = relock-hold/2026-10-01 ] \
+            || { echo "::error::the held run's branch is '$HELD_BRANCH', expected the open pull request's relock-hold/2026-10-01"; exit 1; }
           [ -z "$NONE_HELD" ] || { echo "::error::held is '$NONE_HELD' with no open pull request of that prefix"; exit 1; }
           [ "$NONE_CHANGED" = yes ] && [ -n "$NONE_PATCH" ] \
             || { echo "::error::the run with no previous relock did not relock (changed='$NONE_CHANGED')"; exit 1; }
-          echo "held by relock-scratch#29, nothing relocked; with none open the relock went on (changed=yes)"
+          case $NONE_BRANCH in
+            relock-hold-none/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+            *) echo "::error::the run with no previous relock has branch '$NONE_BRANCH', expected relock-hold-none/<today>"; exit 1 ;;
+          esac
+          echo "held by relock-scratch#29 and refreshed on its branch $HELD_BRANCH; with none open the relock went on to $NONE_BRANCH"
 
   regenerate-check:
     needs: regenerate
