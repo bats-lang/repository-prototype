@@ -33,7 +33,7 @@ jobs:
       # (check.yml, "Verify bootstrap/c matches sources")
       regenerate: |
         bats build --repository "$BATS_REPOSITORY"
-        scripts/bootstrap-c.sh dist/debug/bats "$BATS_REPOSITORY"
+        dist/debug/bats _bootstrap "$BATS_REPOSITORY"
       regenerate-paths: |
         bootstrap/c
       workflow-pins: |
