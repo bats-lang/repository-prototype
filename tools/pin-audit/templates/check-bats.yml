@@ -209,10 +209,10 @@ jobs:
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen
+          dist/debug/bats _bootstrap ~/repository /tmp/regen
           if ! diff -r bootstrap/c /tmp/regen > /tmp/bootstrap.diff; then
             head -50 /tmp/bootstrap.diff
-            echo "::error::bootstrap/c is stale. Run: scripts/bootstrap-c.sh dist/debug/bats <repository> and commit bootstrap/c"
+            echo "::error::bootstrap/c is stale. Run: bats _bootstrap <repository> and commit bootstrap/c"
             exit 1
           fi
 
@@ -234,7 +234,7 @@ jobs:
           cp dist/debug/bats ~/stage2/bats
           rm -rf build dist
           ~/stage2/bats build --repository ~/repository
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen2
+          dist/debug/bats _bootstrap ~/repository /tmp/regen2
           diff -r bootstrap/c /tmp/regen2
 
       - name: Upload the temp directories of failed test scripts

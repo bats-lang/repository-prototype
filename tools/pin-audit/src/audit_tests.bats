@@ -628,6 +628,29 @@ fn test_quire_pinned_workflows_pass_with_any_pins (): bool = let
   val () = _names(dir, "after\nbefore\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire.yml", ".github/workflows/deploy.yml: pass, equal to the template deploy-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", "::error") end
 
+(* This repository's check-aggregate-test.yml (repository-prototype#796) is a template, not an allowlisted hash: its four checkout pins move. It passes with two different sets of pins *)
+fn test_check_aggregate_test_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/check-aggregate-test"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "0123456789abcdef0123456789abcdef01234567", "v4.5.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/check-aggregate-test.yml: pass, equal to the template check-aggregate-test.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: check-aggregate-test.yml with one byte of a non-pin line changed (offset 10 of the template, inside the header comment) is not canonical *)
+fn test_check_aggregate_test_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/check-aggregate-test-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check-aggregate-test.yml", "templates/check-aggregate-test.yml", "89abcdef0123456789abcdef0123456789abcdef", "v4.4.0", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check-aggregate-test.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* This repository's relock-pins.yml (repository-prototype#794), the shared relock workflow, is a template, not an allowlisted hash: the eight third-party and bats `uses:` pins in it move at every relock. It passes with two different sets of pins *)
 fn test_relock_pins_passes_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/relock-pins"
@@ -1992,6 +2015,29 @@ fn test_bats_check_before_patsopt_cache_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of bats's check.yml (repository-prototype#784: the seed steps call `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name *)
+fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-bootstrap-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-bootstrap-command.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the form before `bats _bootstrap`: one byte changed inside `check` is not canonical *)
+fn test_bats_check_before_bootstrap_command_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-bootstrap-old-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* pwa's screen-readers.yml and screen-readers-scratch.yml (repository-prototype#801, pwa#229) are templates: the reusable workflow passes with two different sets of action pins, and the scratch caller, which has no pin, passes as it is *)
 fn test_pwa_screen_readers_pass_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/pwa-screen-readers"
@@ -2310,6 +2356,19 @@ fn test_regenerating_relock_check_aggregate_line_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* The new form of the compiler's relock caller (repository-prototype#785: regenerate calls `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name *)
+fn test_regenerating_relock_bootstrap_command_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/regenerate-bootstrap-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "relock.yml", "templates/relock-regenerate.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "41", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "relock.yml", "templates/relock-regenerate-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "41", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-regenerate.yml", ".github/workflows/relock.yml: pass, equal to the template relock-regenerate-before-bootstrap-command.yml", "0 not canonical", "::error") end
 
 (* A canonical file with one byte changed fails *)
 fn test_one_byte_changed_fails (): bool = let
@@ -2769,7 +2828,7 @@ fn test_text_lint_on_pull_request_passes (): bool = let
   val dir = "build/pin-audit-tests/text-lint-pull-request"
   val () = _fresh(dir)
   val () = _plant(dir, "withlint")
-  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\n# It runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since\n# 2026-12-02 (bats-lang/repository-prototype#879). A fork's pull request has a read-only token there; the\n# permissions key raises a Dependabot run's, and this call sets its status (bats-lang/relock-scratch#104).\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
+  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
   val () = _commit(dir, "withlint")
   val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
 in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml", "::error") end
@@ -3158,6 +3217,28 @@ fn test_refresh_rewrites_text_lint_before_dependabot_token (): bool = let
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-dependabot-token.yml with its holes filled", "1 passed by a template", "", "::error")
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-dependabot-token.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in before && refreshed && checked end
+
+(* text-lint.yml with the three comment lines about pull_request (bats-lang/repository-prototype#1015): the template's header is five
+   lines, the most quire's workflow-comment lint allows (bats-lang/quire#728), so the three lines are in the old form only *)
+fn test_text_lint_template_header_is_five_lines (): bool =
+  _file_judge("templates", "text-lint.yml", "(a reusable workflow cannot read its own).\nname: text-lint\n", "# It runs on pull_request, not pull_request_target")
+  && _file_judge("templates", "text-lint-before-header-cut.yml", "# It runs on pull_request, not pull_request_target", "@@NOTHING@@")
+
+(* ... and a caller that has the eight-line header passes for one cycle as the old form, then the relock rewrites it to the template, which --check passes *)
+fn test_refresh_rewrites_text_lint_before_header_cut (): bool = let
+  val dir = "build/pin-audit-tests/refresh-header-cut"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-header-cut.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val before = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-header-cut.yml with its holes filled", "1 passed by a template", "", "::error")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-header-cut.yml to the template text-lint.yml",
     "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
   val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
