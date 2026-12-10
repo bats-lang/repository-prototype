@@ -3180,6 +3180,20 @@ fn test_check_template_equal_passes (): bool = let
 in _judge_run(dir, _check_options("ok", "planted/ok.git"), "GH_TOKEN=", 0,
      ".github/workflows/check.yml: pass, equal to the template check.yml with its holes filled", "1 passed by a template", "", "::error") end
 
+(* #1043: quire main's check.yml (a copy of it at quire 3904ec1, cases/quire-main-check.yml) passes with this
+   repository's own allowlist, by its template alone: were it also listed by hash, it would be refused (exactly one may hold) *)
+fn test_check_quire_main_check_passes_with_the_allowlist (): bool = let
+  val dir = "build/pin-audit-tests/check-quire-main"
+  val () = _fresh(dir)
+  val _ = run_ok("cp", args2(arg_text("allowlist.txt"), join_text2(dir, "/tools/pin-audit/allowlist.txt")))
+  val () = _plant(dir, "quire")
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), join_text2(dir, "/planted/quire.git/.github/workflows")))
+  val _ = run_ok("cp", args2(arg_text("cases/quire-main-check.yml"), join_text2(dir, "/planted/quire.git/.github/workflows/check.yml")))
+  val () = _changes(dir, ".github/workflows/check.yml\n")
+in _judge_run(dir, _check_options("quire", "planted/quire.git"), "GH_TOKEN=", 0,
+     ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml with its holes filled",
+     "0 passed by an allowlisted hash, 1 passed by a template, 0 not canonical", "", "::error") end
+
 (* ... the same file with one byte changed is refused *)
 fn test_check_template_one_byte_changed_is_refused (): bool = let
   val dir = "build/pin-audit-tests/check-template-changed"
