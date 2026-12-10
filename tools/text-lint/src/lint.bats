@@ -10,7 +10,8 @@
      head         a line "Head: <commit SHA>" is there, and the last one is the head
      evidence     an Evidence heading, and a fenced block that starts with "$ <command>"
      expand       every fenced block of the Evidence is one pitboss expand wrote, and its
-                  command is a row of the Plan or the Execution (#1003)
+                  command is a row of the Plan or the Execution; the Evidence has a block; a
+                  block elsewhere that starts with "$ " is one pitboss expand wrote (#1003)
      a footer is not checked (#615), and a session URL is ignored by every check (#559)
      phrases      none of the phrases of the phrases file (pattern.bats) is in the body
 
@@ -274,8 +275,11 @@ fun _count_lf {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit
    The white space taken off is ASCII's and 28 to 31, where Python's str.rstrip takes Unicode's
    too: a block whose output ends in a Unicode space is refused, a red to read, not a pass.
    The section runs from an Evidence heading to the next line that starts with "## "; a line inside
-   a fenced block ends no section. The check reads the body as written, not the scrubbed copy:
-   the digest is of the bytes pitboss wrote. *)
+   a fenced block ends no section. An Evidence section with no fenced block is a finding of its
+   own, and so is a block outside the Evidence that starts with "$ " (a command typed as evidence
+   anywhere) or names pitboss-expand, when it is not one pitboss expand wrote; a block outside the
+   Evidence that is neither (a fragment of code, a template) is not judged. The check reads the
+   body as written, not the scrubbed copy: the digest is of the bytes pitboss wrote. *)
 
 (* The end of the run of the byte wanted that starts at i *)
 fun _run_of {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
@@ -476,10 +480,12 @@ in
   end
 end
 
-fn _expand_finding (out: !$B.sized_rope, line: int, fault: int): void = let
+fn _expand_finding (out: !$B.sized_rope, line: int, fault: int, in_evidence: bool): void = let
   val () = $B.sized_rope_bput(out, "PR body:")
   val () = put_number(out, line)
-  val () = $B.sized_rope_bput(out, ": Evidence block not produced by `pitboss expand <template>`: ")
+  val () =
+    if in_evidence then $B.sized_rope_bput(out, ": Evidence block not produced by `pitboss expand <template>`: ")
+    else $B.sized_rope_bput(out, ": a $ block not produced by `pitboss expand <template>`: ")
   val () =
     if fault = 1 then $B.sized_rope_bput(out, "its fence does not open with pitboss-expand sha256=<16 hex digits>")
     else if fault = 2 then $B.sized_rope_bput(out, "it does not end with a fence of the backticks it opens with")
@@ -488,14 +494,32 @@ fn _expand_finding (out: !$B.sized_rope, line: int, fault: int): void = let
     else $B.sized_rope_bput(out, "its $ line is not the command of a row of the Plan or the Execution")
 in $B.sized_rope_bput(out, " (expand)\n") end
 
-(* expand: the findings of the lines from start (line is its number, evidence whether it is in
-   the Evidence section), one for each fenced block of the Evidence that pitboss expand did not
-   write *)
+(* The finding of an Evidence section that ends with no fenced block (heading is the line of its
+   heading): 1 when evidence and no block, else 0 *)
+fn _empty_evidence (out: !$B.sized_rope, evidence: bool, heading: int, blocks: int): int =
+  if ~evidence then 0
+  else if blocks > 0 then 0
+  else let
+    val () = $B.sized_rope_bput(out, "PR body:")
+    val () = put_number(out, heading)
+    val () = $B.sized_rope_bput(out, ": the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
+  in 1 end
+
+(* Whether a block outside the Evidence is judged: its fault is one, and it is a block of a command
+   (it starts with "$ ") or its fence names pitboss-expand (every fault but the first) *)
+fn _judged_outside (fault: int, dollar: bool): bool =
+  if fault <= 0 then false else if fault = 1 then dollar else true
+
+(* expand: the findings of the lines from start (line is its number; evidence whether it is in the
+   Evidence section, heading the line of that section's heading and blocks how many fenced blocks
+   it has had so far): one for each fenced block of the Evidence that pitboss expand did not write,
+   one for each Evidence section that ends with no fenced block, and one for each block elsewhere
+   that starts with "$ " or names pitboss-expand and is not one pitboss expand wrote *)
 fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
   {start:nat | start <= limit} .<limit - start>.
   (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, line: int,
-   evidence: bool, out: !$B.sized_rope): int =
-  if start >= limit then 0
+   evidence: bool, heading: int, blocks: int, out: !$B.sized_rope): int =
+  if start >= limit then _empty_evidence(out, evidence, heading, blocks)
   else let
     val raw = find_byte(bytes, limit, start, 10)
     val stop = _trim_cr(bytes, start, raw)
@@ -505,29 +529,35 @@ fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
     val width = (if ticks >= 3 then ticks else if tildes >= 3 then tildes else 0): int
   in
     if width <= 0 then let
-      val here_evidence =
-        (if _is_heading(bytes, stop, start) then true
-         else if _starts(bytes, stop, start, "## ", false) then false
-         else evidence): bool
+      val is_heading = _is_heading(bytes, stop, start)
+      val opens = (if evidence then false else is_heading): bool
+      val closes = (if is_heading then false else _starts(bytes, stop, start, "## ", false)): bool
+      val ended = (if closes then _empty_evidence(out, evidence, heading, blocks) else 0): int
+      val here_evidence = (if opens then true else if closes then false else evidence): bool
+      val here_heading = (if opens then line else heading): int
+      val here_blocks = (if opens then 0 else blocks): int
     in
-      if raw >= limit then 0
-      else _expand_findings(bytes, limit, raw + 1, line + 1, here_evidence, out)
+      if raw >= limit then ended + _empty_evidence(out, here_evidence, here_heading, here_blocks)
+      else ended + _expand_findings(bytes, limit, raw + 1, line + 1, here_evidence, here_heading,
+        here_blocks, out)
     end
-    else if raw >= limit then
-      (if evidence then let
-         val () = _expand_finding(out, line, _block_fault(bytes, limit, start, stop, limit, limit))
-       in 1 end
-       else 0)
+    else if raw >= limit then let
+      val fault = _block_fault(bytes, limit, start, stop, limit, limit)
+      val judged = (if evidence then fault > 0 else _judged_outside(fault, false)): bool
+      val () = if judged then _expand_finding(out, line, fault, evidence) else ()
+    in if judged then 1 else 0 end
     else let
       val close = _closing(bytes, limit, raw + 1, c, width)
-      val fault = (if evidence then _block_fault(bytes, limit, start, stop, raw + 1, close) else 0): int
-      val () = if fault > 0 then _expand_finding(out, line, fault) else ()
-      val here = (if fault > 0 then 1 else 0): int
+      val fault = _block_fault(bytes, limit, start, stop, raw + 1, close)
+      val dollar = (if raw + 3 <= close then _starts(bytes, close, raw + 1, "$ ", false) else false): bool
+      val judged = (if evidence then fault > 0 else _judged_outside(fault, dollar)): bool
+      val () = if judged then _expand_finding(out, line, fault, evidence) else ()
+      val here = (if judged then 1 else 0): int
       val close_raw = find_byte(bytes, limit, close, 10)
     in
       if close_raw >= limit then here
       else here + _expand_findings(bytes, limit, close_raw + 1,
-        line + _count_lf(bytes, close_raw + 1, start, 0), evidence, out)
+        line + _count_lf(bytes, close_raw + 1, start, 0), evidence, heading, blocks + 1, out)
     end
   end
 
@@ -692,7 +722,7 @@ fn _lint_clean {bl,rl,hl,pl:agz}{bn,rn,hn,pn:pos}{len:nat | len <= bn}{raw_len:n
     else if evidence = 1 then
     $B.sized_rope_bput(out, "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
     else ()
-  val expand_count = _expand_findings(raw, raw_len, 0, 1, false, out)
+  val expand_count = _expand_findings(raw, raw_len, 0, 1, false, 0, 0, out)
   val phrase_count = _phrases(body, len, phrases, phrases_len, 0, 1, out)
 in
   let

@@ -849,8 +849,8 @@ fn test_head_line_is_there_and_is_the_head (): bool =
 fn test_evidence_has_a_heading_and_a_command_block (): bool =
   _fixture_is("tests/bodies/fail-no-evidence.md", _head(), _test_phrases(), 1,
     "PR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
-  && _fixture_is("tests/bodies/fail-no-command-block.md", _head(), _test_phrases(), 1,
-    "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
+  && _fixture_is("tests/bodies/fail-no-command-block.md", _head(), _test_phrases(), 2,
+    "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:5: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
 
 (* expand (#1003): an Evidence block typed by hand, not made by pitboss expand, is refused, and
    the finding names pitboss expand *)
