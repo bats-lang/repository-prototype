@@ -1694,6 +1694,38 @@ fn test_quire_check_no_playwright_minimum_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml once the Android smoke test's shared book is a committed test input copied into place, not made by
+   e2e/make-smoke-share.js (bats-lang/quire#1343). The form of quire's main (check-quire-no-playwright-minimum.yml)
+   runs the program, kept for one cycle and removed by an entry of bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_smoke_share_committed_is_copied (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-smoke-share-committed.yml", "- name: Copy the book to share\n        run: cp e2e/smoke-share.epub dist/android/smoke-share.epub\n", "make-smoke-share.js")
+  val old_form = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "- name: Make the book to share\n        run: node e2e/make-smoke-share.js dist/android/smoke-share.epub\n", "cp e2e/smoke-share.epub")
+in new_form && old_form end
+
+(* Quire#1343's form and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_smoke_share_committed_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-committed-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "committed")
+  val () = _fill(dir, "committed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-minimum")
+  val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "committed")
+  val () = _commit(dir, "no-minimum")
+  val () = _names(dir, "committed\nno-minimum\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-committed.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1343: one byte of the new step changed (offset 14738, the `c` of `cp` in its run line,
+   template line 305) is not canonical *)
+fn test_quire_check_smoke_share_committed_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-committed-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 14738)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
