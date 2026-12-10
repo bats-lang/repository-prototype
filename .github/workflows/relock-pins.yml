@@ -148,7 +148,10 @@
 # `.gitmodules` or `.gitattributes`, at any depth.
 #
 # The npm dependencies (#415, area: repin npm, piece 6 of 7 of #392): each
-# directory holding a `package.json` and a `pnpm-lock.yaml` (found with `find`,
+# directory holding a `package.json` and a `pnpm-lock.yaml` (or, #771, a
+# `package-lock.json`, whose project is the directory itself: `npm outdated --json`
+# gives `wanted`, the newest in the range, and `current` is read from the lock,
+# `npm install --package-lock-only --ignore-scripts` writes the moves) (found with `find`,
 # `node_modules` and `.git` left out, `npm-ignore` directories left out) is
 # moved within the ranges of its dependencies, never to a new major. The
 # repository's pinned pnpm (`packageManager`, run through Node's corepack,
@@ -162,10 +165,10 @@
 # --lockfile-only --ignore-scripts` on exactly those lines regenerates the lock
 # (no `--latest`, so a major is never taken; no install, so no script of the
 # repository or of a package runs). The moved `package.json` and
-# `pnpm-lock.yaml` are in the relock patch, the records are the section
+# lock are in the relock patch, the records are the section
 # `### npm` of the pull request body (a newer major is `major, not moved`), and
-# a repository with no `pnpm-lock.yaml` is untouched. A directory whose
-# package.json has no `packageManager` of pnpm fails the run. `npm-now` (whole
+# a repository with neither lock is untouched. A directory whose
+# package.json has no `packageManager` of pnpm (with a pnpm-lock.yaml) fails the run. `npm-now` (whole
 # seconds) replaces the clock for a test and `npm-ignore` (directories, one
 # per line) leaves fixtures out; both default to off. The step runs in the
 # `relock` job, which has no RELOCK_TOKEN: a lock needs none.
@@ -897,43 +900,53 @@ jobs:
           printf '%s\n' "$NPM_IGNORE" > "$work/ignored"
           # area: relock own repository (repository-prototype#452): the fixtures of this workflow's own tests are not projects of the repository that hosts it
           if [ "$GITHUB_REPOSITORY" = "$HOSTING_REPOSITORY" ]; then echo tests/relock-pins >> "$work/ignored"; fi
-          find . -name pnpm-lock.yaml -not -path '*/node_modules/*' -not -path './.git/*' | LC_ALL=C sort > "$work/locks"
+          find . \( -name pnpm-lock.yaml -o -name package-lock.json \) -not -path '*/node_modules/*' -not -path './.git/*' | LC_ALL=C sort > "$work/locks"
           count=0
           while IFS= read -r lock; do
-            dir=${lock%/pnpm-lock.yaml}
+            dir=${lock%/*}
             case "$dir" in
-              *[!A-Za-z0-9._/-]*) echo "::error::a directory with a pnpm-lock.yaml has a name that is refused: $dir"; exit 1 ;;
+              *[!A-Za-z0-9._/-]*) echo "::error::a directory with a lockfile has a name that is refused: $dir"; exit 1 ;;
             esac
             [ -f "$dir/package.json" ] || continue
+            # area: repin npm (#771): a package-lock.json is npm's; a directory that also has a pnpm-lock.yaml is pnpm's
+            case "$lock" in */package-lock.json) if [ -f "$dir/pnpm-lock.yaml" ]; then continue; fi; manager=npm ;; *) manager=pnpm ;; esac
             skip=no
             while IFS= read -r ignored; do
               [ -n "$ignored" ] || continue
               case "$dir" in "./$ignored"|"./$ignored"/*) skip=yes ;; esac
             done < "$work/ignored"
             if [ "$skip" = yes ]; then echo "left alone (npm-ignore): $dir"; continue; fi
-            case "$(jq -r '.packageManager // empty' "$dir/package.json")" in
-              pnpm@*) ;;
+            case "$manager:$(jq -r '.packageManager // empty' "$dir/package.json")" in
+              npm:*|pnpm:pnpm@*) ;;
               *) echo "::error::$dir/package.json has no packageManager that names pnpm: its lock cannot be updated with the pinned pnpm"; exit 1 ;;
             esac
             cd "$dir"
             # the projects of the lock's directory, as pnpm names them
-            corepack pnpm -r ls --depth -1 --json | jq -r '.[].path' > "$work/projects"
+            if [ "$manager" = npm ]; then echo "$PWD" > "$work/projects"; else corepack pnpm -r ls --depth -1 --json | jq -r '.[].path' > "$work/projects"; fi
             while IFS= read -r project; do
               count=$((count + 1))
               outdated=$work/$count.outdated; compatible=$work/$count.compatible
               times=$work/$count.times; updates=$work/$count.updates
+              if [ "$manager" = npm ]; then
+                # npm outdated has no `current` without node_modules (nothing is installed here): it is the lock's version; `wanted` is the newest in the range, which pnpm's --compatible calls `latest`
+                npm --prefix "$project" outdated --json > "$work/$count.npm" || [ -s "$work/$count.npm" ] \
+                  || { echo "::error::npm outdated failed in $project"; exit 1; }
+                jq --slurpfile lock "$project/package-lock.json" 'with_entries(.value += {current: $lock[0].packages["node_modules/\(.key)"].version})' "$work/$count.npm" > "$outdated"
+                jq 'with_entries(select(.value.current != .value.wanted) | .value.latest = .value.wanted)' "$outdated" > "$compatible"
+              else
               # pnpm outdated exits 1 when something is outdated; no output is a failure
               corepack pnpm -C "$project" outdated --format json > "$outdated" || [ -s "$outdated" ] \
                 || { echo "::error::pnpm outdated failed in $project"; exit 1; }
               corepack pnpm -C "$project" outdated --format json --compatible > "$compatible" || [ -s "$compatible" ] \
                 || { echo "::error::pnpm outdated --compatible failed in $project"; exit 1; }
+              fi
               # the publish time of each version of the majors in play (the
               # current and the latest of each dependency), name version seconds
               : > "$times"
               jq -r 'keys[]' "$outdated" "$compatible" | LC_ALL=C sort -u > "$work/names"
               while IFS= read -r name; do
                 majors=$(jq -s -c --arg name "$name" '[.[] | .[$name] | select(. != null) | (.current, .latest) | split(".")[0]] | unique' "$outdated" "$compatible")
-                corepack pnpm -C "$project" view "$name" time --json \
+                { if [ "$manager" = npm ]; then npm --prefix "$project" view "$name" time --json; else corepack pnpm -C "$project" view "$name" time --json; fi; } \
                   | jq -r --arg name "$name" --argjson majors "$majors" 'del(.created, .modified) | to_entries[] | select(.key | split(".")[0] | IN($majors[])) | "\($name) \(.key) \(.value | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)"' >> "$times"
               done < "$work/names"
               "$repin" npm "$outdated" "$compatible" "$times" "$now" "$updates" >> ~/relock/npm-records
@@ -941,12 +954,12 @@ jobs:
                 set --
                 while IFS= read -r update; do set -- "$@" "$update"; done < "$updates"
                 echo "moving in $project: $*"
-                corepack pnpm -C "$project" update --lockfile-only --ignore-scripts "$@"
+                if [ "$manager" = npm ]; then npm --prefix "$project" install --package-lock-only --ignore-scripts "$@"; else corepack pnpm -C "$project" update --lockfile-only --ignore-scripts "$@"; fi
               fi
             done < "$work/projects"
             cd "$root"
           done < "$work/locks"
-          echo "looked at $count pnpm projects; $(wc -l < ~/relock/npm-records) records"
+          echo "looked at $count npm and pnpm projects; $(wc -l < ~/relock/npm-records) records"
 
       # The JDK of the repository's .java-version when the checkout has one
       # (else the runner's), for the wrapper that runs Gradle (area: repin gradle)
@@ -1324,7 +1337,7 @@ jobs:
           # matches, as in a repository with no package.json, so the tracked
           # files are listed first and only those are staged (git ls-files
           # answers an unmatched pathspec with nothing, and xargs -r runs nothing)
-          git ls-files -z -- ':(glob)**/package.json' ':(glob)**/pnpm-lock.yaml' \
+          git ls-files -z -- ':(glob)**/package.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/package-lock.json' \
             ':(glob)**/gradle/wrapper/gradle-wrapper.properties' ':(glob)**/gradle/wrapper/gradle-wrapper.jar' ':(glob)**/gradlew' ':(glob)**/gradlew.bat' \
             | xargs -0 -r git add -u --
           # the repin command's paths: one path per line, never split or expanded
