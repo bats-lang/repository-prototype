@@ -1543,7 +1543,7 @@ fn test_quire_check_build_tool_tests_forms_pass (): bool = let
   val () = _names(dir, "tool-tests\nmatrix-jobs\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-build-tool-tests.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-matrix-jobs-before-e2e-tool-built.yml", "2 passed by a template", "::error") end
 
-(* The nearest refused input for quire#1370: one byte changed (offset 18727, the `w` of `working-directory` of the step `Run id tests`) is not canonical *)
+(* The nearest refused input for quire#1370: one byte of the template changed (offset 18727, the `s` of `--repository` in the run line of the step `Sync clients tests`, template line 417) is not canonical *)
 fn test_quire_check_build_tool_tests_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-build-tool-tests-changed"
   val () = _fresh(dir)
