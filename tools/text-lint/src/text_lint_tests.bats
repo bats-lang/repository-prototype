@@ -817,69 +817,69 @@ $UNITTEST.run begin
 
 (* the bodies that pass: no finding *)
 fn test_passing_bodies_have_no_finding (): bool =
-  _fixture_is("tests/bodies/pass-fixes.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-fixes-other-repository.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-robot-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-crlf.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-line.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-footer.md", _head(), _test_phrases(), 0, "")
+  _fixture_is("tests/bodies/pass-fixes.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-fixes-other-repository.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-robot-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-crlf.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-line.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-footer.body", _head(), _test_phrases(), 0, "")
 
 (* first-line: Refs for Fixes, in either spelling of the ticket *)
 fn test_refs_instead_of_fixes_is_refused (): bool =
-  _fixture_is("tests/bodies/fail-refs.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-refs.body", _head(), _test_phrases(), 1,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\n")
-  && _fixture_is("tests/bodies/fail-refs-other-repository.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-refs-other-repository.body", _head(), _test_phrases(), 1,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\n")
 
 (* one-ticket: a second ticket *)
 fn test_two_tickets_are_refused (): bool =
-  _fixture_is("tests/bodies/fail-two-tickets.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-two-tickets.body", _head(), _test_phrases(), 1,
     "PR body: Fixes names more than one ticket; one ticket, one PR, and a dependency is its own ticket and PR (one-ticket)\n")
 
 (* head: no Head line, and a Head line that is not the head *)
 fn test_head_line_is_there_and_is_the_head (): bool =
-  _fixture_is("tests/bodies/fail-no-head.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-no-head.body", _head(), _test_phrases(), 1,
     "PR body: no line Head: <the commit SHA>; the body names the head it describes (head)\n")
-  && _fixture_is("tests/bodies/fail-head-differs.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-head-differs.body", _head(), _test_phrases(), 1,
     "PR body: it describes head fedcba9876543210fedcba9876543210fedcba98 but the head is 0123456789abcdef0123456789abcdef01234567; rewrite the body for the head (head)\n")
-  && _fixture_is("tests/bodies/pass-fixes.md", "fedcba9876543210fedcba9876543210fedcba98", _test_phrases(), 1,
+  && _fixture_is("tests/bodies/pass-fixes.body", "fedcba9876543210fedcba9876543210fedcba98", _test_phrases(), 1,
     "PR body: it describes head 0123456789abcdef0123456789abcdef01234567 but the head is fedcba9876543210fedcba9876543210fedcba98; rewrite the body for the head (head)\n")
 
 (* evidence: the Evidence heading and a block of a command with its output *)
 fn test_evidence_has_a_heading_and_a_command_block (): bool =
-  _fixture_is("tests/bodies/fail-no-evidence.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-no-evidence.body", _head(), _test_phrases(), 1,
     "PR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
-  && _fixture_is("tests/bodies/fail-no-command-block.md", _head(), _test_phrases(), 2,
+  && _fixture_is("tests/bodies/fail-no-command-block.body", _head(), _test_phrases(), 2,
     "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\nPR body:5: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
 
 (* expand (#1003): an Evidence block typed by hand, not made by pitboss expand, is refused, and
    the finding names pitboss expand *)
 fn test_evidence_block_typed_by_hand_is_refused (): bool =
-  _fixture_is("tests/bodies/fail-evidence-typed.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-evidence-typed.body", _head(), _test_phrases(), 1,
     "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
 
 (* expand: the control, written by pitboss expand from a template: a row of the Plan and one of
    the Execution (its \| read as |), each block with head=, and a block of the Plan that is not
    an Evidence block *)
 fn test_evidence_block_expanded_passes (): bool =
-  _fixture_is("tests/bodies/pass-expanded.md", _head(), _test_phrases(), 0, "")
+  _fixture_is("tests/bodies/pass-expanded.body", _head(), _test_phrases(), 0, "")
 
 (* expand: each fault of a block, one block each (made by pitboss expand, then changed): a tilde
    fence, a longer closing fence, no $ line, an output changed by hand, a command that is no row *)
 fn test_evidence_block_faults_each_have_their_finding (): bool =
-  _fixture_is("tests/bodies/fail-evidence-faults.md", _head(), _test_phrases(), 5,
+  _fixture_is("tests/bodies/fail-evidence-faults.body", _head(), _test_phrases(), 5,
     "PR body:13: Evidence block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\nPR body:18: Evidence block not produced by `pitboss expand <template>`: it does not end with a fence of the backticks it opens with (expand)\nPR body:23: Evidence block not produced by `pitboss expand <template>`: its first line is not $ <command> (expand)\nPR body:28: Evidence block not produced by `pitboss expand <template>`: its contents do not have the sha256 its fence names (expand)\nPR body:33: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
 
 (* expand: an Evidence section with no fenced block (prose only, the expanded block put under the
    Execution) is refused, naming pitboss expand *)
 fn test_evidence_with_no_block_is_refused (): bool =
-  _fixture_is("tests/bodies/fail-evidence-prose.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-evidence-prose.body", _head(), _test_phrases(), 1,
     "PR body:18: the Evidence has no block produced by `pitboss expand <template>` (expand)\n")
 
 (* expand: a block that starts with $ outside the Evidence (under the Execution) and that pitboss
    expand did not write is refused, naming pitboss expand *)
 fn test_dollar_block_outside_the_evidence_is_refused (): bool =
-  _fixture_is("tests/bodies/fail-dollar-block-outside.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-dollar-block-outside.body", _head(), _test_phrases(), 1,
     "PR body:13: a $ block not produced by `pitboss expand <template>`: its fence does not open with pitboss-expand sha256=<16 hex digits> (expand)\n")
 
 (* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
@@ -893,32 +893,32 @@ fn test_evidence_block_edges (): bool =
 (* #615: a footer is not text-lint's business: a body with no footer, one footer, a footer with the
    session URL or two footers has no finding, in text_lint body (the fixtures) *)
 fn test_footer_is_not_checked (): bool =
-  _fixture_is("tests/bodies/pass-no-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-fixes.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-session-url-footer.md", _head(), _test_phrases(), 0, "")
-  && _fixture_is("tests/bodies/pass-two-footers.md", _head(), _test_phrases(), 0, "")
+  _fixture_is("tests/bodies/pass-no-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-fixes.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-session-url-footer.body", _head(), _test_phrases(), 0, "")
+  && _fixture_is("tests/bodies/pass-two-footers.body", _head(), _test_phrases(), 0, "")
 
 (* phrases: a phrase of a phrases file is refused with its place, label and reason, a body
    without it passes, and a line of another form is a finding of its own *)
 fn test_phrases_of_the_file_are_refused (): bool =
-  _fixture_is("tests/bodies/fail-phrase.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-phrase.body", _head(), _test_phrases(), 1,
     "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase.md", _head(), "tests/bodies/none.txt", 0, "")
-  && _fixture_is("tests/bodies/pass-fixes.md", _head(), "phrases.txt", 0, "")
+  && _fixture_is("tests/bodies/fail-phrase.body", _head(), "tests/bodies/none.txt", 0, "")
+  && _fixture_is("tests/bodies/pass-fixes.body", _head(), "phrases.txt", 0, "")
   && (_hits("a\tb\n", "b") = 1)
   && (_hits("# a comment\n\n", "b") = 0)
 
 (* phrases: the patterns of the phrases that were regular expressions, each kind with its fixture
    body, found at the line of the body they are on, with the label of the file's line *)
 fn test_regular_expression_phrases_have_fixtures (): bool =
-  _fixture_starts("tests/bodies/fail-phrase-narrowing.md", "PR body:5: narrowing: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-refs.md", "PR body:5: refs: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-half-done.md", "PR body:5: half-done: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-rerun.md", "PR body:5: rerun: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-unverified.md", "PR body:5: unverified: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-waiting.md", "PR body:5: waiting: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-alternative.md", "PR body:5: alternative: a refused phrase")
-  && _fixture_starts("tests/bodies/fail-phrase-waiting-go.md", "PR body:5: waiting-go: a refused phrase")
+  _fixture_starts("tests/bodies/fail-phrase-narrowing.body", "PR body:5: narrowing: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-refs.body", "PR body:5: refs: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-half-done.body", "PR body:5: half-done: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-rerun.body", "PR body:5: rerun: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-unverified.body", "PR body:5: unverified: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-waiting.body", "PR body:5: waiting: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-alternative.body", "PR body:5: alternative: a refused phrase")
+  && _fixture_starts("tests/bodies/fail-phrase-waiting-go.body", "PR body:5: waiting-go: a refused phrase")
 
 (* phrases: the example of every line of the phrases file is found by that line alone *)
 fn test_every_example_is_found_by_its_line (): bool = let
@@ -961,7 +961,7 @@ fn test_class_spelled_patterns (): bool =
 
 (* an empty body fails every check but one-ticket *)
 fn test_empty_body_fails_each_row (): bool =
-  _fixture_is("tests/bodies/fail-empty.md", _head(), _test_phrases(), 3,
+  _fixture_is("tests/bodies/fail-empty.body", _head(), _test_phrases(), 3,
     "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: no line Head: <the commit SHA>; the body names the head it describes (head)\nPR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
 
 (* the edges of first-line: blank lines before, any case, the word edge, the digits *)
@@ -1024,11 +1024,11 @@ fn test_session_url_changes_no_finding_of_a_bad_body (): bool =
 (* the phrases check: the same finding, at its place, with the URL line after it and before it (the
    line is then the body's true line), and with the session suffix on the footer link *)
 fn test_session_url_changes_no_phrase_finding (): bool =
-  _fixture_is("tests/bodies/fail-phrase-session-url-end.md", _head(), _test_phrases(), 1,
+  _fixture_is("tests/bodies/fail-phrase-session-url-end.body", _head(), _test_phrases(), 1,
     "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase-session-url-middle.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-phrase-session-url-middle.body", _head(), _test_phrases(), 1,
     "PR body:18: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
-  && _fixture_is("tests/bodies/fail-phrase-session-url-footer.md", _head(), _test_phrases(), 1,
+  && _fixture_is("tests/bodies/fail-phrase-session-url-footer.body", _head(), _test_phrases(), 1,
     "PR body:16: example: a refused phrase (tools/text-lint/phrases.txt line 2): Do not write it.\n")
 
 (* text_lint event: a body with the session URL has the findings and the status of the one without *)
