@@ -85,10 +85,6 @@ pwa's `check.yml` is bespoke, and the daily relock and Dependabot move its pins,
 
 Since bats-lang/pwa#354 the template has the job `e2e-setup-shallow` after `android-smoke`: the e2e-setup action called after an `actions/checkout` of the default depth (one more `@@COMMIT@@` and `@@COMMENT@@` line), with no bats set up before it. `check-pwa-before-e2e-setup-shallow.yml` is the template as it was without that job, pwa's `check.yml` on main until pwa#354 merges, kept for one cycle by the overlap rule so that pwa's main passes the audit until then; it is removed by the p2 ticket filed with this change, which is not started while pwa's `check.yml` still equals it. `test_pwa_check_both_forms_pass` plants both forms (keyword: e2e-setup shallow).
 
-## check-aggregate-test.yml (bats-lang/repository-prototype#796)
-
-This repository's `check-aggregate-test.yml` (the test of the `check-aggregate` action) was an allowlisted hash, and its four `actions/checkout@<commit> # <version>` pins are moved by the relock, so a hash cannot hold it. The template is the file on this repository's main byte for byte, with `@@COMMIT@@` and `@@COMMENT@@` for each of those `uses:` lines; the comments of the file are part of the template, so a change of the file is a change of this template in the same pull request. Its allowlist entry is removed, since a file both listed and templated fails the audit.
-
 ## input-overlap.yml (bats-lang/repository-prototype#544)
 
 `input-overlap.yml` is the caller of `input-overlap-check.yml`, which fails a pull request that removes an input of an action or a reusable workflow before the default branch marked it deprecated a relock cycle earlier. It has the holes `@@COMMIT@@` (twice, the same commit) and `@@COMMENT@@`. It is not in `required.txt`: each repository adopts it in a ticket of its own.
