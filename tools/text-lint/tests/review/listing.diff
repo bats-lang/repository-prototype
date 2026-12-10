@@ -1,0 +1,5 @@
+diff --git a/listing/src/small.bats b/listing/src/small.bats
+--- a/listing/src/small.bats
++++ b/listing/src/small.bats
+@@ -0,0 +1 @@
++x

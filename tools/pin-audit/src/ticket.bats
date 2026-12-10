@@ -242,7 +242,6 @@ end
 (* The arguments of `gh issue list` for the open tickets of the repository whose title is the exact title, printing their numbers *)
 fn _list_argv {repository_loc:agz}{repository_start,repository_stop:nat | repository_start <= repository_stop; repository_stop - repository_start <= 255; repository_stop <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_stop: int repository_stop): $L.listv($P.arg_entry) =
-  $L.list_vt_cons(arg_text("gh"),
   $L.list_vt_cons(arg_text("issue"),
   $L.list_vt_cons(arg_text("list"),
   $L.list_vt_cons(arg_text("-R"),
@@ -257,12 +256,12 @@ fn _list_argv {repository_loc:agz}{repository_start,repository_stop:nat | reposi
   $L.list_vt_cons(arg_text("number,title"),
   $L.list_vt_cons(arg_text("--jq"),
   $L.list_vt_cons(arg_range(".[] | select(.title == \"Make ", repository_text, repository_start, repository_stop, "'s workflow and issue-template files canonical\") | .number"),
-    $L.list_vt_nil())))))))))))))))
+    $L.list_vt_nil()))))))))))))))
 
-(* gh with the arguments, its output printed after the label: the status *)
-fn _gh_print {label_len:nat | label_len <= 100} (argv: $L.listv($P.arg_entry), label: string label_len): int = let
+(* gh with the arguments, its output printed after the label: whether it ran and its output fit *)
+fn _gh_print {label_len:nat | label_len <= 100} (argv: $L.listv($P.arg_entry), label: string label_len): bool = let
   var out : $B.builder(0) = $B.create()
-  val @(status, _) = capture_with("gh", argv, no_arguments(), out)
+  val ended = run_into("gh", argv, out)
   val @(out_array, out_len) = $B.to_arr(out)
   val @(out_frozen, out_view) = $A.freeze<byte>(out_array)
   val () = print! ("   ticket ", label, ": ")
@@ -270,7 +269,7 @@ fn _gh_print {label_len:nat | label_len <= 100} (argv: $L.listv($P.arg_entry), l
   val () = if out_len = 0 then println!() else ()
   val () = $A.drop<byte>(out_frozen, out_view)
   val () = $A.free<byte>($A.thaw<byte>(out_frozen))
-in status end
+in is_whole(ended) end
 
 (* Files the ticket of the repository repository_text[repository_start, repository_stop) for the offending files
    offenders_text[0, offenders_len) (lines `<path><tab><sha256>`), with the commit commit_text[0, 40) of the
@@ -301,15 +300,16 @@ implement file_ticket (repository_text, repository_start, repository_stop, offen
   val @(body_path_array, body_path_len) = $B.to_arr(body_path)
 in
   if write_rope(@(body_path_array, body_path_len), body) then let
-    val @(listed_status, listed_ended) = let
+    val listed_ok = let
       var listed : $B.builder(0) = $B.create()
-      val @(status, ended) = capture_with("gh", _list_argv(repository_text, repository_start, repository_stop), no_arguments(), listed)
+      val ended = run_into("gh", _list_argv(repository_text, repository_start, repository_stop), listed)
       val @(listed_array, listed_len) = $B.to_arr(listed)
       val @(listed_frozen, listed_view) = $A.freeze<byte>(listed_array)
       val number_stop = class_end(listed_view, listed_len, 0, Class_digit())
-      val edit_status =
-        (if status = 0 && number_stop > 0 then
-           _gh_print($L.list_vt_cons(arg_text("gh"),
+      val edited =
+        (if ~is_whole(ended) then false
+         else if number_stop > 0 then
+           _gh_print(
              $L.list_vt_cons(arg_text("issue"),
              $L.list_vt_cons(arg_text("edit"),
              $L.list_vt_cons(arg_range("", listed_view, 0, number_stop, ""),
@@ -317,9 +317,9 @@ in
              $L.list_vt_cons(arg_range("bats-lang/", repository_text, repository_start, repository_stop, ""),
              $L.list_vt_cons(arg_text("--body-file"),
              $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_stop, ".ticket.md"),
-               $L.list_vt_nil())))))))), "updated")
-         else if status = 0 then
-           _gh_print($L.list_vt_cons(arg_text("gh"),
+               $L.list_vt_nil()))))))), "updated")
+         else
+           _gh_print(
              $L.list_vt_cons(arg_text("issue"),
              $L.list_vt_cons(arg_text("create"),
              $L.list_vt_cons(arg_text("-R"),
@@ -330,19 +330,17 @@ in
              $L.list_vt_cons(arg_text("p0"),
              $L.list_vt_cons(arg_text("--body-file"),
              $L.list_vt_cons(arg_range("audit-clones/", repository_text, repository_start, repository_stop, ".ticket.md"),
-               $L.list_vt_nil()))))))))))), "created")
-         else status): int
+               $L.list_vt_nil())))))))))), "created")): bool
       val () = $A.drop<byte>(listed_frozen, listed_view)
       val () = $A.free<byte>($A.thaw<byte>(listed_frozen))
-    in @(edit_status, ended) end
+    in edited end
     val () =
-      if listed_status = 0 then ()
+      if listed_ok then ()
       else let
         val () = print! ("::error title=pin audit::")
         val () = print_range(repository_text, repository_start, repository_stop)
-      in println! (": gh could not list, edit or create the ticket (status ", listed_status, ")") end
-    val () = (case+ listed_ended of | Read_whole() => () | Read_too_long() => () | Read_failed() => ())
-  in listed_status = 0 end
+      in println! (": gh could not list, edit or create the ticket") end
+  in listed_ok end
   else let
     val () = print! ("::error title=pin audit::")
     val () = print_range(repository_text, repository_start, repository_stop)
