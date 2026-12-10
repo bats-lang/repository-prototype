@@ -11,6 +11,17 @@ on:
   # request opened with GITHUB_TOKEN starts no workflow by itself
   workflow_dispatch:
 
+# A push to a pull request cancels the run of the head it replaces, queued or running
+# (bats-lang/bats#722, keyword: superseded head), in the form of check-quire.yml less its
+# merge_group parts (this workflow has no merge_group trigger): the group has the event
+# name, a `draft-` marker and the pull request number, so only a pull_request run is ever
+# cancelled, by a newer pull_request run of the same pull request in the same draft state
+# (a draft run, which runs no job, never cancels a ready run of the head, nor the reverse);
+# a run on main (push) and a dispatch are keyed on their own sha and are never cancelled
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # A draft pull request runs no job (draft-ci, bats#552, repository-prototype#525): every
 # job carries "github.event_name != 'pull_request' || !github.event.pull_request.draft",
 # so push, workflow_dispatch and any other event run unchanged, and the required `check`
@@ -87,6 +98,10 @@ jobs:
     needs: affected
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.affected.result != 'success' || needs.affected.outputs.inert != 'true') }}
     runs-on: ubuntu-24.04
+    # patsopt's C is kept between runs (bats#725, keyword: patsopt cache): bats's shared cache,
+    # which keys an entry by what patsopt read and judges a hit itself (.claude/rules/shared-cache.md)
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
 
@@ -130,6 +145,16 @@ jobs:
             unzip -o ~/repository/"$name"/"${name}_${version}.bats" -d "$dir"
           done
 
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself, so a stale restore is a miss and never a wrong answer. The
+      # action saves it after the last step, only when every step passed
+      - name: Patsopt's C of the earlier runs
+        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
+
       - name: bats check
         run: |
           export PATH=~/bats-bin:$PATH
@@ -172,13 +197,22 @@ jobs:
         working-directory: tests/proved-sha256
         run: dist/debug/proved_sha256 ${{ github.workspace }}/dist/debug/bats
 
+      # The dependency-tests test is written in bats (bats#726): built, then run on the compiler under test
+      - name: Build the dependency-tests test
+        working-directory: tests/dependency-tests
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test dependency-tests
+        working-directory: tests/dependency-tests
+        run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen
+          dist/debug/bats _bootstrap ~/repository /tmp/regen
           if ! diff -r bootstrap/c /tmp/regen > /tmp/bootstrap.diff; then
             head -50 /tmp/bootstrap.diff
-            echo "::error::bootstrap/c is stale. Run: scripts/bootstrap-c.sh dist/debug/bats <repository> and commit bootstrap/c"
+            echo "::error::bootstrap/c is stale. Run: bats _bootstrap <repository> and commit bootstrap/c"
             exit 1
           fi
 
@@ -200,7 +234,7 @@ jobs:
           cp dist/debug/bats ~/stage2/bats
           rm -rf build dist
           ~/stage2/bats build --repository ~/repository
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen2
+          dist/debug/bats _bootstrap ~/repository /tmp/regen2
           diff -r bootstrap/c /tmp/regen2
 
       - name: Upload the temp directories of failed test scripts
@@ -213,6 +247,7 @@ jobs:
             tests/toml-fields/work
             tests/build-jobs/work
             tests/proved-sha256/work
+            tests/dependency-tests/work
           include-hidden-files: true
           if-no-files-found: ignore
 

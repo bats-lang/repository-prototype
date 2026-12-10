@@ -1,0 +1,13 @@
+diff --git a/tests/relock-pins/refresh/.github/workflows/text-lint.yml b/tests/relock-pins/refresh/.github/workflows/text-lint.yml
+index 02791da..5218063 100644
+--- a/tests/relock-pins/refresh/.github/workflows/text-lint.yml
++++ b/tests/relock-pins/refresh/.github/workflows/text-lint.yml
+@@ -6,7 +6,7 @@
+ name: text-lint
+ 
+ on:
+-  pull_request_target:
++  pull_request:
+     types: [opened, edited, synchronize, reopened]
+ 
+ permissions:

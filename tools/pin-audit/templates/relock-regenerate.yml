@@ -33,14 +33,16 @@ jobs:
       # (check.yml, "Verify bootstrap/c matches sources")
       regenerate: |
         bats build --repository "$BATS_REPOSITORY"
-        scripts/bootstrap-c.sh dist/debug/bats "$BATS_REPOSITORY"
+        dist/debug/bats _bootstrap "$BATS_REPOSITORY"
       regenerate-paths: |
         bootstrap/c
       workflow-pins: |
         bats-lang/repository-prototype/.github/workflows/relock-pins.yml
         bats-lang/repository-prototype/.github/workflows/text-lint-check.yml
         bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml
         bats-lang/repository-prototype/.github/actions/check-aggregate
       pin-copies: |
         bats-lang/repository-prototype/.github/workflows/text-lint-check.yml tools-ref
         bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml tools-ref

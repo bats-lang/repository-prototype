@@ -53,7 +53,9 @@
 # requires its package.json and lock to move semver within ^7 (the patch holds
 # those two files only), uuid's newer major not to move, and the `### npm` section
 # to list the move with its release age; `npm-current` relocks a fixture whose
-# dependencies are all current (changed is no); every other call gives
+# dependencies are all current (changed is no); `npm-lock` (#771) relocks
+# tests/relock-pins/npm/npm-project, a package-lock.json directory, and
+# `npm-lock-check` requires the same move in package.json and package-lock.json; every other call gives
 # `npm-ignore`, so the fixtures are left alone.
 # The Gradle wrapper (#416, area: repin gradle): `gradle` relocks the fixture
 # tests/relock-pins/gradle/project (wrapper 8.5, JDK 17 by its .java-version) at
@@ -88,6 +90,12 @@
 # A dispatch with `refusal` runs only that case: the calls of the other jobs
 # share concurrency groups with the pull request's run and would cancel each
 # other's pending jobs.
+# The git specs of tools (#982, area: repin git spec): `git-specs` relocks
+# tests/relock-pins/git-specs/workflows, quire's two pitboss lines with the archived
+# bats-lang/callback in their place, and `git-specs-check` requires both lines to move
+# to callback's main (its git ls-remote), nothing else in the patch, and the move listed
+# under `### Workflows`. This repository's runs build repin from the run's own commit,
+# so the case runs the repin of the pull request.
 name: relock-pins test
 
 on:
@@ -96,6 +104,7 @@ on:
       - '.github/workflows/relock-pins.yml'
       - '.github/workflows/relock-pins-test.yml'
       - 'tests/relock-pins/**'
+      - 'tools/repin/**'
   workflow_dispatch:
     inputs:
       refusal:
@@ -378,6 +387,52 @@ jobs:
       actions-now: '1700000000'
       publish: 'false'
       branch-prefix: relock-test-actions/
+
+  git-specs:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/git-specs/workflows
+      publish: 'false'
+      branch-prefix: relock-test-git-specs/
+
+  git-specs-check:
+    needs: git-specs
+    runs-on: ubuntu-24.04
+    env:
+      CHANGED: ${{ needs.git-specs.outputs.changed }}
+      PATCH: ${{ needs.git-specs.outputs.patch }}
+      BODY: ${{ needs.git-specs.outputs.body }}
+    steps:
+      - name: Each git spec moved to its repository's main and is listed with the workflow pins
+        run: |
+          set -eu
+          [ "$CHANGED" = yes ] || { echo "::error::the git specs did not move (changed=$CHANGED)"; exit 1; }
+          printf '%s' "$PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/git-specs.patch"
+          printf '%s' "$BODY" | base64 -d > "$RUNNER_TEMP/git-specs-body.md"
+          cat "$RUNNER_TEMP/git-specs.patch"
+          head=$(git ls-remote https://github.com/bats-lang/callback.git refs/heads/main | cut -f1)
+          [ -n "$head" ] || { echo "::error::no main in bats-lang/callback"; exit 1; }
+          old=7aee0c0cbb6c5cc58415f41344b8d49586625a4d
+          for verb in check-ready recheck-ready; do
+            grep -Fxq -- "-      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$old\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line is not in the patch at $old"; exit 1; }
+            grep -Fxq -- "+      - run: pipx run --spec \"git+https://github.com/bats-lang/callback@$head\" callback $verb" "$RUNNER_TEMP/git-specs.patch" \
+              || { echo "::error::the $verb line did not move to callback's main $head"; exit 1; }
+          done
+          [ "$(grep -c '^diff --git ' "$RUNNER_TEMP/git-specs.patch")" -eq 1 ] \
+            || { echo "::error::the patch changes another file than the fixture caller"; exit 1; }
+          grep -Fq -- "- \`bats-lang/callback\`: \`$old\` → \`$head\`" "$RUNNER_TEMP/git-specs-body.md" \
+            || { echo "::error::the move is not listed under ### Workflows"; cat "$RUNNER_TEMP/git-specs-body.md"; exit 1; }
+          [ "$(grep -c -F -- "- \`bats-lang/callback\`:" "$RUNNER_TEMP/git-specs-body.md")" -eq 1 ] \
+            || { echo "::error::the move is listed more than once"; exit 1; }
+          echo "both git spec lines moved from $old to $head, and the body lists the move once"
 
   actions-current:
     if: inputs.refusal == ''
@@ -1031,7 +1086,7 @@ jobs:
             cp tests/relock-pins/repin/*.txt "$work/$name/checkout/tests/relock-pins/repin/"
             python3 -I "$work/make.py" "$work/$name/tmp/repin/files.tar" "$@"
             status=0
-            (cd "$work/$name/checkout" && BATS_REPOSITORY="$GITHUB_WORKSPACE" RUNNER_TEMP="$work/$name/tmp" REPIN_PATHS="$paths" REPIN_MAX_BYTES="$cap" bash "$work/take.sh") \
+            (cd "$work/$name/checkout" && BATS_REPOSITORY="$GITHUB_WORKSPACE" REPIN="$GITHUB_WORKSPACE/tools/repin/dist/debug/repin" RUNNER_TEMP="$work/$name/tmp" REPIN_PATHS="$paths" REPIN_MAX_BYTES="$cap" bash "$work/take.sh") \
               > "$work/$name/out" 2>&1 || status=$?
             cat "$work/$name/out"
             if [ "$expect" = ok ]; then
@@ -1078,7 +1133,9 @@ jobs:
       workflows-directory: tests/relock-pins/workflows
       npm-now: '1792800000'
       npm-node-version-file: tests/relock-pins/npm/project/.nvmrc
-      npm-ignore: tests/relock-pins/npm/current
+      npm-ignore: |
+        tests/relock-pins/npm/current
+        tests/relock-pins/npm/npm-project
       gradle-ignore: tests/relock-pins/gradle
       publish: 'false'
       branch-prefix: relock-test-npm/
@@ -1096,7 +1153,9 @@ jobs:
       workflows-directory: tests/relock-pins/workflows
       npm-now: '1792800000'
       npm-node-version-file: tests/relock-pins/npm/current/.nvmrc
-      npm-ignore: tests/relock-pins/npm/project
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/npm-project
       gradle-ignore: tests/relock-pins/gradle
       publish: 'false'
       branch-prefix: relock-test-npm-current/
@@ -1108,6 +1167,47 @@ jobs:
   # holds the outdated fixtures (npm/project, gradle/project), so a patch that
   # names one of their files is the defect. `npm` and `gradle` above are the
   # other side: a foreign caller with the same paths moves them.
+  # The caller's workflow files brought back to the templates (#899, area: relock refresh): the fixture
+  # tests/relock-pins/refresh holds a text-lint.yml in the old form of its template (on
+  # pull_request_target) and a bespoke own.yml; the relock must hand on the patch that rewrites the first
+  # to the current template with the file's own commit and comment, and leave the second alone. In the
+  # hosting repository the tool is the checkout's own tools/pin-audit, which the pull request changes;
+  # in a caller's it is the package repository's newest
+  refresh:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      npm-ignore: tests/relock-pins/npm
+      gradle-ignore: tests/relock-pins/gradle
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/refresh/.github/workflows
+      actions-releases: tests/relock-pins/actions/releases.txt
+      actions-now: '1700000000'
+      publish: 'false'
+      branch-prefix: relock-test-refresh/
+
+  refresh-check:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    env:
+      REFRESH_CHANGED: ${{ needs.refresh.outputs.changed }}
+      REFRESH_PATCH: ${{ needs.refresh.outputs.patch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The patch is the expected one
+        run: |
+          set -eu
+          [ "$REFRESH_CHANGED" = yes ] || { echo "::error::the old form was not rewritten (changed=$REFRESH_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/r"
+          # a stopgap: the decoding and the comparison move into a tested tool (repository-prototype#906)
+          printf '%s' "$REFRESH_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/r/refresh.patch"
+          cat "$RUNNER_TEMP/r/refresh.patch"
+          cmp "$RUNNER_TEMP/r/refresh.patch" tests/relock-pins/refresh/expected.patch \
+            || { echo "::error::the patch is not the expected one"; diff tests/relock-pins/refresh/expected.patch "$RUNNER_TEMP/r/refresh.patch" || true; exit 1; }
+          echo "the old form is rewritten to the template and the bespoke file is left alone"
+
   fixtures-own:
     if: inputs.refusal == ''
     uses: ./.github/workflows/relock-pins.yml
@@ -1214,6 +1314,55 @@ jobs:
             echo "::error::an npm section where no npm project is looked at"; exit 1
           fi
           echo "no npm section"
+
+  # A directory with a package-lock.json (#771, area: repin npm): npm's lock,
+  # no pnpm. At `npm-now` semver moves to 7.8.5 in package.json and the lock,
+  # and uuid's newer major does not move.
+  npm-lock:
+    if: inputs.refusal == ''
+    uses: ./.github/workflows/relock-pins.yml
+    with:
+      # a foreign caller: the fixture is relocked as any other repository's project is (area: relock own repository, #452)
+      hosting-repository: bats-lang/foreign-caller
+      # this repository's own pin files are not part of a fixture (area: relock own repository)
+      compiler-pin-file: tests/relock-pins/no-compiler-pin
+      repository-pin-file: tests/relock-pins/no-repository-pin
+      base: ${{ github.event.pull_request.head.sha || github.sha }}
+      workflows-directory: tests/relock-pins/workflows
+      npm-now: '1792800000'
+      npm-ignore: |
+        tests/relock-pins/npm/project
+        tests/relock-pins/npm/current
+      gradle-ignore: tests/relock-pins/gradle
+      publish: 'false'
+      branch-prefix: relock-test-npm-lock/
+
+  npm-lock-check:
+    needs: npm-lock
+    runs-on: ubuntu-24.04
+    env:
+      LOCK_CHANGED: ${{ needs.npm-lock.outputs.changed }}
+      LOCK_PATCH: ${{ needs.npm-lock.outputs.patch }}
+      LOCK_BODY: ${{ needs.npm-lock.outputs.body }}
+    steps:
+      - name: The in-range dependency moved in package.json and package-lock.json, the major did not
+        run: |
+          set -eu
+          [ "$LOCK_CHANGED" = yes ] || { echo "::error::the in-range dependency did not move (changed=$LOCK_CHANGED)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/n"
+          printf '%s' "$LOCK_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/n/moves.patch"
+          printf '%s' "$LOCK_BODY" | base64 -d > "$RUNNER_TEMP/n/moves.md"
+          cat "$RUNNER_TEMP/n/moves.patch" "$RUNNER_TEMP/n/moves.md"
+          files=$(grep '^diff --git' "$RUNNER_TEMP/n/moves.patch" | sort | tr '\n' ' ')
+          [ "$files" = "diff --git a/tests/relock-pins/npm/npm-project/package-lock.json b/tests/relock-pins/npm/npm-project/package-lock.json diff --git a/tests/relock-pins/npm/npm-project/package.json b/tests/relock-pins/npm/npm-project/package.json " ] \
+            || { echo "::error::the patch holds other files: $files"; exit 1; }
+          grep -Fxq -- '+    "semver": "^7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          grep -Fxq -- '+      "version": "7.8.5",' "$RUNNER_TEMP/n/moves.patch"
+          if grep -q '^[-+].*uuid' "$RUNNER_TEMP/n/moves.patch"; then
+            echo "::error::uuid changed in the patch"; exit 1
+          fi
+          grep -Fxq -- '| npm | semver | 7.0.0 | 7.8.5 | 126 days | moved |' "$RUNNER_TEMP/n/moves.md"
+          grep -E -- '^\| npm \| uuid \| 8\.3\.2 \| .*major, not moved' "$RUNNER_TEMP/n/moves.md"
 
   # The Gradle wrapper (#416, area: repin gradle): the fixture project holds
   # Gradle 8.5 under a JDK 17 (its .java-version); at the fixed time

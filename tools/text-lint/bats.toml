@@ -11,3 +11,6 @@ unsafe = false
 "result" = ""
 "env" = ""
 "json" = ""
+"process" = ""
+"list" = ""
+"sha256" = ""

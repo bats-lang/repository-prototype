@@ -3,30 +3,24 @@ name: check
 on:
   push:
     branches: [main]
-  # A draft runs plan, checked and build only; ready_for_review starts the whole check (#978, keyword: draft)
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  # `destroyed` only cancels its group's run (#586, keyword: merge queue)
   merge_group:
     types: [checks_requested, destroyed]
   workflow_dispatch:
-  # The nightly run builds from nothing (#586)
   schedule:
     - cron: '47 3 * * *'
 
-# A push cancels the run of the earlier head; a merge group's run is cancelled only by its `destroyed` event (#586)
 concurrency:
   group: check-${{ github.event_name }}-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && github.event.action == 'destroyed') }}
 
-# The upload retry: attempts and wait, written once (#1109, keyword: upload retry)
 env:
   UPLOAD_ATTEMPTS: 2
   UPLOAD_RETRY_WAIT_SECONDS: 60
 
 jobs:
-  # Whether the merge queue already passed this commit (pwa#215, #882, area: queue-passed)
   queue:
     if: github.event.action != 'destroyed' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
@@ -46,13 +40,18 @@ jobs:
         id: queue
         uses: bats-lang/pwa/.github/actions/queue-passed@@@COMMIT@@ # @@COMMENT@@
 
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Set up bats
         if: steps.queue.outputs.skip != 'true'
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
       - name: Build the job clock command
-        if: steps.queue.outputs.skip != 'true'
         working-directory: tools/job-clock
+        run: bats build
+
+      - name: Build the run id command
+        if: steps.queue.outputs.skip == 'true'
+        working-directory: tools/run-id
         run: bats build
 
       - name: The queue run's number
@@ -60,10 +59,10 @@ jobs:
         if: steps.queue.outputs.skip == 'true'
         env:
           RUN_URL: ${{ steps.queue.outputs.run-url }}
-        run: echo "id=${RUN_URL##*/}" >> "$GITHUB_OUTPUT"
+        run: tools/run-id/dist/debug/run_id "$RUN_URL" >> "$GITHUB_OUTPUT"
 
       - name: How long the job took
-        if: always() && steps.queue.outputs.skip != 'true'
+        if: always()
         run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
   plan:
@@ -74,10 +73,14 @@ jobs:
       static: ${{ steps.groups.outputs.static }}
       e2e_run: ${{ steps.scope.outputs.e2e_run }}
       static_run: ${{ steps.scope.outputs.static_run }}
+      # the groups that get a job: a pull request's and a merge group's have only the groups with something to run (#1274)
+      e2e_jobs: ${{ steps.scope.outputs.e2e_jobs }}
+      static_jobs: ${{ steps.scope.outputs.static_jobs }}
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         with:
           fetch-depth: 2
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
@@ -89,17 +92,9 @@ jobs:
         id: groups
         run: scripts/ci-groups.py matrix
 
-      # A merge group runs every group; a pull request the groups its diff can reach (#619, #656)
       - name: What this run has to run
         id: scope
-        run: |
-          base=none
-          full=
-          case "${{ github.event_name }}" in
-            pull_request) base=$(git rev-parse HEAD^1) ;;
-            merge_group) base=$(git rev-parse HEAD^1); full=full ;;
-          esac
-          scripts/ci-groups.py plan $base $full
+        run: scripts/ci-groups.py plan-event ${{ github.event_name }}
 
       - name: How long the job took
         if: always()
@@ -118,6 +113,7 @@ jobs:
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Build the job clock command
         working-directory: tools/job-clock
         run: bats build
@@ -184,20 +180,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The committed Play SHA-1, which the android job compares with the upload key's
-      - name: Play signing SHA-1
-        id: clients
-        run: |
-          sha1="$(sed -n 's/^PLAY_SIGNING_SHA1=//p' scripts/sync-clients.env)"
-          if ! printf '%s' "$sha1" | grep -Eq '^([0-9A-F]{2}:){19}[0-9A-F]{2}$'; then
-            echo "scripts/sync-clients.env must set PLAY_SIGNING_SHA1 to a SHA-1 fingerprint (AA:BB:... in capitals, 20 pairs) (got: '$sha1'); without it android.yml would skip the signing-key comparison" >&2
-            exit 1
-          fi
-          echo "play_signing_sha1=$sha1" >> "$GITHUB_OUTPUT"
-
       - name: Set up bats
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Build the job clock command
         working-directory: tools/job-clock
         run: bats build
@@ -220,14 +206,17 @@ jobs:
         working-directory: tools/sync-clients
         run: bats build
 
+      # The committed Play app signing SHA-1, which the android job compares with the upload key's: the command validates scripts/sync-clients.env and writes the output line (quire#1197)
+      - name: Play signing SHA-1
+        id: clients
+        run: tools/sync-clients/dist/debug/sync_clients --github-output >> "$GITHUB_OUTPUT"
+
       - name: Sync clients
         run: tools/sync-clients/dist/debug/sync_clients dist/pwa
 
-      # keyword: android lock, #735
       - name: Put the committed lock beside the Android project
         run: cp scripts/android/pnpm-lock.yaml dist/android/pnpm-lock.yaml
 
-      # keyword: version-file
       - name: Put the version files beside the Android project
         run: cp scripts/android/.nvmrc scripts/android/.java-version dist/android/
 
@@ -237,23 +226,8 @@ jobs:
       - name: Check the version
         run: tests/version/same.sh
 
-      - name: Verify PWA output
-        run: |
-          test -f dist/pwa/index.html
-          test -f dist/pwa/bridge.js
-          test -f dist/pwa/app.wasm
-          test -x dist/android/build-android.sh
-          test -s dist/android/smoke-tap-result.js
-          grep -q '"appId": "dev.middlefield.quire"' dist/android/capacitor.config.json
-          test -s dist/pwa/icon-192.png
-          test -s dist/pwa/icon-512.png
-          grep -q 'android:mimeType="application/epub+zip"' dist/android/intent-filters.xml
-          echo "PWA verification passed"
-
       - name: Make the book to share
-        run: >-
-          node -e "import('./e2e/create-epub.js').then(m => require('fs').writeFileSync('dist/android/smoke-share.epub',
-          m.createEpub({ title: 'Shared With Quire', author: 'Smoke Test', chapters: 2, storeChapters: true })))"
+        run: node e2e/make-smoke-share.js dist/android/smoke-share.epub
 
       - name: Upload Android project
         id: upload-android
@@ -307,6 +281,8 @@ jobs:
 
       - name: Set up Node.js and Playwright
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          playwright-minimum: "1.58"
 
       - name: Run WASM smoke tests
         run: npm test
@@ -325,14 +301,24 @@ jobs:
         working-directory: tools/review-churn
         run: bats test --repository $BATS_REPOSITORY
 
-      - name: Sync clients tests
+      - name: Run id tests
         if: steps.app.outcome == 'success'
-        working-directory: tools/sync-clients
+        working-directory: tools/run-id
         run: bats test --repository $BATS_REPOSITORY
 
       - name: Job clock tests
         if: steps.app.outcome == 'success'
         working-directory: tools/job-clock
+        run: bats test --repository $BATS_REPOSITORY
+
+      - name: Sync clients tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/sync-clients
+        run: bats test --repository $BATS_REPOSITORY
+
+      - name: Record generator tests
+        if: steps.app.outcome == 'success'
+        working-directory: tools/record-gen
         run: bats test --repository $BATS_REPOSITORY
 
       - name: Layout cap tests
@@ -361,7 +347,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.plan.outputs.static) }}
+        group: ${{ fromJSON(needs.plan.outputs.static_jobs) }}
     name: static (${{ matrix.group }})
     env:
       GROUP_MEMBERS: ${{ needs.queue.outputs.skip != 'true' && fromJSON(needs.plan.outputs.static_run)[matrix.group].members || '' }}
@@ -383,17 +369,13 @@ jobs:
       - name: What this group compares with
         id: scope
         if: env.GROUP_MEMBERS != ''
-        run: |
-          base=none
-          case "${{ github.event_name }}" in
-            pull_request|merge_group) base=$(git rev-parse HEAD^1) ;;
-          esac
-          echo "base=$base" >> "$GITHUB_OUTPUT"
+        run: scripts/ci-groups.py base-event ${{ github.event_name }}
 
       - name: Set up bats
         if: env.GROUP_BATS == 'yes'
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
 
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Build the job clock command
         if: env.GROUP_BATS == 'yes'
         working-directory: tools/job-clock
@@ -427,11 +409,12 @@ jobs:
         uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
         with:
           name: static-memo-${{ matrix.group }}
+          # the memo's mark `.bats-fixtures-memo` is a hidden file, and bats serves no entry of a memo without it (keyword: memo mark, #1274)
+          include-hidden-files: true
           path: ${{ runner.temp }}/quire-static/memo
           if-no-files-found: ignore
           retention-days: 2
 
-      # keyword: memo transfer, #1113
       - name: Take the queue's memo
         id: take
         if: github.event_name == 'push' && needs.queue.outputs.skip == 'true'
@@ -462,7 +445,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.plan.outputs.e2e) }}
+        group: ${{ fromJSON(needs.plan.outputs.e2e_jobs) }}
     name: e2e (${{ matrix.group }})
     env:
       GROUP_RUN: ${{ needs.queue.outputs.skip == 'true' && 'no' || toJSON(fromJSON(needs.plan.outputs.e2e_run)[matrix.group]) == 'false' && 'no' || 'yes' }}
@@ -472,6 +455,7 @@ jobs:
         with:
           fetch-depth: 2
 
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - name: Set up bats
         if: env.GROUP_RUN == 'yes'
         uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
@@ -503,13 +487,23 @@ jobs:
         if: env.GROUP_RUN == 'yes'
         run: cp -R homepage dist/pwa/homepage
 
-      # The least Playwright the suite may run on (1.58, its fake clock) is gen-pwa test's own floor (keyword: the fake clock)
       - name: Set up Node.js and Playwright
         if: env.GROUP_RUN == 'yes'
         uses: bats-lang/pwa/.github/actions/e2e-setup@@@COMMIT@@ # @@COMMENT@@
         with:
+          playwright-minimum: "1.58"
           stall-tools: "true"
           japanese-font: "true"
+
+      - name: Set up bats
+        if: env.GROUP_RUN == 'yes'
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      # the evidence check is a bats program (quire#1193, bats-lang/repository-prototype#753)
+      - name: Build the evidence check
+        if: env.GROUP_RUN == 'yes'
+        working-directory: tools/evidence-check
+        run: bats build
 
       - name: Run e2e tests
         id: tests
@@ -518,12 +512,10 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OPEN: never
 
-      # STOPGAP with the evidence tooling: moves to gen-pwa test with pwa#260 (#575, #1008)
       - name: Evidence check
         if: always() && env.GROUP_RUN == 'yes'
-        run: node e2e/evidence-check.js "$RUNNER_TEMP/e2e-timings" --results test-results --require-report --require-capture --group "${{ matrix.group }}" --summary "e2e-screenshots-${{ matrix.group }},e2e-report-${{ matrix.group }},e2e-stall-captures-${{ matrix.group }}"
+        run: tools/evidence-check/dist/debug/evidence_check "$RUNNER_TEMP/e2e-timings" --results test-results --require-report --require-capture --group "${{ matrix.group }}" --summary "e2e-screenshots-${{ matrix.group }},e2e-report-${{ matrix.group }},e2e-stall-captures-${{ matrix.group }}"
 
-      # STOPGAP until pwa's e2e-setup has it (pwa#132); its disk and time limits are #1049's
       - name: Download Chromium's AddressSanitizer build
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
         timeout-minutes: 15
@@ -558,13 +550,13 @@ jobs:
 
       - name: Sanitizer reports
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
-        run: node e2e/evidence-check.js --sanitizer "$QUIRE_SANITIZER_LOGS"
+        run: tools/evidence-check/dist/debug/evidence_check --sanitizer "$QUIRE_SANITIZER_LOGS"
         env:
           QUIRE_SANITIZER_LOGS: ${{ runner.temp }}/sanitizer-reports
 
       - name: Evidence check of the sanitizer run
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
-        run: node e2e/evidence-check.js "$RUNNER_TEMP/sanitizer-timings" --results test-results-sanitizer --require-report
+        run: tools/evidence-check/dist/debug/evidence_check "$RUNNER_TEMP/sanitizer-timings" --results test-results-sanitizer --require-report
 
       - name: Upload sanitizer reports
         if: always() && env.GROUP_RUN == 'yes' && matrix.group == 'reading-tools'
@@ -607,7 +599,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Short retention: a core holds the renderer's memory (keyword: failure capture)
       - name: Upload stall cores
         if: always() && env.GROUP_RUN == 'yes'
         uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
@@ -637,6 +628,7 @@ jobs:
     needs: [plan, queue, checked, build, static, e2e]
     runs-on: ubuntu-24.04
     steps:
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
         with:
           fetch-depth: 2
@@ -648,46 +640,21 @@ jobs:
         working-directory: tools/job-clock
         run: bats build
 
-      - name: What the plan selected
-        env:
-          E2E_RUN: ${{ needs.plan.outputs.e2e_run }}
-          STATIC_RUN: ${{ needs.plan.outputs.static_run }}
-        run: |
-          echo "e2e groups run (false: shown unaffected by the change): $E2E_RUN"
-          echo "static members run, by group: $STATIC_RUN"
+      # No shell in this job's summary (quire#1201, we write bats, not shell)
+      - name: The app passed its check (the step 'Check the app' of job checked)
+        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@@@COMMIT@@ # @@COMMENT@@
+        with:
+          jobs: app
+          results: ${{ toJSON(fromJSON(format('{{"app":{{"result":"{0}"}}}}', needs.checked.outputs.app))) }}
 
-      - name: The app passed its check
-        env:
-          APP_CHECK: ${{ needs.checked.outputs.app }}
-        run: |
-          if [ "$APP_CHECK" != success ]; then
-            echo "::error::bats check of the app did not pass (the step 'Check the app' of job checked ended: '$APP_CHECK')"
-            exit 1
-          fi
-
-      - name: Why the groups did not run again
-        env:
-          QUEUE_SKIP: ${{ needs.queue.outputs.skip }}
-          QUEUE_RUN_URL: ${{ needs.queue.outputs.run_url }}
-          QUEUE_REASON: ${{ needs.queue.outputs.reason }}
-        run: |
-          echo "queue-passed: skip=$QUEUE_SKIP: $QUEUE_REASON"
-          echo "queue-passed run: $QUEUE_RUN_URL"
-          echo "queue-passed: skip=$QUEUE_SKIP, $QUEUE_REASON ($QUEUE_RUN_URL)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: A draft ran plan and build only
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft
-        run: |
-          echo "### Draft: plan and build only" >> "$GITHUB_STEP_SUMMARY"
-          echo "static, e2e and android are not run for a draft; marking the pull request ready runs the whole check on this head." >> "$GITHUB_STEP_SUMMARY"
-      - name: Plan and build passed
+      - name: Plan and build passed (a draft; static, e2e and android are not run, marking the pull request ready runs the whole check on this head)
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         uses: bats-lang/repository-prototype/.github/actions/check-aggregate@@@COMMIT@@ # @@COMMENT@@
         with:
           jobs: plan checked build
           results: ${{ toJSON(needs) }}
 
-      - name: Every group passed
+      - name: Every group passed (queue-passed skip=${{ needs.queue.outputs.skip }}, ${{ needs.queue.outputs.reason }}, ${{ needs.queue.outputs.run_url }})
         if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         uses: bats-lang/repository-prototype/.github/actions/check-aggregate@@@COMMIT@@ # @@COMMENT@@
         with:
@@ -698,7 +665,6 @@ jobs:
         if: always()
         run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
-  # Red until pitboss has checked the current Plan; a draft is exempt (quire#1232, keyword: plan gate)
   check-ready:
     if: (github.event_name == 'merge_group' && github.event.action != 'destroyed') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
@@ -709,20 +675,28 @@ jobs:
       checks: read
       statuses: read
     steps:
-      - name: Start the job's clock
-        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      # The job clock (tools/job-clock, #1195, keyword: job clock, #1113): the last step prints `job took N s`.
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
 
       - name: The pull request is past pitboss's plan check
         env:
           GH_TOKEN: ${{ github.token }}
           PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
-        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" pitboss check-ready bats-lang/quire "$PULL"
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@@@COMMIT@@" pitboss check-ready bats-lang/quire "$PULL"
 
       - name: How long the job took
         if: always()
-        run: echo "job took $(( $(date +%s) - JOB_STARTED )) s"
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
 
-  # Reads nothing of the plan: a skipped caller would never report its required contexts (#656, keyword: checked app)
   android:
     needs: [build, checked]
     if: needs.checked.outputs.app == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
@@ -741,7 +715,6 @@ jobs:
       smoke-share-type: application/epub+zip
       smoke-share-text: Chapter 1
 
-  # Every push to main that passed the check goes to Play's internal track (pwa#90, area: pwa-ref)
   play-internal:
     needs: [check, android]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
