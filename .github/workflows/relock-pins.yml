@@ -72,14 +72,18 @@
 # requests that hold the next relock back: a test run uses another prefix, so it runs
 # beside, and cannot touch, the day's real relock.
 #
-# The previous relock (#545, area: relock hold): the `hold` job lists the open
-# pull requests (of this repository, or of `pull-requests-repository`) whose head
-# branch starts with `branch-prefix`, other than today's branch. When one is open
-# the run ends green without relocking or pushing anything: the step summary
-# names the pull request and the output `held` is its number. A relock pushed
-# on top of a red one only repeats its failures (PR 811 sat red and PR 819
-# failed on the same errors), so the open one is merged or closed first. It
-# is shell in a workflow because bats has no HTTP client (avenue exhausted).
+# The previous relock (#545, area: relock hold; #1032): the `hold` job lists the
+# open pull requests (of this repository, or of `pull-requests-repository`)
+# whose head branch starts with `branch-prefix`, other than today's branch. When
+# one is open, no second pull request is made (a relock pushed on top of a red
+# one only repeats its failures: PR 811 sat red and PR 819 failed on the same
+# errors), and the run is a refresh: the relock is made against the newest pins
+# and pushed to that pull request's own branch, whose pull request is edited. A
+# The output `held` is its
+# number and `branch` the branch the relock goes to. Before #1032 the run ended
+# green with nothing relocked, so a fix merged after the open relock was made
+# (quire's supersede.yml, #1409) never reached the caller. It is shell in a
+# workflow because bats has no HTTP client (avenue exhausted).
 #
 # Do not give `regenerate` to a repository whose workflows use actions/cache or
 # other state that a later run trusts: the command can write the cache for the
@@ -411,8 +415,8 @@ on:
       branch-prefix:
         description: >-
           The relock branch is <prefix><date>; an open pull request from
-          another branch with this prefix holds the relock back (output
-          held). A test run uses another
+          another branch with this prefix is refreshed instead of a new pull
+          request (outputs held and branch). A test run uses another
         type: string
         default: relock/
       pull-requests-repository:
@@ -443,8 +447,11 @@ on:
         default: 'true'
     outputs:
       held:
-        description: The number of the open pull request of the previous relock that held this run back (nothing was relocked, changed is empty); empty when none did
+        description: The number of the open pull request of the previous relock that this run refreshed (its branch is pushed, no second pull request is made); empty when none is open
         value: ${{ jobs.hold.outputs.held }}
+      branch:
+        description: The branch the relock is pushed to (empty when nothing moved); the open previous relock's own branch when held is not empty, else <branch-prefix><date>
+        value: ${{ jobs.relock.outputs.branch }}
       changed:
         description: yes when a pin or the lock moved, else no
         value: ${{ jobs.relock.outputs.changed }}
@@ -490,6 +497,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       held: ${{ steps.hold.outputs.held }}
+      held-branch: ${{ steps.hold.outputs.held-branch }}
     steps:
       - name: Look for the previous relock's open pull request
         id: hold
@@ -518,19 +526,19 @@ jobs:
             exit 0
           fi
           read -r number branch < previous.txt
-          echo "held=$number" >> "$GITHUB_OUTPUT"
+          { echo "held=$number"; echo "held-branch=$branch"; } >> "$GITHUB_OUTPUT"
           {
-            echo "### The relock did not run"
+            echo "### The previous relock is refreshed"
             echo
-            echo "The previous relock's pull request is still open: $REPOSITORY#$number (branch \`$branch\`). Nothing was relocked or pushed. Merge it, or close it, and the next run relocks."
+            echo "The previous relock's pull request is still open: $REPOSITORY#$number (branch \`$branch\`). No second pull request is made: the relock is made against the newest pins and goes to that branch."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::the relock did not run: $REPOSITORY#$number ($branch) is the previous relock and is still open"
+          echo "::notice::the previous relock $REPOSITORY#$number ($branch) is still open: this run refreshes it"
 
   # Job 0 (only with repin-command): the caller's command, with nothing to
   # steal, before anything is relocked (see the header)
   repin:
     needs: hold
-    if: inputs.repin-command != '' && needs.hold.outputs.held == ''
+    if: inputs.repin-command != ''
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(inputs.repin-timeout-minutes) }}
     permissions: {}
@@ -661,7 +669,7 @@ jobs:
   relock:
     needs: [hold, repin]
     if: >-
-      always() && needs.hold.result == 'success' && needs.hold.outputs.held == ''
+      always() && needs.hold.result == 'success'
       && (needs.repin.result == 'success' || needs.repin.result == 'skipped')
     runs-on: ubuntu-24.04
     # 30 minutes for the relock itself; with a regenerate command the step has
@@ -678,7 +686,9 @@ jobs:
       patch-part-7: ${{ steps.hand.outputs.patch-part-7 }}
       patch-part-8: ${{ steps.hand.outputs.patch-part-8 }}
       body: ${{ steps.hand.outputs.body }}
+      branch: ${{ steps.hand.outputs.branch }}
     env:
+      HELD_BRANCH: ${{ needs.hold.outputs.held-branch }}
       PINS: ${{ inputs.workflow-pins }}
       PIN_COPIES: ${{ inputs.pin-copies }}
       CHECK_WORKFLOW: ${{ inputs.check-workflow }}
@@ -1377,12 +1387,13 @@ jobs:
           state=$(sed 's/^changed=//' ~/relock/state)
           echo "changed=$state" >> "$GITHUB_OUTPUT"
           [ "$state" = yes ] || exit 0
-          # the day's branch, decided once here and used by the push
+          # the branch, decided once here and used by the push: the open previous
+          # relock's own (a refresh, #1032), else the day's
           case "$BRANCH_PREFIX" in
             ''|-*|*[!A-Za-z0-9._/-]*) echo "::error::branch-prefix is refused: $BRANCH_PREFIX"; exit 1 ;;
           esac
           date=$(date -u +%Y-%m-%d)
-          { echo "date=$date"; echo "branch=$BRANCH_PREFIX$date"; } >> "$GITHUB_OUTPUT"
+          { echo "date=$date"; echo "branch=${HELD_BRANCH:-$BRANCH_PREFIX$date}"; } >> "$GITHUB_OUTPUT"
           # one path per line, never split or expanded
           printf '%s\n' "$REGENERATE_PATHS" | while IFS= read -r path; do
             [ -z "$path" ] || git add -A -- ":(literal)$path"
