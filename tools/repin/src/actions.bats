@@ -21,6 +21,17 @@
    with a refused line is not rewritten. The lines between the markers `pin-rewrite begin`
    and `pin-rewrite end` are copied as they are. A pin of bats-lang is left alone (its
    pins move by the workflow pins and the setup action's rule: CLAUDE.md, "CI Pattern").
+   A pip git spec, `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>` (quire runs
+   pitboss as `pipx run --spec "git+https://github.com/dev-skill-up/pitboss@<commit>"`), is
+   a pin of a tool, not of an action: such a repository has no release to move to (pitboss
+   has no release and no tag), so the line is copied as it is, with no record, whatever
+   the owner; the relock moves the spec to its repository's newest main with
+   `rewrite_git_specs` below (keyword: repin git spec, bats-lang/repository-prototype#885,
+   #982). Only that spelling is a git spec:
+   `git+ssh:`, `git+http:`, another host, another case or a `uses:` of one is a pin in
+   another spelling and is refused as before, and so is a line with a second pin after a
+   git spec. A `git+https://github.com/...` with no 40 hex digits after it is no pin at all
+   and the line is copied, as any line with no pin.
 
    What becomes of a pin is decided by the version tags of its repository's releases:
    the target is the highest version of the pin's major version that is a candidate
@@ -143,24 +154,12 @@ in
   in published_ok end
 end
 
-fun _validate_lines {l:agz}{n:pos}{releases_len:nat | releases_len <= n}{i:nat | i <= releases_len}
-  .<releases_len - i>.
-  (releases: !$A.borrow(byte, l, n), releases_len: int releases_len, i: int i, number: int): int =
-  if i >= releases_len then 0
-  else let
-    val stop = find_byte(releases, releases_len, i, 10)
-  in
-    if ~_release_line_ok(releases, i, stop) then number
-    else if stop >= releases_len then 0
-    else _validate_lines(releases, releases_len, stop + 1, number + 1)
-  end
-
 (* The number (from 1) of the first line of releases[0, releases_len) that is not a release
    line, else 0. The last line needs no newline; a blank line is not a release line. *)
 #pub fn validate_releases {l:agz}{n:pos}{releases_len:nat | releases_len <= n}
   (releases: !$A.borrow(byte, l, n), releases_len: int releases_len): int
 
-implement validate_releases (releases, releases_len) = _validate_lines(releases, releases_len, 0, 1)
+implement validate_releases (releases, releases_len) = first_bad_line(releases, releases_len, _release_line_ok)
 
 (* ============================================================
    Choosing a release
@@ -431,6 +430,29 @@ in
   else _uses_before(bytes, token, first)
 end
 
+(* Whether `uses:` appears in bytes[i, limit), the cautious test of a quoted `uses:` too *)
+fun _uses_within {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit - i>.
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, i: int i): bool =
+  if i + 5 > limit then false
+  else if span_is(bytes, i, i + 5, "uses:") then true
+  else _uses_within(bytes, limit, i + 1)
+
+(* Whether the token bytes[token, at) of a pin is the repository of a pip git spec,
+   `git+https://github.com/<owner>/<repo>[/<path>]@<40 hex>`, with the `git+https:` just
+   before it and no `uses:` earlier in the line (a git spec is no action reference, quoted or
+   not): a tool
+   pin (keyword: repin git spec). The line is not an action. *)
+fn _git_spec_before {l:agz}{n:pos}{at:nat | at <= n}{start:nat | start <= at}
+  {token:nat | start <= token; token <= at}
+  (bytes: !$A.borrow(byte, l, n), start: int start, token: int token, at: int at): bool =
+  if token < start + 10 then false
+  else if at < token + 13 then false
+  else if ~span_is(bytes, token - 10, token, "git+https:") then false
+  else if ~span_is(bytes, token, token + 13, "//github.com/") then false
+  else if find_byte(bytes, at, token + 13, 47) >= at then false
+  else if ~_segments_ok(bytes, token + 13, at, token + 13) then false
+  else ~_uses_within(bytes, token - 10, start)
+
 (* How a line was dealt with: copied, rewritten, or refused *)
 datatype line_end =
   | Line_copied
@@ -487,6 +509,12 @@ in
   if at - token >= 10 && span_is(text, token, token + 10, "bats-lang/") then let
     val () = _copy_span(text, start, stop, out)
   in Line_copied() end
+  else if _git_spec_before(text, start, token, at) then
+    (if at + 41 > stop then Line_refused()
+     else if _find_pin(text, start, stop, at + 41) < stop then Line_refused()
+     else let
+       val () = _copy_span(text, start, stop, out)
+     in Line_copied() end)
   else if ~_plain_before(text, start, token) then Line_refused()
   else if ~_segments_ok(text, token, at, token) then Line_refused()
   else if at + 41 > stop then Line_refused()
@@ -598,3 +626,185 @@ fun _lines {text_loc,releases_loc:agz}{text_size:pos}
 
 implement rewrite_actions (text, text_len, releases, releases_len, now, out, records) =
   _lines(text, text_len, 0, 1, false, releases, releases_len, now, out, records, false)
+
+(* ============================================================
+   The git specs of tools (keyword: repin git spec, bats-lang/repository-prototype#982)
+
+   A git spec (the spelling above) pins a tool by commit, and its repository has no release:
+   it moves to its repository's newest main, as a pin of workflow-pins does. The heads text is
+   one line for each repository, `<owner>/<repo> <40 hex>` (the relock's ~/relock/heads, one
+   `git ls-remote` for each repository). The lines between the pin-rewrite markers are copied
+   as they are, as actions copies them.
+   ============================================================ *)
+
+(* Whether the line heads[start, stop) is `<owner>/<repo> <40 hex>` *)
+fn _head_line_ok {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}
+  (heads: !$A.borrow(byte, l, n), start: int start, stop: int stop): bool = let
+  val space = find_byte(heads, stop, start, 32)
+in
+  if space >= stop then false
+  else if stop - space <> 41 then false
+  else _repo_ok(heads, start, space) && _hex_bytes(heads, space + 1, stop)
+end
+
+(* The number (from 1) of the first line of heads[0, heads_len) that is not a head line, else
+   0. The last line needs no newline; a blank line is not a head line. *)
+#pub fn validate_heads {l:agz}{n:pos}{heads_len:nat | heads_len <= n}
+  (heads: !$A.borrow(byte, l, n), heads_len: int heads_len): int
+
+implement validate_heads (heads, heads_len) = first_bad_line(heads, heads_len, _head_line_ok)
+
+(* The commit of the line of heads for the repository text[repo_start, repo_stop): whether
+   there is one, and where it is *)
+fun _find_head {heads_loc,text_loc:agz}{heads_size,text_size:pos}
+  {heads_len:nat | heads_len <= heads_size}{i:nat | i <= heads_len}
+  {repo_stop:nat | repo_stop <= text_size}{repo_start:nat | repo_start <= repo_stop}
+  .<heads_len - i>.
+  (heads: !$A.borrow(byte, heads_loc, heads_size), heads_len: int heads_len, i: int i,
+   text: !$A.borrow(byte, text_loc, text_size), repo_start: int repo_start, repo_stop: int repo_stop)
+  : [commit_start,commit_stop:nat | commit_start <= commit_stop; commit_stop <= heads_len]
+    @(bool, int commit_start, int commit_stop) =
+  if i >= heads_len then @(false, 0, 0)
+  else let
+    val stop = find_byte(heads, heads_len, i, 10)
+    val space = find_byte(heads, stop, i, 32)
+    val named = (if space < stop then spans_equal(heads, i, space, text, repo_start, repo_stop)
+      else false): bool
+  in
+    if named then (if space < stop then @(true, space + 1, stop) else @(false, 0, 0))
+    else if stop >= heads_len then @(false, 0, 0)
+    else _find_head(heads, heads_len, stop + 1, text, repo_start, repo_stop)
+  end
+
+(* The git spec of the line text[start, stop): whether it has one (its first pin is a git
+   spec), where its token starts (the `//` after `git+https:`), where its `<owner>/<repo>`
+   ends and where its '@' is; start three times when it has none *)
+fn _git_spec_of_line {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}
+  (text: !$A.borrow(byte, l, n), start: int start, stop: int stop)
+  : [found:bool][token,repo_stop,at:nat | start <= token; token <= repo_stop; repo_stop <= at; at <= stop;
+     ~found || (token + 13 <= repo_stop && at + 41 <= stop)]
+    @(bool found, int token, int repo_stop, int at) = let
+  val [at_pos:int] at = _find_pin(text, start, stop, start)
+in
+  if at >= stop then @(false, start, start, start)
+  else let
+    val [token_pos:int] token = _token_start(text, start, at)
+  in
+    if ~_git_spec_before(text, start, token, at) then @(false, start, start, start)
+    else if token + 13 > at then @(false, start, start, start)
+    else if at + 41 > stop then @(false, start, start, start)
+    else let
+      val owner_stop = find_byte(text, at, token + 13, 47)
+      val repo_stop = (if owner_stop >= at then at else find_byte(text, at, owner_stop + 1, 47))
+        : [k:nat | token_pos + 13 <= k; k <= at_pos] int k
+    in @(true, token, repo_stop, at) end
+  end
+end
+
+(* Whether the line i of text (ending at stop) changes the pin-rewrite region: the region
+   after it *)
+fn _region_after {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop}
+  (text: !$A.borrow(byte, l, n), stop: int stop, i: int i, in_region: bool): bool =
+  if in_region then ~contains_text(text, stop, i, "pin-rewrite end")
+  else contains_text(text, stop, i, "pin-rewrite begin")
+
+fun _spec_repository_lines {l:agz}{n:pos}{text_len:nat | text_len <= n}{i:nat | i <= text_len}
+  .<text_len - i>.
+  (text: !$A.borrow(byte, l, n), text_len: int text_len, i: int i, in_region: bool,
+   out: !$B.sized_rope): void =
+  if i >= text_len then ()
+  else let
+    val stop = find_byte(text, text_len, i, 10)
+    val @(found, token, repo_stop, _) = _git_spec_of_line(text, i, stop)
+    val () =
+      if ~found then ()
+      else if in_region then ()
+      else let
+        val () = _copy_span(text, token + 13, repo_stop, out)
+      in $B.sized_rope_bput(out, "\n") end
+    val region = _region_after(text, stop, i, in_region)
+  in
+    if stop >= text_len then ()
+    else _spec_repository_lines(text, text_len, stop + 1, region, out)
+  end
+
+(* The `<owner>/<repo>` of each git spec of the workflow text[0, text_len), a line each,
+   appended to out (one line for each spec, repeated when two specs name one repository) *)
+#pub fn git_spec_repositories {l:agz}{n:pos}{text_len:nat | text_len <= n}
+  (text: !$A.borrow(byte, l, n), text_len: int text_len, out: !$B.sized_rope): void
+
+implement git_spec_repositories (text, text_len, out) =
+  _spec_repository_lines(text, text_len, 0, false, out)
+
+(* The line text[start, stop) with its git spec moved to its head: false when the spec's
+   repository has no line in heads (nothing is appended then). The line goes to out and,
+   when the commit changes, the move `<spec> <owner>/<repo> <old> <new>` to moves. *)
+fn _spec_line {text_loc,heads_loc:agz}{text_size,heads_size:pos}
+  {stop:nat | stop <= text_size}{start:nat | start <= stop}{heads_len:nat | heads_len <= heads_size}
+  (text: !$A.borrow(byte, text_loc, text_size), start: int start, stop: int stop, in_region: bool,
+   heads: !$A.borrow(byte, heads_loc, heads_size), heads_len: int heads_len,
+   out: !$B.sized_rope, moves: !$B.sized_rope): @(bool, bool) = let
+  val @(found, token, repo_stop, at) = _git_spec_of_line(text, start, stop)
+in
+  if ~found then let val () = _copy_span(text, start, stop, out) in @(true, false) end
+  else if in_region then let val () = _copy_span(text, start, stop, out) in @(true, false) end
+  else let
+    val @(has_head, commit_start, commit_stop) =
+      _find_head(heads, heads_len, 0, text, token + 13, repo_stop)
+  in
+    if ~has_head then @(false, false)
+    else if spans_equal(heads, commit_start, commit_stop, text, at + 1, at + 41) then let
+      val () = _copy_span(text, start, stop, out)
+    in @(true, false) end
+    else let
+      val () = _copy_span(text, start, at + 1, out)
+      val () = _copy_span(heads, commit_start, commit_stop, out)
+      val () = _copy_span(text, at + 41, stop, out)
+      val () = _copy_span(text, token + 13, at, moves)
+      val () = $B.sized_rope_bput(moves, " ")
+      val () = _copy_span(text, token + 13, repo_stop, moves)
+      val () = $B.sized_rope_bput(moves, " ")
+      val () = _copy_span(text, at + 1, at + 41, moves)
+      val () = $B.sized_rope_bput(moves, " ")
+      val () = _copy_span(heads, commit_start, commit_stop, moves)
+      val () = $B.sized_rope_bput(moves, "\n")
+    in @(true, true) end
+  end
+end
+
+fun _spec_lines {text_loc,heads_loc:agz}{text_size,heads_size:pos}
+  {text_len:nat | text_len <= text_size}{i:nat | i <= text_len}{heads_len:nat | heads_len <= heads_size}
+  .<text_len - i>.
+  (text: !$A.borrow(byte, text_loc, text_size), text_len: int text_len, i: int i, number: int,
+   in_region: bool, heads: !$A.borrow(byte, heads_loc, heads_size), heads_len: int heads_len,
+   out: !$B.sized_rope, moves: !$B.sized_rope, changed: bool): @(int, bool) =
+  if i >= text_len then @(0, changed)
+  else let
+    val stop = find_byte(text, text_len, i, 10)
+    val @(headed, moved) = _spec_line(text, i, stop, in_region, heads, heads_len, out, moves)
+  in
+    if ~headed then @(number, changed)
+    else let
+      val () = if stop < text_len then $B.sized_rope_bput(out, "\n") else ()
+      val changed2 = (changed || moved): bool
+      val region = _region_after(text, stop, i, in_region)
+    in
+      if stop >= text_len then @(0, changed2)
+      else _spec_lines(text, text_len, stop + 1, number + 1, region, heads, heads_len, out,
+        moves, changed2)
+    end
+  end
+
+(* The workflow text[0, text_len) with each git spec moved to the commit heads names for its
+   repository: the number (from 1) of the first line whose spec's repository has no head,
+   else 0, and whether a line was rewritten. The new text is appended to out and each move
+   (`<spec> <owner>/<repo> <old> <new>`, the spec without `git+https://github.com/`) to
+   moves; when a line has no head they hold what came before it and the caller discards them. *)
+#pub fn rewrite_git_specs {text_loc,heads_loc:agz}{text_size,heads_size:pos}
+  {text_len:nat | text_len <= text_size}{heads_len:nat | heads_len <= heads_size}
+  (text: !$A.borrow(byte, text_loc, text_size), text_len: int text_len,
+   heads: !$A.borrow(byte, heads_loc, heads_size), heads_len: int heads_len,
+   out: !$B.sized_rope, moves: !$B.sized_rope): @(int, bool)
+
+implement rewrite_git_specs (text, text_len, heads, heads_len, out, moves) =
+  _spec_lines(text, text_len, 0, 1, false, heads, heads_len, out, moves, false)
