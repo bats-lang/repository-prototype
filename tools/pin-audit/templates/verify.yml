@@ -1,0 +1,32 @@
+name: verify
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 0
+
+      # bats's setup action, pinned by commit (#334, as #333 did for
+      # relock-pins): the compiler built from the bootstrap C of the commit
+      # named, ATS2 installed by `bats ats2 install` (SHA-256 checked), and
+      # the package repository at the commit named. verify does not use the
+      # package repository's clone: the checkout above is the one verified.
+      # Both commits are given here, not read from .github/bats-version and
+      # .github/repository-version: those are the relock's, for the pin audit
+      # and the tools' tests (#448); verify is the exception named in CLAUDE.md.
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          bats-version: @@COMMIT@@
+          repository-version: @@COMMIT@@
+          require-lock: 'false'
+
+      - name: Verify added archives
+        run: |
+          scripts/verify-archives.sh ${{ github.event.pull_request.base.sha }}
