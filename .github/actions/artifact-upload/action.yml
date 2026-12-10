@@ -1,0 +1,80 @@
+# The upload of an artifact a later job needs, which survives one failure of
+# GitHub's artifact service (#1006, keyword: artifact upload; bats-lang/quire#1397).
+# A repository calls it by commit and gives the later job the output `name`:
+#
+#   outputs:
+#     android_artifact: ${{ steps.upload-android.outputs.name }}
+#   steps:
+#     - id: upload-android
+#       uses: bats-lang/repository-prototype/.github/actions/artifact-upload@<commit>
+#       with:
+#         name: quire-android
+#         path: dist/android
+#         retention-days: 1
+#         wait-seconds: 60
+#
+# The second upload has a name of its own, `<name>-second`, never `name`
+# again: an upload whose FinalizeArtifact failed leaves its name taken in the
+# run by an artifact that is not listed, and `overwrite: true` deletes only an
+# artifact it finds by listing, so a second upload of the same name gets
+# `(409) Conflict` every time (actions/upload-artifact cf430e0, the research
+# on bats-lang/quire#1397). The output `name` is the artifact that holds the
+# files, `name` or `<name>-second`; a later job downloads that one and never
+# guesses between the two.
+#
+# Inputs reach the shell only as environment variables.
+name: Upload an artifact, and again under a name of its own when that failed
+description: Uploads the files as `name`; when that failed, waits and uploads them as `<name>-second`. The output `name` is the artifact that holds them.
+
+inputs:
+  name:
+    description: The artifact's name. The second upload, made only when the first failed, is `<name>-second`.
+    required: true
+  path:
+    description: The files to upload, one path or pattern a line, as actions/upload-artifact takes them.
+    required: true
+  retention-days:
+    description: The days the artifact is kept, as actions/upload-artifact takes them; empty is the repository's own.
+    required: false
+    default: ''
+  include-hidden-files:
+    description: Whether files whose name starts with a dot are uploaded, as actions/upload-artifact takes it.
+    required: false
+    default: 'false'
+  wait-seconds:
+    description: The seconds waited after a failed first upload, before the second.
+    required: true
+
+outputs:
+  name:
+    description: The artifact that holds the files, `name` or `<name>-second`.
+    value: ${{ inputs.name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Upload the artifact
+      id: first
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
+
+    - name: Wait before the second upload
+      if: steps.first.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: sleep "$WAIT_SECONDS"
+
+    - name: Upload the artifact again, under the same name
+      if: steps.first.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
