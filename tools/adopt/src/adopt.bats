@@ -56,6 +56,7 @@
 #use list as L
 #use process as P
 #use result as R
+#use sha256 as S
 
 staload "support.sats"
 
@@ -347,8 +348,78 @@ in @(arr, k) end
    The pull request's body
    ============================================================ *)
 
-(* The body: its first line, Plan, Execution, Evidence (the two commands adopt ran, with their output), the Head line and the footer *)
-fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 524288}
+(* The end of bytes[0, e) without its white space at the end (Python's str.isspace in ASCII: tab to
+   CR, 28 to 31, space), and the longest run of backticks in it *)
+fun _rstrip_white {l:agz}{n:pos}{e:nat | e <= n} .<e>.
+  (bytes: !$A.borrow(byte, l, n), e: int e): [x:nat | x <= e] int x =
+  if e <= 0 then 0
+  else let
+    val c = byte2int0($A.read<byte>(bytes, e - 1))
+  in
+    if c = 32 || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) then _rstrip_white(bytes, e - 1) else e
+  end
+
+fun _longest_ticks {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k}{r,g:nat} .<k - i>.
+  (bytes: !$A.borrow(byte, l, n), k: int k, i: int i, run: int r, longest: int g): [x:nat] int x =
+  if i >= k then longest
+  else if byte2int0($A.read<byte>(bytes, i)) = 96 then
+    _longest_ticks(bytes, k, i + 1, run + 1, (if run + 1 > longest then run + 1 else longest): [y:nat] int y)
+  else _longest_ticks(bytes, k, i + 1, 0, longest)
+
+fun _put_ticks {count:nat} .<count>. (body: !$B.sized_rope, count: int count): void =
+  if count <= 0 then ()
+  else let
+    val () = $B.sized_rope_bput(body, "`")
+  in _put_ticks(body, count - 1) end
+
+(* The contents inside[0, m) as pitboss expand writes them (keyword: text-lint expand,
+   bats-lang/repository-prototype#1003; dev-skill-up/pitboss src/pitboss/expansion.py block and
+   fence_of, digests.py text_digest), without head=: a fence of backticks longer than any run in
+   the contents (three at least), pitboss-expand sha256= and the first 16 hex digits of the SHA-256
+   of the contents with the white space at the end taken off, the contents, the fence *)
+fn _put_expanded {m:nat | m <= 524288} (body: !$B.sized_rope, inside: $B.builder(m)): void = let
+  val @(array, used) = $B.to_arr(inside)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val e = _rstrip_white(view, used)
+  val longest = _longest_ticks(view, used, 0, 0, 0)
+  val () = $A.drop<byte>(frozen, view)
+  val array = $A.thaw<byte>(frozen)
+  val state = $S.init()
+  val () = $S.update(state, array, e)
+  val digest = $A.alloc<byte>(64)
+  val () = $S.finish(state, digest)
+  val width = (if longest + 1 > 3 then longest + 1 else 3): [w:int | w >= 3] int w
+  val () = _put_ticks(body, width)
+  val () = $B.sized_rope_bput(body, "pitboss-expand sha256=")
+  val @(digest_frozen, digest_view) = $A.freeze<byte>(digest)
+  val () = $B.sized_rope_copy(body, digest_view, 0, 16)
+  val () = $A.drop<byte>(digest_frozen, digest_view)
+  val () = $A.free<byte>($A.thaw<byte>(digest_frozen))
+  val () = $B.sized_rope_bput(body, "\n")
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val () = $B.sized_rope_copy(body, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+  val () = _put_ticks(body, width)
+in $B.sized_rope_bput(body, "\n") end
+
+(* The block of the command and what it printed, output[0, len): "$ ", the command, a newline, the
+   output, and pitboss's line for an output that does not end with a newline *)
+fn _expanded {l:agz}{len:nat | len <= 65536}{command_len:nat | command_len <= 200}
+  (body: !$B.sized_rope, command: string command_len, output: !$A.borrow(byte, l, 524288), len: int len): void = let
+  val ended = (if len <= 0 then true else byte2int0($A.read<byte>(output, len - 1)) = 10): bool
+  val unended = (if ended then "" else "\\ No newline at end of output\n"): [k:nat | k <= 30] string k
+  var inside : $B.builder(0) = $B.create()
+  val () = $B.bput(inside, "$ ")
+  val () = $B.bput(inside, command)
+  val () = $B.put_char(inside, 10)
+  val () = put_range(output, 0, len, inside)
+  val () = $B.bput(inside, unended)
+in _put_expanded(body, inside) end
+
+(* The body: its first line, Plan, Execution, Evidence (the two commands adopt ran, with their output, as pitboss expand writes
+   them, each a row of the Execution), the Head line and the footer *)
+fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 65536}
   (a: !$A.borrow(byte, l, n), name: range(n), ticket: range(n), template: range(n), target: range(n), commit: range(n), comment: range(n), is_issue: bool,
    head: !$A.borrow(byte, head_l, 524288), stat: !$A.borrow(byte, stat_l, 524288), stat_len: int stat_len): $B.sized_rope = let
   val @(ns, ne) = name
@@ -381,11 +452,10 @@ fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 524
   val () = $B.sized_rope_copy(body, a, ms, me)
   val () = $B.sized_rope_bput(body, "`, wrote the file on the branch `adopt-")
   val () = $B.sized_rope_copy(body, a, ks, ke)
-  val () = $B.sized_rope_bput(body, "`, committed and pushed it, and opened this draft pull request.\n\n## Evidence\n\n```\n$ git rev-parse HEAD\n")
-  val () = $B.sized_rope_copy(body, head, 0, 40)
-  val () = $B.sized_rope_bput(body, "\n$ git show --stat --format= HEAD\n")
-  val () = $B.sized_rope_copy(body, stat, 0, stat_len)
-  val () = $B.sized_rope_bput(body, "```\n\nHead: ")
+  val () = $B.sized_rope_bput(body, "`, committed and pushed it, and opened this draft pull request.\n\n| # | Row | Expected |\n|---|-----|----------|\n| E1 | `git rev-parse HEAD` | the head |\n| E2 | `git show --stat --format= HEAD` | the one file this pull request adds |\n\n## Evidence\n\n")
+  val () = _expanded(body, "git rev-parse HEAD", head, 41)
+  val () = _expanded(body, "git show --stat --format= HEAD", stat, stat_len)
+  val () = $B.sized_rope_bput(body, "\nHead: ")
   val () = $B.sized_rope_copy(body, head, 0, 40)
   val () = $B.sized_rope_bput(body, "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n")
 in body end
@@ -457,6 +527,9 @@ fn _open {a_l:agz}{n:pos | n <= 4096}{rev_len:nat | rev_len <= 1000}
                  val @(stat_frozen, stat_view) = $A.freeze<byte>(stat_array)
                  val written =
                    (if ~shown then false
+                    else if stat_len > 65536 then let
+                      val () = prerrln! ("adopt: git show --stat printed more than 65536 bytes, more than the body's Evidence holds")
+                    in false end
                     else write_rope(_body_path(a, name), _body(a, name, ticket, template, target, commit, comment, is_issue, head_view, stat_view, stat_len))): bool
                  val result =
                    (if ~written then _fail(a, name, "writing the body")
