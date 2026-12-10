@@ -687,6 +687,19 @@ fn test_quire_guidelines_lint_passes_with_any_pins (): bool = let
   val () = _names(dir, "after\nbefore\n")
 in _judge(dir, 0, ".github/workflows/guidelines-lint.yml: pass, equal to the template guidelines-lint-quire.yml", "0 not canonical", "", "::error") end
 
+(* Quire's guidelines-lint.yml with its comments stripped (quire#728) and quire main's form before it, kept for one cycle, both pass, each by its own template's name *)
+fn test_quire_guidelines_lint_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-guidelines-lint-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "guidelines-lint.yml", "templates/guidelines-lint-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/guidelines-lint.yml: pass, equal to the template guidelines-lint-quire.yml", ".github/workflows/guidelines-lint.yml: pass, equal to the template guidelines-lint-quire-before-comments.yml", "0 not canonical", "::error") end
+
 (* The nearest refused input: guidelines-lint.yml with one byte of a non-pin line changed (offset 10 of the template, inside the name) is not canonical *)
 fn test_quire_guidelines_lint_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-guidelines-lint-changed"
@@ -1910,6 +1923,16 @@ fn test_quire_mutation_before_job_watch_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire main's mutation.yml before the job watch with its comments stripped (quire#728) passes by its own template's name *)
+fn test_quire_mutation_comments_stripped_before_job_watch_passes (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-stripped-before-job-watch"
+  val () = _fresh(dir)
+  val () = _plant(dir, "stripped")
+  val () = _fill(dir, "stripped", "mutation.yml", "templates/mutation-quire-comments-stripped-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "stripped")
+  val () = _names(dir, "stripped\n")
+in _judge(dir, 0, ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-comments-stripped-before-job-watch.yml", "0 not canonical", "", "::error") end
 
 (* Quire's relock caller before quire#728 and the form after it both pass, each by its own template's name *)
 fn test_quire_relock_comment_forms_pass (): bool = let
