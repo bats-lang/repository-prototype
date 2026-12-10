@@ -674,6 +674,29 @@ fn test_verify_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/verify.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's guidelines-lint.yml (repository-prototype#775, quire#1263) is a template, not an allowlisted hash: Dependabot moves its checkout pin. It passes with two different sets of pins *)
+fn test_quire_guidelines_lint_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/quire-guidelines-lint"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "0123456789abcdef0123456789abcdef01234567", "v7.1.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/guidelines-lint.yml: pass, equal to the template guidelines-lint-quire.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: guidelines-lint.yml with one byte of a non-pin line changed (offset 10 of the template, inside the name) is not canonical *)
+fn test_quire_guidelines_lint_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-guidelines-lint-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/guidelines-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
