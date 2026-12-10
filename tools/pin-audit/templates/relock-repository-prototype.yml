@@ -1,0 +1,29 @@
+# Daily: relock this package and move its CI pins to their newest, as a
+# pull request that runs check.yml (bats-lang/repository-prototype#269).
+# The work is the shared relock-pins.yml, called by commit.
+name: relock
+
+on:
+  schedule:
+    - cron: '@@MINUTE@@ 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  issues: write
+
+jobs:
+  relock:
+    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@@@COMMIT@@ # @@COMMENT@@
+    secrets: inherit
+    with:
+      # this repository's own workflows call bats's setup action by commit, so the relock moves it
+      # (`bats check-pins` refuses a bats-lang pin by commit that no workflow-pins lists, bats#653;
+      # repository-prototype#977)
+      workflow-pins: |
+        bats-lang/repository-prototype/.github/workflows/publish.yml
+        bats-lang/repository-prototype/.github/workflows/package-check.yml
+        bats-lang/repository-prototype/.github/workflows/relock-pins.yml
+        bats-lang/bats/.github/actions/setup

@@ -1,0 +1,184 @@
+# The check job of every library repository (#393, piece of #353). A library's
+# .github/workflows/check.yml is only a caller of this workflow, by commit
+# (#269), and chooses what runs by which test directories it has, never by
+# editing a workflow:
+#
+#   name: check
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#       branches: [main]
+#       types: [opened, synchronize, reopened, ready_for_review]
+#     workflow_dispatch:
+#   jobs:
+#     check:
+#       uses: bats-lang/repository-prototype/.github/workflows/package-check.yml@<commit> # <version>
+#
+# What runs: the bats setup action, `bats check`, `bats test`, then each kind
+# of test only when its directory exists: tests/static, tests/dynamic (with
+# valgrind, and with Node and `npm ci` when tests/dynamic/package.json
+# exists), tests/c (a job of its own on ubuntu-24.04). The
+# existence tests are `hashFiles(...) != ''`, a GitHub expression, so no shell
+# decides anything. The lock: CLAUDE.md, "A library's check.yml".
+#
+# patsopt's C is kept between runs (#928, keyword: patsopt cache): the job sets
+# BATS_CACHE_DIR, bats's own shared cache (bats's .claude/rules/shared-cache.md), and the
+# cache action only restores it before `bats check` and saves it after the last step.
+# What a restored entry is trusted for is bats's: it keys an entry by what patsopt read
+# and judges a hit itself, so a stale restore is a miss and never a wrong answer.
+#
+# Then the two checks of #940 (keyword: text-lint review) on the bats the
+# change adds: text-lint is checked out from this repository at a commit
+# written in the step and built, git writes the diff of the change, and
+# text_lint reporting (check 2: a default arm or a case or case- of a match of
+# constructors, a copied definition) and text_lint mutants (check 1: an added
+# arm whose change no test fails) run on it.
+#
+# A draft pull request runs no job (#525, keyword: draft-ci): every job carries
+# the condition `github.event_name != 'pull_request' ||
+# !github.event.pull_request.draft` (the caller's event, as a called workflow
+# sees it), so push, workflow_dispatch and the merge queue run unchanged, the
+# caller's `check / check` is reported as skipped (not missing) for a draft,
+# and `ready_for_review` in the caller's types starts the check on the head
+# when the pull request is marked ready.
+name: package-check
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+
+      # require-lock stays at the action's default, true: a package with no
+      # dependencies commits the empty bats.lock that `bats lock` writes, so
+      # `bats check` also refuses a #use the lock does not name (CLAUDE.md, "A library's check.yml")
+      - name: Set up bats
+        id: bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself (#928)
+      - name: Restore patsopt's C
+        uses: actions/cache/restore@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
+
+      - name: bats check
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: bats check --repository "$REPOSITORY"
+
+      # A package's unit tests are in its src/ ($UNITTEST.run blocks), so there
+      # is no directory to look for: a package with none prints "no tests found"
+      # and exits 0 (about 2 s)
+      - name: Unit tests
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: bats test --repository "$REPOSITORY"
+
+      - name: Static tests
+        if: hashFiles('tests/static/**') != ''
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: tests/static/run.sh "$REPOSITORY"
+
+      - name: Install valgrind
+        if: hashFiles('tests/dynamic/**') != ''
+        run: sudo apt-get install -y -q valgrind
+
+      - name: Set up Node.js
+        if: hashFiles('tests/dynamic/package.json') != ''
+        uses: actions/setup-node@@@COMMIT@@ # @@COMMENT@@
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the dynamic tests' Node packages
+        if: hashFiles('tests/dynamic/package.json') != ''
+        working-directory: tests/dynamic
+        run: npm ci --no-audit --no-fund
+
+      - name: Dynamic tests
+        if: hashFiles('tests/dynamic/**') != ''
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: tests/dynamic/run.sh "$REPOSITORY"
+
+      # #940 (keyword: text-lint review). A reusable workflow cannot read its own
+      # ref (CLAUDE.md), so text-lint's commit is written here: the last commit of
+      # repository-prototype that changed tools/text-lint.
+      # Outside the work tree (#988): actions/checkout takes no path outside the workspace, and a
+      # directory inside it is untracked, which `bats upload` (run by a package's tests/static/run.sh
+      # under text_lint mutants) refuses as a dirty work tree.
+      - name: Check out text-lint
+        env:
+          TEXT_LINT_COMMIT: 28b78a0c5aee67bc2d6d629375e7cf8d0c3532eb
+        run: |
+          git init -q "$RUNNER_TEMP/text-lint-checkout"
+          git -C "$RUNNER_TEMP/text-lint-checkout" fetch -q --depth 1 https://github.com/bats-lang/repository-prototype "$TEXT_LINT_COMMIT"
+          git -C "$RUNNER_TEMP/text-lint-checkout" checkout -q --detach FETCH_HEAD
+
+      - name: Build text-lint
+        working-directory: ${{ runner.temp }}/text-lint-checkout/tools/text-lint
+        env:
+          TOOLS: ${{ runner.temp }}/text-lint-checkout
+        run: bats build --repository "$TOOLS"
+
+      # The change's diff (fetch-depth 2: HEAD^1 is a pull request's base, or the commit before a push)
+      - name: Write the change's diff
+        run: git diff -U0 --output="$RUNNER_TEMP/changes.diff" HEAD^1 HEAD
+
+      - name: Check the failure reporting of the change (check 2)
+        run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
+
+      - name: Check that a test needs each changed arm (check 1)
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
+
+      # Saved only when every step above passed
+      - name: Save patsopt's C
+        uses: actions/cache/save@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+
+  # A job's own `if` cannot call hashFiles (only a step's can), and a matrix
+  # cannot be empty, so this job says whether tests/c exists as the outcome of
+  # a step that runs only then; the next job is skipped otherwise.
+  layout:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    outputs:
+      c-tests: ${{ steps.c-tests.outcome }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      - name: tests/c exists
+        id: c-tests
+        if: hashFiles('tests/c/**') != ''
+        run: echo "tests/c exists"
+
+  c-runtime:
+    needs: layout
+    if: needs.layout.outputs.c-tests == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      - name: C runtime tests
+        run: tests/c/run.sh

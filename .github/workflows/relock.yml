@@ -19,7 +19,11 @@ jobs:
     uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@5d2a5e52b0e01476ecfb8041a8c4ca6c01a1fcb4 # repository-prototype main 5d2a5e5
     secrets: inherit
     with:
+      # this repository's own workflows call bats's setup action by commit, so the relock moves it
+      # (`bats check-pins` refuses a bats-lang pin by commit that no workflow-pins lists, bats#653;
+      # repository-prototype#977)
       workflow-pins: |
         bats-lang/repository-prototype/.github/workflows/publish.yml
         bats-lang/repository-prototype/.github/workflows/package-check.yml
         bats-lang/repository-prototype/.github/workflows/relock-pins.yml
+        bats-lang/bats/.github/actions/setup

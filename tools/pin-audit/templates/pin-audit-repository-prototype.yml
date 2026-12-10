@@ -1,0 +1,85 @@
+# The weekly pin audit (bats-lang/repository-prototype#397, #405): tools/pin-audit clones every
+# non-archived repository of the organisation, checks its workflow files against the allowlist and
+# the templates and its CI inputs with `bats check-pins --discover`, and files one ticket in each
+# repository that diverges (--file-tickets). It opens no pull request. GH_TOKEN is the secret
+# AUDIT_TOKEN (repository-prototype#408), which can file tickets in every repository; without it
+# the audit exits 1 and says the token is missing.
+#
+# Job `own` runs the same two checks over this repository on every pull request and push to main
+# (#977, keyword: own pin audit): the weekly audit was the only run over it, so main drifted out of
+# its own audit with every check green. The audit clones bats-lang/repository-prototype; git's
+# url.<base>.insteadOf, given in the environment, makes that clone the commit this job checked out.
+name: pin audit
+
+on:
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+
+      # bats's setup action, pinned by commit as tools-test.yml pins it: the compiler built from
+      # the bootstrap C of the commit named (the one that runs bats check-pins), ATS2 installed
+      # by `bats ats2 install`, and a package repository at the commit named. The two commits are
+      # the pin files .github/bats-version and .github/repository-version, which the daily relock
+      # moves (#448), so the audit runs with the newest compiler.
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+
+      - name: Build the pin audit
+        working-directory: tools/pin-audit
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Audit every repository and file a ticket for each that diverges
+        env:
+          GH_TOKEN: ${{ secrets.AUDIT_TOKEN }}
+        run: tools/pin-audit/dist/release/pin_audit --file-tickets
+
+  own:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          # the setup action names a pull request's head, the merge's second parent (bats#283)
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          require-lock: 'false'
+
+      - name: Check that every CI input is pinned and every bats-lang pin is moved by relock.yml
+        run: bats check-pins --discover
+
+      - name: Build the pin audit
+        working-directory: tools/pin-audit
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Audit this repository's checked-out commit
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: url.file://${{ github.workspace }}.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/bats-lang/repository-prototype.git
+        run: tools/pin-audit/dist/release/pin_audit --repository repository-prototype
