@@ -704,6 +704,29 @@ fn test_hunt_workflow_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/hunt.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* pwa's play-release.yml (repository-prototype#462), the reusable workflow quire's play-internal job calls by commit, is a template, not an allowlisted hash: the relock and Dependabot move its three action pins. It passes with two different sets of pins *)
+fn test_play_release_workflow_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/play-release-pinned"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "play-release.yml", "templates/play-release.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "play-release.yml", "templates/play-release.yml", "0123456789abcdef0123456789abcdef01234567", "v2.0.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/play-release.yml: pass, equal to the template play-release.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: play-release.yml with one byte of a non-pin line changed (offset 5, inside the first comment) is not canonical *)
+fn test_play_release_workflow_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/play-release-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "play-release.yml", "templates/play-release.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/play-release.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* pwa's check.yml (repository-prototype#793) is a template, not an allowlisted hash: the relock and Dependabot move its pins. It passes with two different sets of pins, by its template's name *)
 fn test_pwa_check_passes_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/pwa-check"
