@@ -1,0 +1,16 @@
+# Fixture of the git specs (#982, area: repin git spec): quire's two pitboss lines
+# (check.yml's check-ready, plan-gate.yml's recheck-ready), with the archived
+# bats-lang/callback in place of pitboss, so its main cannot move between the relock
+# and the check that compares the moved commit with its git ls-remote. Never run.
+name: git-specs
+on:
+  workflow_dispatch:
+jobs:
+  check-ready:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: pipx run --spec "git+https://github.com/bats-lang/callback@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" callback check-ready
+  recheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: pipx run --spec "git+https://github.com/bats-lang/callback@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" callback recheck-ready

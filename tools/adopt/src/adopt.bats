@@ -56,6 +56,7 @@
 #use list as L
 #use process as P
 #use result as R
+#use sha256 as S
 
 staload "support.sats"
 
@@ -110,7 +111,14 @@ fn _is_comment {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), comment: r
   val @(ms, me) = comment
 in ms < me && class_end(a, me, ms, Class_printable()) = me end
 
-(* NAME#TICKET at at: whether it is one (a name of letters, digits and . _ -, a hash, one to nine digits), the name, the ticket, and where the next starts *)
+(* Whether the bytes of a[i, e) are all dots: `.` and `..` name a directory, never a repository (#610) *)
+fun _all_dots {l:agz}{n:pos}{e:nat | e <= n}{i:nat | i <= e} .<e - i>.
+  (a: !$A.borrow(byte, l, n), e: int e, i: int i): bool =
+  if i >= e then true
+  else if byte2int0($A.read<byte>(a, i)) = 46 then _all_dots(a, e, i + 1)
+  else false
+
+(* NAME#TICKET at at: whether it is one (a name of letters, digits and . _ -, not only dots, a hash, one to nine digits), the name, the ticket, and where the next starts *)
 fn _entry {l:agz}{n:pos | n <= 4096}{len:nat | len <= n}{at:nat | at <= len}
   (a: !$A.borrow(byte, l, n), len: int len, at: int at)
   : @(bool, range(n), range(n), [next:nat | next <= len; at >= len || at < next] int next) = let
@@ -121,6 +129,7 @@ in
   if hash >= stop then @(false, @(0, 0), @(0, 0), next)
   else if hash <= at then @(false, @(0, 0), @(0, 0), next)
   else if class_end(a, hash, at, Class_name()) != hash then @(false, @(0, 0), @(0, 0), next)
+  else if _all_dots(a, hash, at) then @(false, @(0, 0), @(0, 0), next)
   else let
     val digits_end = class_end(a, stop, hash + 1, Class_digit())
   in
@@ -130,6 +139,19 @@ in
     else @(true, @(at, hash), @(hash + 1, stop), next)
   end
 end
+
+(* The name of the first entry from at that is only dots (#610), or the empty range at 0 when there is none *)
+fun _find_dotted {l:agz}{n:pos | n <= 4096}{len:nat | len <= n}{at:nat | at <= len} .<len - at>.
+  (a: !$A.borrow(byte, l, n), len: int len, at: int at): range(n) =
+  if at >= len then @(0, 0)
+  else let
+    val stop = _arg_stop(a, len, at)
+    val next = _arg_next(a, len, at)
+    val hash = find_byte(a, stop, at, 35)
+    val dotted = (hash < stop && hash > at && class_end(a, hash, at, Class_name()) = hash && _all_dots(a, hash, at)): bool
+  in
+    if dotted then @(at, hash) else _find_dotted(a, len, next)
+  end
 
 (* Whether two ranges of the arguments are the same text *)
 fn _same {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), left: range(n), right: range(n)): bool = let
@@ -326,8 +348,105 @@ in @(arr, k) end
    The pull request's body
    ============================================================ *)
 
-(* The body: its first line, Plan, Execution, Evidence (the two commands adopt ran, with their output), the Head line and the footer *)
-fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 524288}
+(* The length of the white space character that ends at e, in UTF-8: 1 for ASCII's (tab to CR, 28
+   to 31, space), 2 for U+0085 and U+00A0, 3 for U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F,
+   U+205F and U+3000 (what Python's str.isspace, and so str.rstrip in pitboss's text_digest, takes),
+   0 when it is none. text-lint's lint.bats has the same reading (_white_end, keyword: text-lint
+   expand): the two packages share no module, so the check and the writer each have it *)
+fn _white_end {l:agz}{n:pos}{e:nat | e <= n}
+  (bytes: !$A.borrow(byte, l, n), e: int e): [k:nat | k <= e] int k =
+  if e < 1 then 0
+  else let
+    val z = byte2int0($A.read<byte>(bytes, e - 1))
+  in
+    if z = 32 || (z >= 9 && z <= 13) || (z >= 28 && z <= 31) then 1
+    else if e < 2 then 0
+    else let
+      val y = byte2int0($A.read<byte>(bytes, e - 2))
+    in
+      if y = 194 && (z = 133 || z = 160) then 2
+      else if e < 3 then 0
+      else let
+        val x = byte2int0($A.read<byte>(bytes, e - 3))
+        val three =
+          (x = 225 && y = 154 && z = 128)
+          || (x = 226 && y = 128 && ((z >= 128 && z <= 138) || z = 168 || z = 169 || z = 175))
+          || (x = 226 && y = 129 && z = 159)
+          || (x = 227 && y = 128 && z = 128)
+      in if three then 3 else 0 end
+    end
+  end
+
+(* The end of bytes[0, e) without its white space at the end *)
+fun _rstrip_white {l:agz}{n:pos}{e:nat | e <= n} .<e>.
+  (bytes: !$A.borrow(byte, l, n), e: int e): [x:nat | x <= e] int x = let
+  val k = _white_end(bytes, e)
+in
+  if k > 0 then _rstrip_white(bytes, e - k) else e
+end
+
+(* The longest run of backticks in bytes[i, k) *)
+fun _longest_ticks {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k}{r,g:nat} .<k - i>.
+  (bytes: !$A.borrow(byte, l, n), k: int k, i: int i, run: int r, longest: int g): [x:nat] int x =
+  if i >= k then longest
+  else if byte2int0($A.read<byte>(bytes, i)) = 96 then
+    _longest_ticks(bytes, k, i + 1, run + 1, (if run + 1 > longest then run + 1 else longest): [y:nat] int y)
+  else _longest_ticks(bytes, k, i + 1, 0, longest)
+
+fun _put_ticks {count:nat} .<count>. (body: !$B.sized_rope, count: int count): void =
+  if count <= 0 then ()
+  else let
+    val () = $B.sized_rope_bput(body, "`")
+  in _put_ticks(body, count - 1) end
+
+(* The contents inside[0, m) as pitboss expand writes them (keyword: text-lint expand,
+   bats-lang/repository-prototype#1003; dev-skill-up/pitboss src/pitboss/expansion.py block and
+   fence_of, digests.py text_digest), without head=: a fence of backticks longer than any run in
+   the contents (three at least), pitboss-expand sha256= and the first 16 hex digits of the SHA-256
+   of the contents with the white space at the end taken off, the contents, the fence *)
+fn _put_expanded {m:nat | m <= 524288} (body: !$B.sized_rope, inside: $B.builder(m)): void = let
+  val @(array, used) = $B.to_arr(inside)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val e = _rstrip_white(view, used)
+  val longest = _longest_ticks(view, used, 0, 0, 0)
+  val () = $A.drop<byte>(frozen, view)
+  val array = $A.thaw<byte>(frozen)
+  val state = $S.init()
+  val () = $S.update(state, array, e)
+  val digest = $A.alloc<byte>(64)
+  val () = $S.finish(state, digest)
+  val width = (if longest + 1 > 3 then longest + 1 else 3): [w:int | w >= 3] int w
+  val () = _put_ticks(body, width)
+  val () = $B.sized_rope_bput(body, "pitboss-expand sha256=")
+  val @(digest_frozen, digest_view) = $A.freeze<byte>(digest)
+  val () = $B.sized_rope_copy(body, digest_view, 0, 16)
+  val () = $A.drop<byte>(digest_frozen, digest_view)
+  val () = $A.free<byte>($A.thaw<byte>(digest_frozen))
+  val () = $B.sized_rope_bput(body, "\n")
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val () = $B.sized_rope_copy(body, view, 0, used)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+  val () = _put_ticks(body, width)
+in $B.sized_rope_bput(body, "\n") end
+
+(* The block of the command and what it printed, output[0, len): "$ ", the command, a newline, the
+   output, and pitboss's line for an output that does not end with a newline *)
+fn _expanded {l:agz}{len:nat | len <= 65536}{command_len:nat | command_len <= 200}
+  (body: !$B.sized_rope, command: string command_len, output: !$A.borrow(byte, l, 524288), len: int len): void = let
+  val ended = (if len <= 0 then true else byte2int0($A.read<byte>(output, len - 1)) = 10): bool
+  val unended = (if ended then "" else "\\ No newline at end of output\n"): [k:nat | k <= 30] string k
+  var inside : $B.builder(0) = $B.create()
+  val () = $B.bput(inside, "$ ")
+  val () = $B.bput(inside, command)
+  val () = $B.put_char(inside, 10)
+  val () = put_range(output, 0, len, inside)
+  val () = $B.bput(inside, unended)
+in _put_expanded(body, inside) end
+
+(* The body: its first line, Plan, Execution, Evidence (the two commands adopt ran, with their output, as pitboss expand writes
+   them, each a row of the Execution), the Head line and the footer *)
+fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 65536}
   (a: !$A.borrow(byte, l, n), name: range(n), ticket: range(n), template: range(n), target: range(n), commit: range(n), comment: range(n), is_issue: bool,
    head: !$A.borrow(byte, head_l, 524288), stat: !$A.borrow(byte, stat_l, 524288), stat_len: int stat_len): $B.sized_rope = let
   val @(ns, ne) = name
@@ -360,11 +479,10 @@ fn _body {l,head_l,stat_l:agz}{n:pos | n <= 4096}{stat_len:nat | stat_len <= 524
   val () = $B.sized_rope_copy(body, a, ms, me)
   val () = $B.sized_rope_bput(body, "`, wrote the file on the branch `adopt-")
   val () = $B.sized_rope_copy(body, a, ks, ke)
-  val () = $B.sized_rope_bput(body, "`, committed and pushed it, and opened this draft pull request.\n\n## Evidence\n\n```\n$ git rev-parse HEAD\n")
-  val () = $B.sized_rope_copy(body, head, 0, 40)
-  val () = $B.sized_rope_bput(body, "\n$ git show --stat --format= HEAD\n")
-  val () = $B.sized_rope_copy(body, stat, 0, stat_len)
-  val () = $B.sized_rope_bput(body, "```\n\nHead: ")
+  val () = $B.sized_rope_bput(body, "`, committed and pushed it, and opened this draft pull request.\n\n| # | Row | Expected |\n|---|-----|----------|\n| E1 | `git rev-parse HEAD` | the head |\n| E2 | `git show --stat --format= HEAD` | the one file this pull request adds |\n\n## Evidence\n\n")
+  val () = _expanded(body, "git rev-parse HEAD", head, 41)
+  val () = _expanded(body, "git show --stat --format= HEAD", stat, stat_len)
+  val () = $B.sized_rope_bput(body, "\nHead: ")
   val () = $B.sized_rope_copy(body, head, 0, 40)
   val () = $B.sized_rope_bput(body, "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n")
 in body end
@@ -387,9 +505,9 @@ fn _line {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n)):
 in print! (": ") end
 
 (* A step that failed: the line of the repository says so; the failure is counted (1) *)
-fn _fail {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n), step: string, status: int): int = let
+fn _fail {l:agz}{n:pos | n <= 4096} (a: !$A.borrow(byte, l, n), name: range(n), step: string): int = let
   val () = _line(a, name)
-  val () = println! ("- - failed: ", step, " (status ", status, ")")
+  val () = println! ("- - failed: ", step)
 in 1 end
 
 (* git -C <the clone> and the arguments *)
@@ -418,31 +536,33 @@ fn _open {a_l:agz}{n:pos | n <= 4096}{rev_len:nat | rev_len <= 1000}
   val @(ns, ne) = name
   val @(ks, ke) = ticket
   var head : $B.builder(0) = $B.create()
-          val @(parsed, _) = capture_with("git", $L.list_vt_cons(arg_text("git"), _git_in(a, name, args2(arg_text("rev-parse"), arg_text(rev)))), no_arguments(), head)
+          val parsed = is_whole(run_into("git", _git_in(a, name, args2(arg_text("rev-parse"), arg_text(rev))), head))
           val @(head_array, head_len) = $B.to_arr(head)
           val @(head_frozen, head_view) = $A.freeze<byte>(head_array)
-          val head_ok = (parsed = 0 && hex_step(head_view, head_len, 0, 40) >= 0): bool
+          val head_ok = (parsed && hex_step(head_view, head_len, 0, 40) >= 0): bool
           val result =
-            (if ~head_ok then _fail(a, name, "git rev-parse", parsed)
+            (if ~head_ok then _fail(a, name, "git rev-parse")
              else let
                val pushed =
-                 (if push then run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("push"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, ""))))) else 0): int
+                 (if push then run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("push"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, ""))))) else true): bool
              in
-               if pushed != 0 then _fail(a, name, "git push", pushed)
+               if ~pushed then _fail(a, name, "git push")
                else let
                  var stat : $B.builder(0) = $B.create()
-                 val @(shown, _) = capture_with("git", $L.list_vt_cons(arg_text("git"), _git_in(a, name, $L.list_vt_cons(arg_text("show"), args3(arg_text("--stat"), arg_text("--format="), arg_text(rev))))), no_arguments(), stat)
+                 val shown = is_whole(run_into("git", _git_in(a, name, $L.list_vt_cons(arg_text("show"), args3(arg_text("--stat"), arg_text("--format="), arg_text(rev)))), stat))
                  val @(stat_array, stat_len) = $B.to_arr(stat)
                  val @(stat_frozen, stat_view) = $A.freeze<byte>(stat_array)
                  val written =
-                   (if shown != 0 then false
+                   (if ~shown then false
+                    else if stat_len > 65536 then let
+                      val () = prerrln! ("adopt: git show --stat printed more than 65536 bytes, more than the body's Evidence holds")
+                    in false end
                     else write_rope(_body_path(a, name), _body(a, name, ticket, template, target, commit, comment, is_issue, head_view, stat_view, stat_len))): bool
                  val result =
-                   (if ~written then _fail(a, name, "writing the body", shown)
+                   (if ~written then _fail(a, name, "writing the body")
                     else let
                       var url : $B.builder(0) = $B.create()
-                      val @(opened, _) = capture_with("gh",
-                        $L.list_vt_cons(arg_text("gh"),
+                      val opened = is_whole(run_into("gh",
                         _push2(arg_text("api"), arg_range("repos/bats-lang/", a, ns, ne, "/pulls"),
                         _push2(arg_text("-X"), arg_text("POST"),
                         _push2(arg_text("-f"), _title_field(a, template, commit),
@@ -450,14 +570,14 @@ fn _open {a_l:agz}{n:pos | n <= 4096}{rev_len:nat | rev_len <= 1000}
                         _push2(arg_text("-f"), arg_text("base=main"),
                         _push2(arg_text("-F"), arg_text("draft=true"),
                         _push2(arg_text("-F"), arg_range("body=@adopt-clones/", a, ns, ne, ".body.md"),
-                        args2(arg_text("--jq"), arg_text(".html_url")))))))))),
-                        no_arguments(), url)
+                        args2(arg_text("--jq"), arg_text(".html_url"))))))))),
+                        url))
                       val @(url_array, url_len) = $B.to_arr(url)
                       val @(url_frozen, url_view) = $A.freeze<byte>(url_array)
                       val url_stop = find_byte(url_view, url_len, 0, 10)
                       val result =
-                        (if opened != 0 then _fail(a, name, "gh api pulls", opened)
-                         else if url_stop <= 0 then _fail(a, name, "gh api pulls printed no pull request", opened)
+                        (if ~opened then _fail(a, name, "gh api pulls")
+                         else if url_stop <= 0 then _fail(a, name, "gh api pulls printed no pull request")
                          else let
                            val () = _line(a, name)
                            val () = print_range(url_view, 0, url_stop)
@@ -481,30 +601,29 @@ fn _resume {a_l:agz}{n:pos | n <= 4096}
   val @(ns, ne) = name
   val @(ks, ke) = ticket
   var found : $B.builder(0) = $B.create()
-  val @(listed, _) = capture_with("gh",
-    $L.list_vt_cons(arg_text("gh"),
+  val listed = is_whole(run_into("gh",
     _push2(arg_text("api"), arg_range("repos/bats-lang/", a, ns, ne, "/pulls"),
     _push2(arg_text("-X"), arg_text("GET"),
     _push2(arg_text("-f"), arg_range("head=bats-lang:adopt-", a, ks, ke, ""),
     _push2(arg_text("-f"), arg_text("state=open"),
-    args2(arg_text("--jq"), arg_text(".[] | .html_url"))))))),
-    no_arguments(), found)
+    args2(arg_text("--jq"), arg_text(".[] | .html_url")))))),
+    found))
   val @(found_array, found_len) = $B.to_arr(found)
   val @(found_frozen, found_view) = $A.freeze<byte>(found_array)
   val found_stop = find_byte(found_view, found_len, 0, 10)
   val result =
-    (if listed != 0 then _fail(a, name, "gh api pulls list", listed)
+    (if ~listed then _fail(a, name, "gh api pulls list")
      else if found_len > 0 then
-       (if found_stop <= 0 then _fail(a, name, "gh api pulls list printed no address", listed)
+       (if found_stop <= 0 then _fail(a, name, "gh api pulls list printed no address")
         else let
           val () = _line(a, name)
           val () = print! ("- - no-op: the branch is already pushed and has the open pull request ")
           val () = print_range(found_view, 0, found_stop)
         in (println! (); 0) end)
      else let
-       val fetched = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("fetch"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, "")))))
+       val fetched = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("fetch"), args3(arg_text("--quiet"), arg_text("origin"), arg_range("adopt-", a, ks, ke, "")))))
      in
-       if fetched != 0 then _fail(a, name, "git fetch", fetched)
+       if ~fetched then _fail(a, name, "git fetch")
        else _open(a, name, ticket, template, target, is_issue, commit, comment, "FETCH_HEAD", false)
      end): int
   val () = $A.drop<byte>(found_frozen, found_view)
@@ -516,26 +635,26 @@ fn _publish {a_l:agz}{n:pos | n <= 4096}
   (a: !$A.borrow(byte, a_l, n), name: range(n), ticket: range(n), template: range(n), target: range(n), is_issue: bool, commit: range(n), comment: range(n)): int = let
   val @(ks, ke) = ticket
   var remote : $B.builder(0) = $B.create()
-  val @(listed, _) = capture_with("git",
-    $L.list_vt_cons(arg_text("git"), _git_in(a, name, $L.list_vt_cons(arg_text("ls-remote"), args3(arg_text("--heads"), arg_text("origin"), arg_range("refs/heads/adopt-", a, ks, ke, ""))))),
-    no_arguments(), remote)
+  val listed = is_whole(run_into("git",
+    _git_in(a, name, $L.list_vt_cons(arg_text("ls-remote"), args3(arg_text("--heads"), arg_text("origin"), arg_range("refs/heads/adopt-", a, ks, ke, "")))),
+    remote))
   val @(remote_array, remote_len) = $B.to_arr(remote)
   val () = $A.free<byte>(remote_array)
 in
-  if listed != 0 then _fail(a, name, "git ls-remote", listed)
+  if ~listed then _fail(a, name, "git ls-remote")
   else if remote_len > 0 then _resume(a, name, ticket, template, target, is_issue, commit, comment)
   else let
-    val checked = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("checkout"), args3(arg_text("--quiet"), arg_text("-b"), arg_range("adopt-", a, ks, ke, "")))))
+    val checked = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("checkout"), args3(arg_text("--quiet"), arg_text("-b"), arg_range("adopt-", a, ks, ke, "")))))
   in
-    if checked != 0 then _fail(a, name, "git checkout", checked)
+    if ~checked then _fail(a, name, "git checkout")
     else let
-      val added = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("add"), args2(arg_text("--"), _relative_arg(a, target, is_issue)))))
+      val added = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("add"), args2(arg_text("--"), _relative_arg(a, target, is_issue)))))
     in
-      if added != 0 then _fail(a, name, "git add", added)
+      if ~added then _fail(a, name, "git add")
       else let
-        val committed = run_program("git", _git_in(a, name, $L.list_vt_cons(arg_text("commit"), args3(arg_text("--quiet"), arg_text("-m"), _title_arg(a, template, commit)))))
+        val committed = run_ok("git", _git_in(a, name, $L.list_vt_cons(arg_text("commit"), args3(arg_text("--quiet"), arg_text("-m"), _title_arg(a, template, commit)))))
       in
-        if committed != 0 then _fail(a, name, "git commit", committed)
+        if ~committed then _fail(a, name, "git commit")
         else _open(a, name, ticket, template, target, is_issue, commit, comment, "HEAD", true)
       end
     end
@@ -549,13 +668,13 @@ fn _one {a_l,t_l:agz}{n:pos | n <= 4096}{tlen:nat | tlen <= 524288}
   val @(ns, ne) = name
   val @(cs, ce) = commit
   val @(ms, me) = comment
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), _clone_arg(a, name, "")))
-  val cloned = run_program("git",
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), _clone_arg(a, name, "")))
+  val cloned = run_ok("git",
     $L.list_vt_cons(arg_text("clone"), $L.list_vt_cons(arg_text("--quiet"), $L.list_vt_cons(arg_text("--depth"), $L.list_vt_cons(arg_text("1"),
     $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(arg_range("https://github.com/bats-lang/", a, ns, ne, ".git"),
     $L.list_vt_cons(_clone_arg(a, name, ""), $L.list_vt_nil()))))))))
 in
-  if cloned != 0 then _fail(a, name, "git clone", cloned)
+  if ~cloned then _fail(a, name, "git clone")
   else let
     (* the file the repository has, if any *)
     val @(target_array, target_len) = _target_path(a, name, target, is_issue)
@@ -567,7 +686,7 @@ in
     val @(existing_array, existing_len) = $B.to_arr(existing)
     val @(existing_frozen, existing_view) = $A.freeze<byte>(existing_array)
     (* the template filled, written over it, and read back *)
-    val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), _directory_arg(a, name, is_issue)))
+    val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), _directory_arg(a, name, is_issue)))
     val existing_whole = (case+ existing_ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
     val has_hole = (_hole_at(t, tlen, 0) >= 0): bool
     val @(minute_start, minute_count, minute_valid) = _minute_of(t, tlen, existing_view, existing_len, existing_whole)
@@ -590,8 +709,8 @@ in
        | Read_too_long() => ~2
        | Read_failed() => ~3): int
     val result =
-      (if ~written then _fail(a, name, "writing the file", 0)
-       else if ~again_whole then _fail(a, name, "reading the file back", 0)
+      (if ~written then _fail(a, name, "writing the file")
+       else if ~again_whole then _fail(a, name, "reading the file back")
        else if differs = ~1 then let
          val () = _line(a, name)
          val () = print! ("- - no-op: ")
@@ -681,6 +800,13 @@ implement adopt_run () = let
   val usable = only_ok && (~has_as || target_ok) && template_ok && commit_ok && comment_ok && kind_ok && _is_commit(view, commit) && _is_comment(view, comment) && surveyed > 0: bool
   val status =
     (if ~usable then let
+       val @(dotted_start, dotted_stop) = _find_dotted(view, len, after_comment)
+       val () =
+         if dotted_start < dotted_stop then let
+           val () = print! ("adopt: the name ")
+           val () = print_range(view, dotted_start, dotted_stop)
+         in println! (" is made only of dots, which names a directory, not a repository") end
+         else ()
        val () = println! ("usage: adopt [--only NAME] [--as FILE] TEMPLATE COMMIT COMMENT NAME#TICKET...")
        val () = println! ("  TEMPLATE a file of tools/pin-audit/templates (or ISSUE_TEMPLATE/<file>), COMMIT 40 lowercase hex digits, COMMENT the pin's version comment,")
        val () = println! ("  each NAME#TICKET a repository of bats-lang and the ticket that asks it to adopt the template; --only NAME must be one of them;")

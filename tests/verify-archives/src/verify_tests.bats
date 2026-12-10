@@ -43,23 +43,23 @@ in @(array, length) end
 (* A fresh case: the stand-in bats, the fixture files of the archives, an
    empty repository. The old directory, if any, is removed first. *)
 fn _fresh {dir_len:nat | dir_len < 200} (dir: string dir_len): void = let
-  val _ = run_program("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
-  val _ = run_program("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), arg_text(dir)))
+  val _ = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"),
             args3(join_text2(dir, "/repo"), join_text2(dir, "/bin"), join_text2(dir, "/payload")))))
-  val _ = run_program("cp", args2(arg_text("dist/debug/bats_stand_in"), join_text2(dir, "/bin/bats")))
+  val _ = run_ok("cp", args2(arg_text("dist/debug/bats_stand_in"), join_text2(dir, "/bin/bats")))
   var package_file : $B.sized_rope = $B.sized_rope_create()
   val () = $B.sized_rope_bput(package_file, "name = \"fixture\"\n")
   val _ = write_rope(join_path3(dir, "/payload/", "bats.toml"), package_file)
   var depends_file : $B.sized_rope = $B.sized_rope_create()
   val () = $B.sized_rope_bput(depends_file, "the package depends on the repository\n")
   val _ = write_rope(join_path3(dir, "/payload/", "depends"), depends_file)
-  val _ = run_program("git", args3(arg_text("init"), arg_text("-q"), join_text2(dir, "/repo")))
+  val _ = run_ok("git", args3(arg_text("init"), arg_text("-q"), join_text2(dir, "/repo")))
 in () end
 
 (* The folder dir/repo/folder made, if it was not *)
 fn _folder {dir_len,folder_len:nat | dir_len < 200; folder_len < 100}
   (dir: string dir_len, folder: string folder_len): void = let
-  val _ = run_program("mkdir", args3(arg_text("-p"), arg_text("--"), path_argument(join_path3(dir, "/repo/", folder))))
+  val _ = run_ok("mkdir", args3(arg_text("-p"), arg_text("--"), path_argument(join_path3(dir, "/repo/", folder))))
 in () end
 
 (* dir/repo/folder/name made a zip of the fixture files: bats.toml, and
@@ -67,20 +67,20 @@ in () end
 fn _zip {dir_len,folder_len,name_len:nat | dir_len < 200; folder_len < 100; name_len < 100}
   (dir: string dir_len, folder: string folder_len, name: string name_len, with_depends: bool): void = let
   val () = _folder(dir, folder)
-  val _ = run_program("rm", args3(arg_text("-f"), arg_text("--"), path_argument(_archive_path(dir, folder, name, ""))))
+  val _ = run_ok("rm", args3(arg_text("-f"), arg_text("--"), path_argument(_archive_path(dir, folder, name, ""))))
   val _ =
     if with_depends then
-      run_program("zip", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-j"),
+      run_ok("zip", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-j"),
         args3(path_argument(_archive_path(dir, folder, name, "")), join_text2(dir, "/payload/bats.toml"), join_text2(dir, "/payload/depends")))))
     else
-      run_program("zip", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-j"),
+      run_ok("zip", $L.list_vt_cons(arg_text("-q"), $L.list_vt_cons(arg_text("-j"),
         args2(path_argument(_archive_path(dir, folder, name, "")), join_text2(dir, "/payload/bats.toml")))))
 in () end
 
 (* The archive and its sidecar removed *)
 fn _remove {dir_len,folder_len,name_len:nat | dir_len < 200; folder_len < 100; name_len < 100}
   (dir: string dir_len, folder: string folder_len, name: string name_len): void = let
-  val _ = run_program("rm", args4(arg_text("-f"), arg_text("--"), path_argument(_archive_path(dir, folder, name, "")),
+  val _ = run_ok("rm", args4(arg_text("-f"), arg_text("--"), path_argument(_archive_path(dir, folder, name, "")),
             path_argument(_archive_path(dir, folder, name, ".sha256"))))
 in () end
 
@@ -123,8 +123,8 @@ in () end
 (* Everything written so far as a commit of the case's repository *)
 fn _commit {dir_len,message_len:nat | dir_len < 200; message_len < 100}
   (dir: string dir_len, message: string message_len): void = let
-  val _ = run_program("git", args4(arg_text("-C"), join_text2(dir, "/repo"), arg_text("add"), arg_text("-A")))
-  val _ = run_program("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(join_text2(dir, "/repo"),
+  val _ = run_ok("git", args4(arg_text("-C"), join_text2(dir, "/repo"), arg_text("add"), arg_text("-A")))
+  val _ = run_ok("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(join_text2(dir, "/repo"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.name=plant"),
             $L.list_vt_cons(arg_text("-c"), $L.list_vt_cons(arg_text("user.email=plant@example.com"),
             args4(arg_text("commit"), arg_text("-q"), arg_text("-m"), arg_text(message)))))))))
@@ -192,10 +192,12 @@ fn _script {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder(
   val () = $B.bput(path_entry, "/bin:")
   val () = put_range(old_view, 0, old_path_len, path_entry)
   val @(path_entry_array, path_entry_len) = $B.to_arr(path_entry)
-  val result = capture_with("env",
-    $L.list_vt_cons(arg_text("env"), $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(join_text2(dir, "/repo"),
-      $L.list_vt_cons(arg_text("sh"), args3(script_argument, arg_text("HEAD~1"), arg_text("--")))))),
-    args1(@(path_entry_array, path_entry_len)), out)
+  var repository : $B.builder(0) = $B.create()
+  val () = $B.bput(repository, dir)
+  val () = $B.bput(repository, "/repo")
+  val result = run_keeping_in(repository, "env",
+    $L.list_vt_cons(@(path_entry_array, path_entry_len),
+      $L.list_vt_cons(arg_text("sh"), args3(script_argument, arg_text("HEAD~1"), arg_text("--")))), out)
   val () = $A.drop<byte>(override_frozen, override_view)
   val () = $A.free<byte>($A.thaw<byte>(override_frozen))
   val () = $A.drop<byte>(old_frozen, old_view)

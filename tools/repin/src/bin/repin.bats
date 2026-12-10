@@ -10,6 +10,14 @@
                               moved by the releases file RELEASES at NOW
                               (actions.bats, driver.bats); the move records
                               are printed
+     repin git-spec-repositories DIR
+                              the <owner>/<repo> of each pip git spec of the workflow
+                              files of DIR, a line each (keyword: repin git spec, #982)
+     repin git-specs DIR HEADS
+                              each git spec of the workflow files of DIR moved to the
+                              commit of its repository's line `<owner>/<repo> <40 hex>`
+                              of HEADS; the moves are printed, `<spec> <owner>/<repo>
+                              <old> <new>` (the relock's ~/relock/pins lines)
      repin npm OUTDATED COMPATIBLE TIMES NOW UPDATES
                               the npm dependencies of `pnpm outdated --format json`
                               (OUTDATED) and its `--compatible` form (COMPATIBLE) moved
@@ -132,12 +140,41 @@ fn _actions {l:agz}{n:pos | n <= 4096}
 in
   if now_ok then let
     val records = $B.sized_rope_create()
+    val errors = $B.sized_rope_create()
     val status =
-      run_actions(args, dir_start, dir_stop, releases_start, releases_stop, now, records)
+      run_actions(args, dir_start, dir_stop, releases_start, releases_stop, now, records, errors)
+    val () = print_rope_error(errors)
     val () = if status = 0 then print_rope(records) else discard_rope(records)
   in status end
   else let val () = prerrln! ("repin: NOW is 1 to 12 digits") in 1 end
 end
+
+(* The git specs of the directory of workflows at args[dir_start, dir_stop) moved by the heads
+   file at args[heads_start, heads_stop): the moves on standard output; 1 when it failed
+   (nothing written) *)
+fn _git_specs {l:agz}{n:pos | n <= 4096}
+  {dir_stop:nat | dir_stop <= n}{dir_start:nat | dir_start <= dir_stop}
+  {heads_stop:nat | heads_stop <= n}{heads_start:nat | heads_start <= heads_stop}
+  (args: !$A.borrow(byte, l, n), dir_start: int dir_start, dir_stop: int dir_stop,
+   heads_start: int heads_start, heads_stop: int heads_stop): int = let
+  val moves = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
+  val status = run_git_specs(args, dir_start, dir_stop, heads_start, heads_stop, moves, errors)
+  val () = print_rope_error(errors)
+  val () = if status = 0 then print_rope(moves) else discard_rope(moves)
+in status end
+
+(* The repositories of the git specs of the directory of workflows at args[dir_start,
+   dir_stop), on standard output *)
+fn _git_spec_repositories {l:agz}{n:pos | n <= 4096}
+  {dir_stop:nat | dir_stop <= n}{dir_start:nat | dir_start <= dir_stop}
+  (args: !$A.borrow(byte, l, n), dir_start: int dir_start, dir_stop: int dir_stop): int = let
+  val repositories = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
+  val status = run_git_spec_repositories(args, dir_start, dir_stop, repositories, errors)
+  val () = print_rope_error(errors)
+  val () = if status = 0 then print_rope(repositories) else discard_rope(repositories)
+in status end
 
 (* The npm dependencies of the outdated file at args[outdated_start, outdated_stop) and the
    compatible and times files, at the time args[now_start, now_stop) (whole seconds): the
@@ -219,6 +256,7 @@ in status end
 fn _usage (): int = let
   val () = prerrln! ("usage: repin table RECORDS | repin age NOW PUBLISHED")
   val () = prerrln! ("       repin actions DIR NOW RELEASES")
+  val () = prerrln! ("       repin git-spec-repositories DIR | repin git-specs DIR HEADS")
   val () = prerrln! ("       repin npm OUTDATED COMPATIBLE TIMES NOW UPDATES")
   val () = prerrln! ("       repin gradle PROPERTIES VERSIONS CHECKSUM NOW UPDATES")
   val () = prerrln! ("       repin paths-check PATHS | repin members-check LISTING PATHS MAX_BYTES")
@@ -256,6 +294,12 @@ in
      then _actions(args, second_start, second_stop, third_start, third_stop,
        fourth_start, fourth_stop)
      else _usage())
+  else if span_is(args, command_start, command_stop, "git-spec-repositories") then
+    (if second_start < args_len && third_start >= args_len
+     then _git_spec_repositories(args, second_start, second_stop) else _usage())
+  else if span_is(args, command_start, command_stop, "git-specs") then
+    (if third_start < args_len && fourth_start >= args_len
+     then _git_specs(args, second_start, second_stop, third_start, third_stop) else _usage())
   else if span_is(args, command_start, command_stop, "npm") then
     (if sixth_start < args_len && seventh_start >= args_len
      then _npm(args, second_start, second_stop, third_start, third_stop, fourth_start,

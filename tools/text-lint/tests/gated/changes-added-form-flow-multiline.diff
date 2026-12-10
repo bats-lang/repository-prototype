@@ -1,5 +1,5 @@
-diff --git a/.github/workflows/new.yml b/.github/workflows/new.yml
-@@ -0,0 +1,6 @@
+diff --git a/.github/workflows/grown.yml b/.github/workflows/grown.yml
+@@ -1,4 +1,6 @@
 +name: new
 +on: [
 +  workflow_dispatch,
