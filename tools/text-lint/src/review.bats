@@ -20,7 +20,8 @@
    constructors, outside a _tests.bats module, a test block and a proof, is changed, and the
    package's steps are run again in its directory with the repository given: bats check, bats
    build (a package with a src/bin/: bats build refuses a library, whose C bats test builds),
-   bats test, then tests/static/run.sh and tests/dynamic/run.sh when they are there. The change
+   bats test, then tests/static/run.sh (or bats fixtures tests/static when tests/static has no
+   run.sh, as package-check.yml, #1042) and tests/dynamic/run.sh when they are there. The change
    is the arm's words (the first letter of each string literal of its body in the other case)
    when it has a string, else a stop (exit 97 before its body). A change that fails at check or
    build never built; one that fails a later step is caught; one that passes them all is a
@@ -180,6 +181,13 @@ end
   | Words_mutant
   | Stop_mutant
 
+(* A command of a package's tests, which a finding of tests that fail with no change names *)
+#pub datatype tests_command =
+  | Tests_unit
+  | Tests_static_script
+  | Tests_static_fixtures
+  | Tests_dynamic_script
+
 (* A finding of a check: at a line of the file it is about, or about the file or the package *)
 #pub datavtype finding =
   | Default_arm of (int)
@@ -189,7 +197,7 @@ end
   | Mutant_survived of (int, mutant_kind)
   | Mutant_never_built of (int, mutant_kind)
   | Package_not_built of ()
-  | Package_tests_fail of ()
+  | Package_tests_fail of (tests_command)
   | File_too_long of ()
   | File_not_read of ()
   | Directory_not_listed of ()
@@ -210,6 +218,16 @@ implement put_mutant_kind (out, kind) =
   case+ kind of
   | Words_mutant() => $B.sized_rope_bput(out, "its words changed (a letter of each string in the other case)")
   | Stop_mutant() => $B.sized_rope_bput(out, "replaced by a stop (exit 97)")
+
+(* The command, as the package's directory runs it *)
+#pub fn put_tests_command (out: !$B.sized_rope, command: tests_command): void
+
+implement put_tests_command (out, command) =
+  case+ command of
+  | Tests_unit() => $B.sized_rope_bput(out, "bats test")
+  | Tests_static_script() => $B.sized_rope_bput(out, "tests/static/run.sh")
+  | Tests_static_fixtures() => $B.sized_rope_bput(out, "bats fixtures tests/static")
+  | Tests_dynamic_script() => $B.sized_rope_bput(out, "tests/dynamic/run.sh")
 
 (* The line of a finding about the file or directory place[start, stop), appended to out: the
    place, the line when there is one, what, the step to take, and a newline; the finding is
@@ -249,8 +267,10 @@ implement put_finding (out, place, start, stop, finding) = let
        in $B.sized_rope_bput(out, ": move the arm's handling to a function it calls, which a stop can replace") end
      | ~Package_not_built() =>
        $B.sized_rope_bput(out, ": the package does not build with no change: run bats check and bats build in it and fix what they say")
-     | ~Package_tests_fail() =>
-       $B.sized_rope_bput(out, ": the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first")
+     | ~Package_tests_fail(command) => let
+         val () = $B.sized_rope_bput(out, ": the package's tests fail with no change: ")
+         val () = put_tests_command(out, command)
+       in $B.sized_rope_bput(out, " fails in it: run it there and fix what it says first") end
      | ~File_too_long() =>
        $B.sized_rope_bput(out, ": the file is longer than text-lint reads (524288 bytes): split it into modules")
      | ~File_not_read() =>
@@ -644,15 +664,23 @@ fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len
   val () = $A.barr_free($A.barr_thaw(frozen))
 in verdict_of(answer) end
 
+(* bats with the words and --repository repository[start, stop), in the package's directory *)
+fn _bats_with {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, words: $L.listv($P.arg_entry),
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
+  _in_package(package, package_len, "bats",
+    $L.append<$P.arg_entry>(words,
+      $L.list_vt_cons(text_argument("--repository"),
+      $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))
+
 (* bats with the command and --repository repository[start, stop), in the package's directory *)
 fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{command_len:nat | command_len <= 4096}
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, command: string command_len,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
-  _in_package(package, package_len, "bats",
-    $L.list_vt_cons(text_argument(command),
-    $L.list_vt_cons(text_argument("--repository"),
-    $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))
+  _bats_with(package, package_len, $L.list_vt_cons(text_argument(command), $L.list_vt_nil()),
+    repository, start, stop)
 
 (* The script of the package's directory at the path script (from it; below is "/" and the
    path), with the repository, when it is there; Passed when it is not *)
@@ -667,8 +695,10 @@ fn _script {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_l
   else Passed()
 
 (* Step step of the package's run: 0 bats check, 1 bats build (a package with a src/bin/; bats
-   build refuses a library, whose C bats test builds), 2 bats test, 3 tests/static/run.sh, 4
-   tests/dynamic/run.sh (each when it is there) *)
+   build refuses a library, whose C bats test builds), 2 bats test, 3 tests/static/run.sh (when it
+   is there), 4 bats fixtures tests/static (when tests/static is there and has no run.sh: the two
+   forms of package-check.yml's Static tests steps, #523, so a library on either is judged by its
+   static tests, #1042), 5 tests/dynamic/run.sh (when it is there) *)
 fn _step {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len,
@@ -680,15 +710,29 @@ fn _step {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len
   else if step = 2 then _bats(package, package_len, "test", repository, start, stop)
   else if step = 3 then
     _script(package, package_len, "tests/static/run.sh", "/tests/static/run.sh", repository, start, stop)
+  else if step = 4 then
+    (if _is_there(package, package_len, "/tests/static")
+        && ~_is_there(package, package_len, "/tests/static/run.sh") then
+       _bats_with(package, package_len,
+         $L.list_vt_cons(text_argument("fixtures"), $L.list_vt_cons(text_argument("tests/static"), $L.list_vt_nil())),
+         repository, start, stop)
+     else Passed())
   else _script(package, package_len, "tests/dynamic/run.sh", "/tests/dynamic/run.sh", repository, start, stop)
 
-(* The package's steps from step to 4, each run when the one before passed: the verdict, and the
+(* The command of step step (2 to 5) of _step, which a baseline that fails there names *)
+fn _tests_command (step: int): tests_command =
+  if step = 2 then Tests_unit()
+  else if step = 3 then Tests_static_script()
+  else if step = 4 then Tests_static_fixtures()
+  else Tests_dynamic_script()
+
+(* The package's steps from step to 5, each run when the one before passed: the verdict, and the
    step it is about (the first that did not pass) *)
 fun _steps {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
-  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{step:nat | step <= 5} .<5 - step>.
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{step:nat | step <= 6} .<6 - step>.
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, step: int step): @(verdict, int) =
-  if step >= 5 then @(Passed(), step)
+  if step >= 6 then @(Passed(), step)
   else
     (case+ _step(package, package_len, repository, start, stop, step) of
      | Passed() => _steps(package, package_len, repository, start, stop, step + 1)
@@ -715,7 +759,7 @@ in
   | Failed() =>
     if baseline then let
       val () = put_finding(out, package, 0, package_len,
-        (if step <= 1 then Package_not_built() else Package_tests_fail()): finding)
+        (if step <= 1 then Package_not_built() else Package_tests_fail(_tests_command(step))): finding)
     in @(1, false, true) end
     else if step <= 1 then let
       val () = put_finding(out, diff, path_start, path_stop, Mutant_never_built(line, kind))

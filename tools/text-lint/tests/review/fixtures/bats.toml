@@ -1,0 +1,6 @@
+[package]
+name = "review-fixtures"
+kind = "lib"
+unsafe = false
+
+[dependencies]

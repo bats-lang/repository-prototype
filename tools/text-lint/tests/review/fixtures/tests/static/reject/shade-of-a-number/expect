@@ -1,0 +1,6 @@
+function shade_of_a_number
+line 3
+the dynamic expression cannot be assigned the type [S2Ecst(shade)].
+mismatch of static terms (tyleq):
+The actual term is: S2Eapp(S2Ecst(g1int_int_t0ype); S2Eextkind(atstype_int), S2Eintinf(1))
+The needed term is: S2Ecst(shade)
