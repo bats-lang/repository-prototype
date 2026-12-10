@@ -1637,6 +1637,40 @@ in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover 
      "uses 'bats-lang/repository-prototype/.github/actions/artifact-upload' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "check.yml: not canonical") end
 
+(* Quire's check.yml once its two e2e-setup calls pass no `playwright-minimum` (bats-lang/quire#1257, quire#1152): the least
+   Playwright the suite may run on is gen-pwa test's own floor, and `stall-tools` stays. The form of quire's main
+   (check-quire-artifact-upload.yml) still has the input, kept for one cycle and removed by
+   bats-lang/repository-prototype#1013 (p2) *)
+fn test_quire_check_no_playwright_minimum_has_no_floor_input (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "is gen-pwa test's own floor (keyword: the fake clock)", "playwright-minimum")
+  val kept = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "        with:\n          stall-tools: \"true\"\n", "1.58\"")
+  val old_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
+in new_form && kept && old_form end
+
+(* Quire#1257's form and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "no-minimum")
+  val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "artifact-upload")
+  val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "no-minimum")
+  val () = _commit(dir, "artifact-upload")
+  val () = _names(dir, "no-minimum\nartifact-upload\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 28280, the `s` of `stall-tools`,
+   template line 600) is not canonical *)
+fn test_quire_check_no_playwright_minimum_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 28280)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
