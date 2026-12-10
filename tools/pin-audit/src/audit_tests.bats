@@ -1715,13 +1715,13 @@ fn test_quire_check_smoke_share_committed_forms_pass (): bool = let
   val () = _names(dir, "committed\nno-minimum\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-committed.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", "2 passed by a template", "::error") end
 
-(* The nearest refused input for quire#1343: one byte of the new step changed (offset 14738, the `c` of `cp` in its run line,
+(* The nearest refused input for quire#1343: one byte of the new step changed (offset 14770, the `c` of `cp` in its run line,
    template line 305) is not canonical *)
 fn test_quire_check_smoke_share_committed_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-smoke-share-committed-changed"
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 14738)
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 14770)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
