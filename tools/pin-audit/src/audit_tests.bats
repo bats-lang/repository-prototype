@@ -2782,7 +2782,7 @@ fn test_text_lint_on_pull_request_passes (): bool = let
   val dir = "build/pin-audit-tests/text-lint-pull-request"
   val () = _fresh(dir)
   val () = _plant(dir, "withlint")
-  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\n# It runs on pull_request, not pull_request_target, which GitHub blocks in public repositories since\n# 2026-12-02 (bats-lang/repository-prototype#879). A fork's pull request has a read-only token there; the\n# permissions key raises a Dependabot run's, and this call sets its status (bats-lang/relock-scratch#104).\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
+  val () = _workflow(dir, "withlint", "text-lint.yml", "# The form of every pull request body, one lint for every repository of the organisation\n# (bats-lang/repository-prototype#487): the first line is Fixes #N, one ticket, a Head line\n# that is the head, one generated-by footer. The result is the commit status text-lint on the\n# head, set again on every edit of the body. The work is the shared text-lint-check.yml,\n# called by commit; tools-ref is the same commit (a reusable workflow cannot read its own).\nname: text-lint\n\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n\npermissions:\n  contents: read\n  statuses: write\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@0123456789abcdef0123456789abcdef01234567 # repository-prototype main 0123456\n    with:\n      tools-ref: 0123456789abcdef0123456789abcdef01234567\n")
   val () = _commit(dir, "withlint")
   val () = _required_raw(dir, ".github/workflows/text-lint.yml\n")
 in _judge_run(dir, _only("withlint"), "GH_TOKEN=", 0, "== withlint\n", "1 repositories, 1 workflow files", ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml", "::error") end
@@ -3171,6 +3171,28 @@ fn test_refresh_rewrites_text_lint_before_dependabot_token (): bool = let
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-dependabot-token.yml with its holes filled", "1 passed by a template", "", "::error")
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-dependabot-token.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in before && refreshed && checked end
+
+(* text-lint.yml with the three comment lines about pull_request (bats-lang/repository-prototype#1015): the template's header is five
+   lines, the most quire's workflow-comment lint allows (bats-lang/quire#728), so the three lines are in the old form only *)
+fn test_text_lint_template_header_is_five_lines (): bool =
+  _file_judge("templates", "text-lint.yml", "(a reusable workflow cannot read its own).\nname: text-lint\n", "# It runs on pull_request, not pull_request_target")
+  && _file_judge("templates", "text-lint-before-header-cut.yml", "# It runs on pull_request, not pull_request_target", "@@NOTHING@@")
+
+(* ... and a caller that has the eight-line header passes for one cycle as the old form, then the relock rewrites it to the template, which --check passes *)
+fn test_refresh_rewrites_text_lint_before_header_cut (): bool = let
+  val dir = "build/pin-audit-tests/refresh-header-cut"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-header-cut.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val before = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-header-cut.yml with its holes filled", "1 passed by a template", "", "::error")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-header-cut.yml to the template text-lint.yml",
     "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
   val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
