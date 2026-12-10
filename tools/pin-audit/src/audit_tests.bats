@@ -3140,6 +3140,28 @@ fn test_refresh_rewrites_text_lint_before_dependabot_token (): bool = let
     ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
 in before && refreshed && checked end
 
+(* text-lint.yml with the three comment lines about pull_request (bats-lang/repository-prototype#1015): the template's header is five
+   lines, the most quire's workflow-comment lint allows (bats-lang/quire#728), so the three lines are in the old form only *)
+fn test_text_lint_template_header_is_five_lines (): bool =
+  _file_judge("templates", "text-lint.yml", "(a reusable workflow cannot read its own).\nname: text-lint\n", "# It runs on pull_request, not pull_request_target")
+  && _file_judge("templates", "text-lint-before-header-cut.yml", "# It runs on pull_request, not pull_request_target", "@@NOTHING@@")
+
+(* ... and a caller that has the eight-line header passes for one cycle as the old form, then the relock rewrites it to the template, which --check passes *)
+fn test_refresh_rewrites_text_lint_before_header_cut (): bool = let
+  val dir = "build/pin-audit-tests/refresh-header-cut"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "text-lint.yml", "templates/text-lint-before-header-cut.yml", "0123456789abcdef0123456789abcdef01234567", "repository-prototype main 0123456", "17", ~1)
+  val () = _changes(dir, ".github/workflows/text-lint.yml\n")
+  val before = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint-before-header-cut.yml with its holes filled", "1 passed by a template", "", "::error")
+  val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: rewritten, from the template text-lint-before-header-cut.yml to the template text-lint.yml",
+    "1 files: 1 rewritten, 0 unchanged, 0 left alone", "", "::error")
+  val checked = _judge_run(dir, _check_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/text-lint.yml: pass, equal to the template text-lint.yml with its holes filled", "1 passed by a template", "", "::error")
+in before && refreshed && checked end
+
 (* A file that is already the current template is left as it is, and so is a file that equals no template (a bespoke one) *)
 fn test_refresh_leaves_the_current_form_and_a_bespoke_file (): bool = let
   val dir = "build/pin-audit-tests/refresh-current"
