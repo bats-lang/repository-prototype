@@ -12,15 +12,17 @@ name: review-gate
 # that is the newest review attempt makes the gate pending, never success.
 #
 # Every trigger runs this file as the default branch has it, never as the
-# pull request has it: pull_request_target, issue_comment, workflow_run and
-# schedule. That is safe because the job checks out nothing and runs no
-# code of the pull request; comment bodies are read as data by python only,
-# never put in a shell.
+# pull request has it: issue_comment, workflow_run and schedule. That is
+# safe because the job checks out nothing and runs no code of the pull
+# request; comment bodies are read as data by python only, never put in a
+# shell. pull_request_target is not one: GitHub blocks it in public
+# repositories since 2026-12-02 (bats-lang/bridge#303).
 #
-# A formal pull request review fires pull_request_review, which would run
-# the pull request's own copy of a workflow, so review-gate-relay.yml (no
-# permissions, does nothing) takes that event and its completion runs this
-# gate through workflow_run. The relay is only a fast path: the schedule
+# A formal pull request review (pull_request_review) and a push
+# (pull_request) would run the pull request's own copy of a workflow, so
+# review-gate-relay.yml takes those events and its completion runs this
+# gate through workflow_run; on a push the relay also sets the status
+# pending on the new head at once. The relay is only a fast path: the schedule
 # runs the gate over every open pull request (about every 15 minutes, as
 # GitHub schedules it, best effort), so nothing
 # depends on the relay running (a pull request can change it, and a fork's
@@ -30,8 +32,6 @@ name: review-gate
 # no action to pin.
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
   issue_comment:
     types: [created, edited, deleted]
   workflow_run:
@@ -45,7 +45,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: review-gate-${{ github.event_name == 'schedule' && 'schedule' || github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+  group: review-gate-${{ github.event_name == 'schedule' && 'schedule' || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
@@ -58,8 +58,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+          PR: ${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
+          EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
