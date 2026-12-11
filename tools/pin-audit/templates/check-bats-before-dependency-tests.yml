@@ -31,7 +31,7 @@ concurrency:
 jobs:
   # The cheap job: what every change runs. Its paths filter asks whether the
   # change touches nothing the later jobs build or test (only *.md files outside
-  # tests/ and bootstrap/), and it runs `bats check-pins`; the later jobs need it and
+  # tests/ and bootstrap/), and it runs `pitboss lint pins`; the later jobs need it and
   # are skipped on its answer, a skipped job counting as passed where the branch
   # rules require `check` (bats#481, bats#597, .claude/rules/affected.md)
   affected:
@@ -47,29 +47,10 @@ jobs:
         with:
           fetch-depth: 2
 
-      # The seed binary of this exact bootstrap/c, found by the content hash of its
-      # files; a miss builds it (in seconds) and the job saves it. Only `check-pins`
-      # runs on it here; the check job builds its own seed, and the
-      # fixpoint step judges the compiler, never this key (.claude/rules/affected.md)
-      - name: Seed compiler of this bootstrap/c, if one was kept
-        id: seed
-        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
-        with:
-          path: ~/bats-bin
-          key: seed-${{ hashFiles('bootstrap/c/**') }}
-
-      - name: Build seed compiler from bootstrap/c
-        if: steps.seed.outputs.cache-hit != 'true'
-        run: |
-          cp -R bootstrap/c ~/seed
-          make -j$(nproc) -C ~/seed debug/bats
-          mkdir -p ~/bats-bin
-          cp ~/seed/debug/bats ~/bats-bin/bats
-
       # Every input of CI is pinned, never a name that moves
       # (bats-lang/repository-prototype#269, bats-lang/bats#390)
       - name: Every CI input is pinned
-        run: ~/bats-bin/bats check-pins .github/workflows/*.yml .github/actions/*/action.yml src/ats2.bats
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@@@COMMIT@@" pitboss lint pins --discover
 
       # The affected rule (bats#597): a git diff from the base commit the pull request
       # event names, from the commit a push replaced (the action fetches it), or, for a
