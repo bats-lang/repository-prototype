@@ -1,0 +1,40 @@
+# Daily: relocks quire's packages and moves its CI pins as a pull request that runs check.yml (#203);
+# the work is repository-prototype's relock-pins.yml, called by commit.
+name: relock
+
+on:
+  schedule:
+    - cron: '@@MINUTE@@ 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  issues: write
+
+jobs:
+  relock:
+    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@@@COMMIT@@ # @@COMMENT@@
+    secrets: inherit
+    with:
+      workflow-pins: |
+        bats-lang/pwa/.github/workflows/android.yml
+        bats-lang/pwa/.github/workflows/play-release.yml
+        bats-lang/pwa/.github/actions/e2e-setup
+        bats-lang/pwa/.github/actions/queue-passed
+        bats-lang/repository-prototype/.github/workflows/relock-pins.yml
+        bats-lang/repository-prototype/.github/workflows/text-lint-check.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml
+        bats-lang/repository-prototype/.github/workflows/supersede-check.yml
+        bats-lang/bats/.github/actions/setup
+        bats-lang/repository-prototype/.github/actions/check-aggregate
+        bats-lang/repository-prototype/.github/actions/artifact-upload
+      pin-copies: |
+        bats-lang/pwa/.github/workflows/android.yml pwa-ref
+        bats-lang/pwa/.github/workflows/play-release.yml pwa-ref
+        bats-lang/repository-prototype/.github/workflows/text-lint-check.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-check.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml tools-ref
+        bats-lang/repository-prototype/.github/workflows/supersede-check.yml tools-ref
