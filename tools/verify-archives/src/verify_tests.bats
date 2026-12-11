@@ -332,4 +332,37 @@ fn test_no_regression_passes (): bool = let
   val () = _commit(dir, "change")
 in _judge(dir, 0, "ok   other/new_1.bats", "", "", "FAIL") end
 
+(* The base of the cases of the order of versions: the archives pkg/x_9.bats,
+   pkg/x_10.bats and pkg/x_11dev1.bats, of which x_9 depends on the
+   repository when nine_depends and x_10 when ten_depends (its check fails
+   once BROKEN is added). Then the change: an added archive with its sidecar
+   and BROKEN. The latest is x_10: sort -V puts 10 after 9 (an order of
+   bytes puts it before), and a dev1 version is left out (x_11dev1, which
+   never fails, would be the latest). *)
+fn _versions {dir_len:nat | dir_len < 200} (dir: string dir_len, nine_depends: bool, ten_depends: bool): void = let
+  val () = _fresh(dir)
+  val () = _zip(dir, "pkg", "x_9.bats", nine_depends)
+  val () = _zip(dir, "pkg", "x_10.bats", ten_depends)
+  val () = _zip(dir, "pkg", "x_11dev1.bats", false)
+  val () = _commit(dir, "base")
+  val () = _zip(dir, "other", "new_1.bats", false)
+  val () = _sidecar(dir, "other", "new_1.bats", true)
+  val () = _text(dir, ".", "BROKEN", "the repository now breaks its dependents\n")
+  val () = _commit(dir, "change")
+in () end
+
+(* The latest archive of a package is judged: x_10 (not x_9, not the dev1
+   version x_11dev1) passed before and fails after, so the change fails *)
+fn test_latest_version_regression_is_reported (): bool = let
+  val dir = "build/verify-tests/latest-version-regression"
+  val () = _versions(dir, false, true)
+in _judge(dir, 1, "ok   other/new_1.bats", "FAIL: pkg/x_10.bats passed bats check before this change and fails after it", "BROKEN exists", "x_9.bats passed") end
+
+(* ... and an older version that would fail is not: only x_9 depends on the
+   repository, so the latest, x_10, passes and the change passes *)
+fn test_older_version_is_not_judged (): bool = let
+  val dir = "build/verify-tests/older-version-not-judged"
+  val () = _versions(dir, true, false)
+in _judge(dir, 0, "ok   other/new_1.bats", "", "", "FAIL") end
+
 end
