@@ -3331,12 +3331,14 @@ in @(arr, k) end
 
 (* The holes are matched by order, not by value (the review of #900): pwa's check.yml has ten holes with ten values of their own (each action
    its commit and its comment), and the refresh from the form before e2e-waits to check-pwa.yml gives each of the new template's holes the
-   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values *)
+   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values. The
+   caller has tests/e2e-waits, the path the new step names (#1039) *)
 fn test_refresh_keeps_distinct_values_by_order (): bool = let
   val dir = "build/pin-audit-tests/refresh-distinct"
   val () = _fresh(dir)
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _put(dir, "caller", "tests/e2e-waits/", "bats.toml", "[package]\n")
   val () = _plant(dir, "expected")
   val () = _fill(dir, "expected", "check.yml", "templates/check-pwa.yml", "x", "x", "7", ~2)
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
@@ -3358,6 +3360,24 @@ fn test_refresh_leaves_a_form_with_fewer_holes (): bool = let
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
      ".github/workflows/check.yml: left alone, its form and its successor have not the same holes (kinds or number) in the same order",
      "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
+
+(* A successor that adds a step naming a path the caller's checkout has not is no move for that caller (bats-lang/repository-prototype#1039,
+   keyword: relock refresh): pwa's check.yml in the form before e2e-waits, in a checkout with no tests/e2e-waits (pwa before pwa#361), is left
+   as it is and said, whatever successors.txt says; rewritten, its next check fails at `cd tests/e2e-waits` (pwa#370) *)
+fn test_refresh_leaves_a_caller_without_a_path_its_successor_names (): bool = let
+  val dir = "build/pin-audit-tests/refresh-missing-path"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _plant(dir, "expected")
+  val () = _fill(dir, "expected", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val left = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/check.yml: left alone, its successor check-pwa.yml names tests/e2e-waits, which the checkout has not",
+    "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from")
+  val same = run_ok("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
+    _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
+  val () = (if same then () else println! ("FAIL ", dir, ": the file of a caller without tests/e2e-waits was changed"))
+in left && same end
 
 (* Every name of successors.txt is a template file: the refresh reads the list first, and a name that is not one fails it before any file is
    changed. The real list passes in each refresh test above (the case's templates directory is a copy of the real one, successors.txt too) *)
