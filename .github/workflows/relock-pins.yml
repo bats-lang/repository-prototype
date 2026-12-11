@@ -78,11 +78,13 @@
 # one is open, no second pull request is made (a relock pushed on top of a red
 # one only repeats its failures: PR 811 sat red and PR 819 failed on the same
 # errors), and the run is a refresh: the relock is made against the newest pins
-# and pushed to that pull request's own branch, whose pull request is edited. A
-# The output `held` is its
-# number and `branch` the branch the relock goes to. Before #1032 the run ended
-# green with nothing relocked, so a fix merged after the open relock was made
-# (quire's supersede.yml, #1409) never reached the caller. It is shell in a
+# and pushed to that pull request's own branch, whose pull request is edited.
+# The output `held` is its number and `branch` the branch the relock goes to.
+# Before #1032 the run ended green with nothing relocked, so a fix merged after
+# the open relock was made (quire's supersede.yml, #1409) never reached the
+# caller. A refresh whose change has the patch-id of the open relock's last
+# commit (no listed pin has a newer commit) pushes nothing, so the open pull
+# request's checks are not restarted every day: changed is no. It is shell in a
 # workflow because bats has no HTTP client (avenue exhausted).
 #
 # Do not give `regenerate` to a repository whose workflows use actions/cache or
@@ -498,6 +500,7 @@ jobs:
     outputs:
       held: ${{ steps.hold.outputs.held }}
       held-branch: ${{ steps.hold.outputs.held-branch }}
+      held-sha: ${{ steps.hold.outputs.held-sha }}
     steps:
       - name: Look for the previous relock's open pull request
         id: hold
@@ -516,17 +519,17 @@ jobs:
           today="$BRANCH_PREFIX$(date -u +%Y-%m-%d)"
           # a pull request from a fork never holds the relock back
           gh pr list --repo "$REPOSITORY" --state open --limit 1000 \
-            --json number,headRefName,isCrossRepository > open.json
+            --json number,headRefName,headRefOid,isCrossRepository > open.json
           jq -r --arg prefix "$BRANCH_PREFIX" --arg today "$today" \
-            '.[] | select(.isCrossRepository | not) | select(.headRefName | startswith($prefix)) | select(.headRefName != $today) | "\(.number) \(.headRefName)"' \
+            '.[] | select(.isCrossRepository | not) | select(.headRefName | startswith($prefix)) | select(.headRefName != $today) | "\(.number) \(.headRefName) \(.headRefOid)"' \
             open.json | sort -n | head -n 1 > previous.txt
           if [ ! -s previous.txt ]; then
             echo "held=" >> "$GITHUB_OUTPUT"
             echo "No open pull request of a previous relock in $REPOSITORY (branches $BRANCH_PREFIX*): the relock goes on."
             exit 0
           fi
-          read -r number branch < previous.txt
-          { echo "held=$number"; echo "held-branch=$branch"; } >> "$GITHUB_OUTPUT"
+          read -r number branch sha < previous.txt
+          { echo "held=$number"; echo "held-branch=$branch"; echo "held-sha=$sha"; } >> "$GITHUB_OUTPUT"
           {
             echo "### The previous relock is refreshed"
             echo
@@ -689,6 +692,8 @@ jobs:
       branch: ${{ steps.hand.outputs.branch }}
     env:
       HELD_BRANCH: ${{ needs.hold.outputs.held-branch }}
+      HELD_SHA: ${{ needs.hold.outputs.held-sha }}
+      HELD_REPOSITORY: ${{ inputs.pull-requests-repository || github.repository }}
       PINS: ${{ inputs.workflow-pins }}
       PIN_COPIES: ${{ inputs.pin-copies }}
       CHECK_WORKFLOW: ${{ inputs.check-workflow }}
@@ -1382,22 +1387,50 @@ jobs:
         id: hand
         env:
           REGENERATE_PATHS: ${{ inputs.regenerate-paths }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           state=$(sed 's/^changed=//' ~/relock/state)
-          echo "changed=$state" >> "$GITHUB_OUTPUT"
-          [ "$state" = yes ] || exit 0
+          [ "$state" = yes ] || { echo "changed=$state" >> "$GITHUB_OUTPUT"; exit 0; }
           # the branch, decided once here and used by the push: the open previous
           # relock's own (a refresh, #1032), else the day's
           case "$BRANCH_PREFIX" in
             ''|-*|*[!A-Za-z0-9._/-]*) echo "::error::branch-prefix is refused: $BRANCH_PREFIX"; exit 1 ;;
           esac
           date=$(date -u +%Y-%m-%d)
-          { echo "date=$date"; echo "branch=${HELD_BRANCH:-$BRANCH_PREFIX$date}"; } >> "$GITHUB_OUTPUT"
           # one path per line, never split or expanded
           printf '%s\n' "$REGENERATE_PATHS" | while IFS= read -r path; do
             [ -z "$path" ] || git add -A -- ":(literal)$path"
           done
+          # A refresh (#1032) of a pull request whose last commit already has this change
+          # (no listed pin has a newer commit) pushes nothing: a push of the same pins
+          # restarts the open pull request's checks every day. The change and the open
+          # relock's last commit are compared by patch-id, which holds when main moved
+          # elsewhere; a commit that cannot be read is a refresh.
+          HELD_DIFF=~/relock/held.diff
+          NEW_DIFF=~/relock/new.diff
+          rm -f "$HELD_DIFF"
+          if [ -n "$HELD_SHA" ]; then
+            gh api -H 'Accept: application/vnd.github.diff' "repos/$HELD_REPOSITORY/commits/$HELD_SHA" > "$HELD_DIFF" || rm -f "$HELD_DIFF"
+          fi
+          # held-same begin
+          same=no
+          if [ -n "$HELD_BRANCH" ] && [ -s "$HELD_DIFF" ]; then
+            git diff --cached --binary > "$NEW_DIFF"
+            new_id=$(git patch-id --stable < "$NEW_DIFF" | cut -d' ' -f1)
+            held_id=$(git patch-id --stable < "$HELD_DIFF" | cut -d' ' -f1)
+            if [ -n "$new_id" ] && [ "$new_id" = "$held_id" ]; then
+              same=yes
+            fi
+          fi
+          # held-same end
+          if [ "$same" = yes ]; then
+            echo "changed=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::the open relock $HELD_REPOSITORY ($HELD_BRANCH) already has these pins: nothing is pushed"
+            echo "The open relock's branch \`$HELD_BRANCH\` already has the pins of the newest commits: nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          { echo "changed=yes"; echo "date=$date"; echo "branch=${HELD_BRANCH:-$BRANCH_PREFIX$date}"; } >> "$GITHUB_OUTPUT"
           patch=$(git diff --cached --binary | gzip -9n | base64 -w0)
           body=$(base64 -w0 ~/relock/body.md)
           # the outputs of a job together are under 1,048,576 bytes: a larger patch
