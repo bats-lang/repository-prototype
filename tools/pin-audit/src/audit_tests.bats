@@ -2119,6 +2119,28 @@ fn test_bats_check_before_bootstrap_command_one_byte_changed_fails (): bool = le
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* The new form of bats's check.yml (repository-prototype#1077: the job setup-action sets up a directory that is not a git checkout with record-commit 'false', bats#752) and the old form kept beside it for one cycle both pass, each by its own template's name; so does bats#752's own form, the record-commit steps on the form before `bats _bootstrap` (scripts/bootstrap-c.sh), which bats's main still has *)
+fn test_bats_check_record_commit_false_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-record-commit-false-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-record-commit-false.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "script-form")
+  val () = _fill(dir, "script-form", "check.yml", "templates/check-bats-record-commit-false-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _commit(dir, "script-form")
+  val () = _names(dir, "new-form\nold-form\nscript-form\n")
+  val has_step = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "- name: Set up bats in a directory that is not a checkout", "")
+  val has_input = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "          record-commit: 'false'", "")
+  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "Set up bats in a directory that is not a checkout")
+  val script_has_step = _file_judge(dir, "planted/script-form.git/.github/workflows/check.yml", "- name: Set up bats in a directory that is not a checkout", "bats _bootstrap")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-record-commit-false.yml", "0 not canonical", "::error")
+  val script_judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-record-commit-false-before-bootstrap-command.yml", "0 not canonical", "", "::error")
+in has_step && has_input && old_has_none && script_has_step && judged && script_judged end
+
 (* pwa's screen-readers.yml and screen-readers-scratch.yml (repository-prototype#801, pwa#229) are templates: the reusable workflow passes with two different sets of action pins, and the scratch caller, which has no pin, passes as it is *)
 fn test_pwa_screen_readers_pass_with_any_pins (): bool = let
   val dir = "build/pin-audit-tests/pwa-screen-readers"
