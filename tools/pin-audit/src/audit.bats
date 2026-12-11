@@ -591,7 +591,7 @@ fn _check_pins_argv (): $L.listv($P.arg_entry) =
   $L.list_vt_cons(arg_text("lint"),
   $L.list_vt_cons(arg_text("pins"),
   $L.list_vt_cons(arg_text("--discover"),
-    $L.list_vt_nil()))))))
+    $L.list_vt_nil())))))))
 
 (* pitboss lint pins --discover in the clone of repository_text[repository_start, repository_end): its standard output is printed under the
    repository's name, and a run that does not succeed prints process's message (its standard error among it) and is a failure of the repository *)
