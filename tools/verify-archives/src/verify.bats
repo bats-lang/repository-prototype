@@ -382,27 +382,46 @@ fn _archives_of {lp,ll:agz}{ps,pe:nat | ps <= pe; pe < 8192}{mn:nat | mn < 64}{d
   run_into("git", $L.list_vt_cons(arg_text("-C"), $L.list_vt_cons(_argument(_place(places, ps, pe, middle)),
     args3(arg_text("ls-files"), arg_text("--"), arg_range(":(glob)", listing, ds, de, "/*.bats")))), out)
 
-(* The latest archive of the directory listing[ds, de) at the base, checked: whether it passed before
-   the change *)
+(* The refusal of a directory listing[ds, de) whose archives git could not list, at the head or at the
+   base: a FAIL line *)
+fn _unlisted {ll:agz}{ds,de:nat | ds <= de; de <= 524288}
+  (listing: !$A.borrow(byte, ll, 524288), ds: int ds, de: int de): void =
+  _say(listing, ds, de, ": its archives could not be listed (git ls-files, above)")
+
+(* The refusal of a latest archive view[s, e) whose path is too long to check, at the head or at the
+   base: a FAIL line *)
+fn _too_long {l:agz}{n:pos}{s,e:nat | s <= e; e <= n}
+  (view: !$A.borrow(byte, l, n), s: int s, e: int e): void =
+  _say(view, s, e, " is a path of 4096 bytes or more, which verify-archives does not take")
+
+(* The latest archive of the directory listing[ds, de) at the base, checked: whether it could be judged
+   (a listing git could not make, or a path too long to check, is refused with its FAIL line, as at the
+   head), and whether it passed before the change. A base archive that could not be unpacked or
+   checked (mktemp or unzip failed, or bats lock or bats check) did not pass before, as in
+   scripts/verify-archives.sh, whose base loop counted any failure of the check as a failure before. *)
 fn _passed_before {lp,ll:agz}{r,t:nat | r < t; t < 8192}{ds,de:nat | ds <= de; de <= 524288; de - ds < 4096}
   (places: !$A.borrow(byte, lp, 524288), r: int r, t: int t,
-   listing: !$A.borrow(byte, ll, 524288), ds: int ds, de: int de): bool = let
+   listing: !$A.borrow(byte, ll, 524288), ds: int ds, de: int de): @(bool, bool) = let
   var base_out : $B.builder(0) = $B.create()
   val base_end = _archives_of(places, r + 1, t, "/base", listing, ds, de, base_out)
   val @(base_array, base_len) = $B.to_arr(base_out)
   val @(base_frozen, base_view) = $A.freeze<byte>(base_array)
   val @(found, bs, be) = _latest(base_view, base_len, 0, false, 0, 0)
-  val passed =
-    (if ~is_whole(base_end) then false
-     else if ~found then false
-     else if be - bs >= 4096 then false
+  val answer =
+    (if ~is_whole(base_end) then let
+       val () = _unlisted(listing, ds, de)
+     in @(false, false) end
+     else if ~found then @(true, false)
+     else if be - bs >= 4096 then let
+       val () = _too_long(base_view, bs, be)
+     in @(false, false) end
      else let
        val @(base_passed, base_report) = _unpacked_check(places, r, t, r + 1, t, "/base", base_view, bs, be)
        val () = discard_rope(base_report)
-     in base_passed end): bool
+     in @(true, base_passed) end): @(bool, bool)
   val () = $A.drop<byte>(base_frozen, base_view)
   val () = $A.free<byte>($A.thaw<byte>(base_frozen))
-in passed end
+in answer end
 
 (* The directory listing[ds, de): its latest archive at the head, unless the change adds it, checked,
    and refused when it fails and the latest at the base passed: whether it was not refused *)
@@ -417,12 +436,12 @@ fn _directory {lp,lc,ll:agz}{r,t:nat | r < t; t < 8192}{c:nat | c <= 524288}{ds,
   val @(found, hs, he) = _latest(head_view, head_len, 0, false, 0, 0)
   val kept =
     (if ~is_whole(head_end) then let
-       val () = _say(listing, ds, de, ": its archives could not be listed (git ls-files, above)")
+       val () = _unlisted(listing, ds, de)
      in false end
      else if ~found then true
      else if _added_line(changes, c, 0, head_view, hs, he) then true
      else if he - hs >= 4096 then let
-       val () = _say(head_view, hs, he, " is a path of 4096 bytes or more, which verify-archives does not take")
+       val () = _too_long(head_view, hs, he)
      in false end
      else let
        val @(head_passed, head_report) = _unpacked_check(places, r, t, 0, r, "", head_view, hs, he)
@@ -430,13 +449,20 @@ fn _directory {lp,lc,ll:agz}{r,t:nat | r < t; t < 8192}{c:nat | c <= 524288}{ds,
        if head_passed then let
          val () = discard_rope(head_report)
        in true end
-       else if ~_passed_before(places, r, t, listing, ds, de) then let
-         val () = discard_rope(head_report)
-       in true end
        else let
-         val () = _say(head_view, hs, he, " passed bats check before this change and fails after it")
-         val () = print_rope(head_report)
-       in false end
+         val @(judged, passed_before) = _passed_before(places, r, t, listing, ds, de)
+       in
+         if ~judged then let
+           val () = discard_rope(head_report)
+         in false end
+         else if ~passed_before then let
+           val () = discard_rope(head_report)
+         in true end
+         else let
+           val () = _say(head_view, hs, he, " passed bats check before this change and fails after it")
+           val () = print_rope(head_report)
+         in false end
+       end
      end): bool
   val () = $A.drop<byte>(head_frozen, head_view)
   val () = $A.free<byte>($A.thaw<byte>(head_frozen))
