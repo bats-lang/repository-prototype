@@ -1,0 +1,19 @@
+name: supersede
+
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  cancel-superseded:
+    permissions:
+      actions: write
+      contents: read
+    uses: bats-lang/repository-prototype/.github/workflows/supersede-check.yml@@@COMMIT@@ # @@COMMENT@@
+    with:
+      tools-ref: @@COMMIT@@
+      workflow: check.yml
+      queue-ref: ${{ github.event.merge_group.head_ref }}
+      group-sha: ${{ github.event.merge_group.head_sha }}
