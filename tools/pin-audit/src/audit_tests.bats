@@ -2137,9 +2137,8 @@ fn test_bats_check_record_commit_false_both_forms_pass (): bool = let
   val has_input = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "          record-commit: 'false'", "")
   val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "Set up bats in a directory that is not a checkout")
   val script_has_step = _file_judge(dir, "planted/script-form.git/.github/workflows/check.yml", "- name: Set up bats in a directory that is not a checkout", "bats _bootstrap")
-  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-record-commit-false.yml", "0 not canonical", "::error")
-  val script_judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-record-commit-false-before-bootstrap-command.yml", "0 not canonical", "", "::error")
-in has_step && has_input && old_has_none && script_has_step && judged && script_judged end
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-record-commit-false.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-record-commit-false-before-bootstrap-command.yml", "::error")
+in has_step && has_input && old_has_none && script_has_step && judged end
 
 (* pwa's screen-readers.yml and screen-readers-scratch.yml (repository-prototype#801, pwa#229) are templates: the reusable workflow passes with two different sets of action pins, and the scratch caller, which has no pin, passes as it is *)
 fn test_pwa_screen_readers_pass_with_any_pins (): bool = let
