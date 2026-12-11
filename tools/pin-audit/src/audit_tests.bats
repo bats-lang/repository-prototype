@@ -2096,7 +2096,9 @@ fn test_bats_check_before_patsopt_cache_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The new form of bats's check.yml (repository-prototype#784: the seed steps call `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name *)
+(* The new form of bats's check.yml (repository-prototype#784: the seed steps call `bats _bootstrap`, bats#665) and the old form kept beside it for one cycle (scripts/bootstrap-c.sh) both pass, each by its own template's name; so do the forms
+   of repository-prototype#1108 (the steps of bats's test driver, bats#760): the new form has them, the form before them (`_bootstrap`, no driver) has
+   none, and the form of the driver before `bats _bootstrap` has them beside scripts/bootstrap-c.sh *)
 fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/bats-check-bootstrap-forms"
   val () = _fresh(dir)
@@ -2104,10 +2106,24 @@ fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
   val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
   val () = _plant(dir, "old-form")
   val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-driver-form")
+  val () = _fill(dir, "no-driver-form", "check.yml", "templates/check-bats-before-test-driver.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "driver-script-form")
+  val () = _fill(dir, "driver-script-form", "check.yml", "templates/check-bats-test-driver-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
   val () = _commit(dir, "new-form")
   val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-bootstrap-command.yml", "0 not canonical", "::error") end
+  val () = _commit(dir, "no-driver-form")
+  val () = _commit(dir, "driver-script-form")
+  val () = _names(dir, "new-form\nold-form\nno-driver-form\ndriver-script-form\n")
+  val new_has_driver = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: ~/bats-bin/bats test --repository ~/repository", "scripts/bootstrap-c.sh")
+  val no_driver = _file_judge(dir, "planted/no-driver-form.git/.github/workflows/check.yml", "dist/debug/bats _bootstrap", "tests/driver")
+  val script_has_driver = _file_judge(dir, "planted/driver-script-form.git/.github/workflows/check.yml", "working-directory: tests/driver", "dist/debug/bats _bootstrap")
+  val script_has_script = _file_judge(dir, "planted/driver-script-form.git/.github/workflows/check.yml", "scripts/bootstrap-c.sh", "")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-bootstrap-command.yml", "0 not canonical", "::error")
+  (* A second run of the audit clones again, so the first run's clones go *)
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val judged_driver = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-before-test-driver.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-test-driver-before-bootstrap-command.yml", "0 not canonical", "::error")
+in new_has_driver && no_driver && script_has_driver && script_has_script && judged && judged_driver end
 
 (* The nearest refused input for the form before `bats _bootstrap`: one byte changed inside `check` is not canonical *)
 fn test_bats_check_before_bootstrap_command_one_byte_changed_fails (): bool = let

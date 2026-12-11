@@ -170,6 +170,16 @@ jobs:
           export PATH=~/bats-bin:$PATH
           bats test --repository ~/repository
 
+      # The test driver of the tests written in bats (bats#760, keyword: test driver): locked, since an
+      # unlocked run fetches only the packages the driver uses and not theirs, then its own tests
+      - name: Lock the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats lock --repository ~/repository
+
+      - name: Test the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats test --repository ~/repository
+
       # The manifest test is written in bats (bats#446): built, then run on the compiler under test
       - name: Build the toml-fields test
         working-directory: tests/toml-fields
