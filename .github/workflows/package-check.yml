@@ -150,6 +150,7 @@ jobs:
         run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
 
       - name: Check that a test needs each changed arm (check 1)
+        timeout-minutes: 120
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
