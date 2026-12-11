@@ -1,6 +1,6 @@
 # The weekly pin audit (bats-lang/repository-prototype#397, #405): tools/pin-audit clones every
 # non-archived repository of the organisation, checks its workflow files against the allowlist and
-# the templates and its CI inputs with `bats check-pins --discover`, and files one ticket in each
+# the templates and its CI inputs with `pitboss lint pins --discover` (run by pipx at pitboss's commit named in tools/pin-audit/src/audit.bats), and files one ticket in each
 # repository that diverges (--file-tickets). It opens no pull request. GH_TOKEN is the secret
 # AUDIT_TOKEN (repository-prototype#408), which can file tickets in every repository; without it
 # the audit exits 1 and says the token is missing.
@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 2
 
       # bats's setup action, pinned by commit as tools-test.yml pins it: the compiler built from
-      # the bootstrap C of the commit named (the one that runs bats check-pins), ATS2 installed
+      # the bootstrap C of the commit named (the one that builds the audit), ATS2 installed
       # by `bats ats2 install`, and a package repository at the commit named. The two commits are
       # the pin files .github/bats-version and .github/repository-version, which the daily relock
       # moves (#448), so the audit runs with the newest compiler.

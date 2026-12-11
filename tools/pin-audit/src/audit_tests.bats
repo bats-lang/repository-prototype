@@ -1704,7 +1704,7 @@ fn test_quire_relock_artifact_upload_line_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* Quire's two new forms in one repository pass the file audit and bats check-pins --discover: the relock lists the pin of
+(* Quire's two new forms in one repository pass the file audit and pitboss lint pins --discover: the relock lists the pin of
    the action check.yml calls *)
 fn test_quire_artifact_upload_check_and_relock_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-artifact-upload-adopter"
@@ -1716,7 +1716,7 @@ fn test_quire_artifact_upload_check_and_relock_pass (): bool = let
   val () = _names(dir, "adopter\n")
 in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/relock.yml: pass, equal to the template relock-quire-artifact-upload.yml", "0 repository errors", "::error") end
 
-(* ... but beside the relock of quire's main, which lists no such pin, check-pins fails: the daily relock would never move it *)
+(* ... but beside the relock of quire's main, which lists no such pin, pitboss lint pins fails: the daily relock would never move it *)
 fn test_quire_artifact_upload_check_with_old_relock_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-artifact-upload-old-relock"
   val () = _fresh(dir)
@@ -1725,7 +1725,7 @@ fn test_quire_artifact_upload_check_with_old_relock_fails (): bool = let
   val () = _fill(dir, "adopter", "relock.yml", "templates/relock-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
   val () = _commit(dir, "adopter")
   val () = _names(dir, "adopter\n")
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/actions/artifact-upload' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "check.yml: not canonical") end
 
@@ -2214,7 +2214,7 @@ fn test_library_relock_canonical_files_line_changed_fails (): bool = let
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* A repository with the library relock caller and the recheck caller, each from its template, passes the file audit and
-   bats check-pins --discover: the relock caller lists the recheck's pin in workflow-pins (repository-prototype#974, keyword: relock recheck pin) *)
+   pitboss lint pins --discover: the relock caller lists the recheck's pin in workflow-pins (repository-prototype#974, keyword: relock recheck pin) *)
 fn test_library_relock_with_recheck_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/relock-recheck-caller"
   val () = _fresh(dir)
@@ -2235,7 +2235,7 @@ fn test_library_relock_before_canonical_files_recheck_passes (): bool = let
   val () = _names(dir, "library\n")
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
 
-(* ... but beside the recheck caller the old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+(* ... but beside the recheck caller the old form fails pitboss lint pins --discover with quire#1368's line: the relock never moves that pin *)
 fn test_library_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
   val dir = "build/pin-audit-tests/before-canonical-files-recheck-adopted"
   val () = _fresh(dir)
@@ -2244,7 +2244,7 @@ fn test_library_relock_before_canonical_files_recheck_with_recheck_caller_fails 
   val () = _fill(dir, "adopter", "canonical-files-recheck.yml", "templates/canonical-files-recheck.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
   val () = _commit(dir, "adopter")
   val () = _names(dir, "adopter\n")
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "relock.yml: not canonical") end
 
@@ -2277,7 +2277,7 @@ fn _plant_relock_adopter {dir_len,template_path_len,minute_len:nat | dir_len < 2
   (dir: string dir_len, template_path: string template_path_len, minute: string minute_len, mutate: int, with_caller: bool): void =
   _plant_relock_adopter_with(dir, template_path, minute, mutate, with_caller, false)
 
-(* The compiler's relock caller (bats) from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+(* The compiler's relock caller (bats) from its template, beside the recheck caller, passes the file audit and pitboss lint pins --discover:
    the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
 fn test_regenerating_relock_with_recheck_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/regenerating-relock-recheck-caller"
@@ -2290,11 +2290,11 @@ fn test_regenerating_relock_before_canonical_files_recheck_passes (): bool = let
   val () = _plant_relock_adopter(dir, "templates/relock-regenerate-before-canonical-files-recheck.yml", "41", ~1, false)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-regenerate-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
 
-(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+(* ... but beside the recheck caller that old form fails pitboss lint pins --discover with quire#1368's line: the relock never moves that pin *)
 fn test_regenerating_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
   val dir = "build/pin-audit-tests/regenerating-relock-before-recheck-adopted"
   val () = _plant_relock_adopter(dir, "templates/relock-regenerate-before-canonical-files-recheck.yml", "41", ~1, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "relock.yml: not canonical") end
 
@@ -2304,7 +2304,7 @@ fn test_regenerating_relock_canonical_files_recheck_line_changed_fails (): bool 
   val () = _plant_relock_adopter(dir, "templates/relock-regenerate.yml", "41", 1538, false)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The relock caller of pwa from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+(* The relock caller of pwa from its template, beside the recheck caller, passes the file audit and pitboss lint pins --discover:
    the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
 fn test_repinning_relock_with_recheck_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/repinning-relock-recheck-caller"
@@ -2317,11 +2317,11 @@ fn test_repinning_relock_before_canonical_files_recheck_passes (): bool = let
   val () = _plant_relock_adopter(dir, "templates/relock-repin-before-canonical-files-recheck.yml", "13", ~1, false)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-repin-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
 
-(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+(* ... but beside the recheck caller that old form fails pitboss lint pins --discover with quire#1368's line: the relock never moves that pin *)
 fn test_repinning_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
   val dir = "build/pin-audit-tests/repinning-relock-before-recheck-adopted"
   val () = _plant_relock_adopter(dir, "templates/relock-repin-before-canonical-files-recheck.yml", "13", ~1, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "relock.yml: not canonical") end
 
@@ -2331,7 +2331,7 @@ fn test_repinning_relock_canonical_files_recheck_line_changed_fails (): bool = l
   val () = _plant_relock_adopter(dir, "templates/relock-repin.yml", "13", 896, false)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The relock caller of quire from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+(* The relock caller of quire from its template, beside the recheck caller, passes the file audit and pitboss lint pins --discover:
    the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
 fn test_quire_relock_with_recheck_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-recheck-caller"
@@ -2344,11 +2344,11 @@ fn test_quire_relock_before_canonical_files_recheck_passes (): bool = let
   val () = _plant_relock_adopter(dir, "templates/relock-quire-before-canonical-files-recheck.yml", "17", ~1, false)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
 
-(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+(* ... but beside the recheck caller that old form fails pitboss lint pins --discover with quire#1368's line: the relock never moves that pin *)
 fn test_quire_relock_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-before-recheck-adopted"
   val () = _plant_relock_adopter(dir, "templates/relock-quire-before-canonical-files-recheck.yml", "17", ~1, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "relock.yml: not canonical") end
 
@@ -2358,7 +2358,7 @@ fn test_quire_relock_canonical_files_recheck_line_changed_fails (): bool = let
   val () = _plant_relock_adopter(dir, "templates/relock-quire.yml", "17", 968, false)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The relock caller of quire with its comments (quire's relock.yml on main) from its template, beside the recheck caller, passes the file audit and bats check-pins --discover:
+(* The relock caller of quire with its comments (quire's relock.yml on main) from its template, beside the recheck caller, passes the file audit and pitboss lint pins --discover:
    the template lists the recheck's pin in workflow-pins (repository-prototype#971, keyword: relock recheck pin) *)
 fn test_quire_relock_before_comments_with_recheck_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-before-comments-recheck-caller"
@@ -2371,11 +2371,11 @@ fn test_quire_relock_before_comments_before_canonical_files_recheck_passes (): b
   val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-canonical-files-recheck.yml", "17", ~1, false)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-canonical-files-recheck.yml", "0 not canonical", "0 repository errors", "::error") end
 
-(* ... but beside the recheck caller that old form fails bats check-pins --discover with quire#1368's line: the relock never moves that pin *)
+(* ... but beside the recheck caller that old form fails pitboss lint pins --discover with quire#1368's line: the relock never moves that pin *)
 fn test_quire_relock_before_comments_before_canonical_files_recheck_with_recheck_caller_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-before-comments-before-recheck-adopted"
   val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-canonical-files-recheck.yml", "17", ~1, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
+in _judge(dir, 1, "::error title=pin audit::adopter: pitboss lint pins --discover failed",
      "uses 'bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
      "1 repository errors", "relock.yml: not canonical") end
 
@@ -2385,7 +2385,7 @@ fn test_quire_relock_before_comments_canonical_files_recheck_line_changed_fails 
   val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments.yml", "17", 1435, false)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* quire's relock caller: the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
+(* quire's relock caller: the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and pitboss lint pins --discover:
    the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
 fn test_quire_relock_with_supersede_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/quire_relock-supersede-caller"
@@ -2398,7 +2398,7 @@ fn test_quire_relock_supersede_line_changed_fails (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
 in _judge(dir, 1, "::error title=pin audit::adopter: .github/workflows/relock.yml: not canonical", "1 not canonical", "", ".github/workflows/relock.yml: pass") end
 
-(* quire's relock caller with its comments (quire's relock.yml on main): the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and bats check-pins --discover:
+(* quire's relock caller with its comments (quire's relock.yml on main): the relock caller from its template, beside the recheck caller and the supersede caller, passes the file audit and pitboss lint pins --discover:
    the template lists supersede-check.yml and its tools-ref copy (repository-prototype#994, keyword: relock supersede pin) *)
 fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
   val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-caller"
@@ -2566,7 +2566,7 @@ fn test_malformed_entries_fail (): bool = let
   val () = _allow_raw(dir, "bespoke/a.yml 0000000000000000000000000000000000000000000000000000000000000000 1111111111111111111111111111111111111111111111111111111111111111 2222222222222222222222222222222222222222222222222222222222222222 # bespoke#1\nbespoke/b.yml 0000000000000000000000000000000000000000000000000000000000000000 # bespoke#1\nbespoke/b.yml 1111111111111111111111111111111111111111111111111111111111111111 # bespoke#1\nbespoke/c.yml 00 # bespoke#1\nnot an entry\n")
 in _judge(dir, 1, "allowlist.txt line 1: it is not one or two hashes", "allowlist.txt line 3: it is listed twice", "allowlist.txt line 4: it has no 64-digit lowercase sha256", "") end
 
-(* A repository with no CI input at all fails, named: bats check-pins --discover exits 2 for it, and a
+(* A repository with no CI input at all fails, named: pitboss lint pins --discover exits 2 for it, and a
    nonzero exit is a failure of the repository *)
 fn test_repository_without_workflows_fails (): bool = let
   val dir = "build/pin-audit-tests/no-workflows"
@@ -2575,7 +2575,7 @@ fn test_repository_without_workflows_fails (): bool = let
   val () = _put(dir, "quiet", "", "README.md", "nothing here\n")
   val () = _commit(dir, "quiet")
   val () = _names(dir, "quiet\n")
-in _judge(dir, 1, "::error title=pin audit::quiet: bats check-pins --discover failed: a CI input", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
+in _judge(dir, 1, "::error title=pin audit::quiet: pitboss lint pins --discover failed: a CI input", "1 repositories, 0 workflow files", "1 repository errors", "pass, ") end
 
 (* A path over the bound is a failure of its own, said and counted *)
 fn test_path_over_bound_fails (): bool = let
@@ -2728,7 +2728,7 @@ fn test_repository_twice_refused (): bool = let
 in _judge_run(dir, args4(arg_text("--repository"), arg_text("a"), arg_text("--repository"), arg_text("b")), "GH_TOKEN=", 2, "usage: pin_audit", "", "", "== ") end
 
 (* ============================================================
-   bats check-pins --discover (bats-lang/repository-prototype#405)
+   pitboss lint pins --discover (bats-lang/repository-prototype#405)
    ============================================================ *)
 
 (* A repository that passes says that the checker ran in its clone *)
@@ -2736,7 +2736,7 @@ fn test_checker_runs_in_the_clone (): bool = let
   val dir = "build/pin-audit-tests/checker-runs"
   val () = _fresh(dir)
   val () = _plant_fine(dir, "fine")
-in _judge_run(dir, _only("fine"), "GH_TOKEN=", 0, "== fine\n   bats check-pins --discover:\n", "0 repository errors", "", "failed") end
+in _judge_run(dir, _only("fine"), "GH_TOKEN=", 0, "== fine\n   pitboss lint pins --discover:\n", "0 repository errors", "", "failed") end
 
 (* A clone with a floating input fails with the repository named and the checker's own failure under it, though
    the file is listed (so the file audit passes and the checker is the only failure) *)
@@ -2747,7 +2747,7 @@ fn test_floating_input_fails (): bool = let
   val () = _workflow(dir, "floating", "own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n")
   val () = _commit(dir, "floating")
   val () = _allow(dir, "floating/.github/workflows/own.yml", "name: own\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n", "", "floating#1")
-in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: bats check-pins --discover failed: a CI input",
+in _judge_run(dir, _only("floating"), "GH_TOKEN=", 1, "::error title=pin audit::floating: pitboss lint pins --discover failed: a CI input",
      ".github/workflows/own.yml:5:", "1 repository errors", "not canonical:") end
 
 (* ============================================================
