@@ -20,7 +20,7 @@ on:
 jobs:
   # The cheap job: what every change runs. It asks `bats affected` whether the
   # change touches nothing the later jobs build or test (only *.md files outside
-  # tests/ and bootstrap/), and runs `bats check-pins`; the later jobs need it and
+  # tests/ and bootstrap/), and runs `pitboss lint pins`; the later jobs need it and
   # are skipped on its answer, a skipped job counting as passed where the branch
   # rules require `check` (bats#481, .claude/rules/affected.md)
   affected:
@@ -43,8 +43,8 @@ jobs:
         run: git fetch -q --depth 1 origin "$BEFORE" || true
 
       # The seed binary of this exact bootstrap/c, found by the content hash of its
-      # files; a miss builds it (in seconds) and the job saves it. Only `affected` and
-      # `check-pins` run on it here; the check job builds its own seed, and the
+      # files; a miss builds it (in seconds) and the job saves it. Only `affected` runs
+      # on it here; the check job builds its own seed, and the
       # fixpoint step judges the compiler, never this key (.claude/rules/affected.md)
       - name: Seed compiler of this bootstrap/c, if one was kept
         id: seed
@@ -64,7 +64,7 @@ jobs:
       # Every input of CI is pinned, never a name that moves
       # (bats-lang/repository-prototype#269, bats-lang/bats#390)
       - name: Every CI input is pinned
-        run: ~/bats-bin/bats check-pins .github/workflows/*.yml .github/actions/*/action.yml src/ats2.bats
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@@@COMMIT@@" pitboss lint pins --discover
 
       # a pull request: the change the merge brings (HEAD^1 to HEAD); a push: the
       # commits it brought; a dispatch: nothing changed, so everything runs
