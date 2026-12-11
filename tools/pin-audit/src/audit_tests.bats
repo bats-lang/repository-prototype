@@ -674,6 +674,29 @@ fn test_verify_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/verify.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's guidelines-lint.yml (repository-prototype#775, quire#1263) is a template, not an allowlisted hash: Dependabot moves its checkout pin. It passes with two different sets of pins *)
+fn test_quire_guidelines_lint_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/quire-guidelines-lint"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "0123456789abcdef0123456789abcdef01234567", "v7.1.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/guidelines-lint.yml: pass, equal to the template guidelines-lint-quire.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: guidelines-lint.yml with one byte of a non-pin line changed (offset 10 of the template, inside the name) is not canonical *)
+fn test_quire_guidelines_lint_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-guidelines-lint-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "guidelines-lint.yml", "templates/guidelines-lint-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v7.0.1", "7", 10)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/guidelines-lint.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The nearest refused input: quire's check.yml with one byte of a non-pin line changed (offset 5 of the template, the space after `name:` on its first line) is not canonical *)
 fn test_quire_check_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire-check-changed"
@@ -703,6 +726,29 @@ fn test_hunt_workflow_one_byte_changed_fails (): bool = let
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/hunt.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* pwa's play-release.yml (repository-prototype#462), the reusable workflow quire's play-internal job calls by commit, is a template, not an allowlisted hash: the relock and Dependabot move its three action pins. It passes with two different sets of pins *)
+fn test_play_release_workflow_passes_with_any_pins (): bool = let
+  val dir = "build/pin-audit-tests/play-release-pinned"
+  val () = _fresh(dir)
+  val () = _plant(dir, "before")
+  val () = _fill(dir, "before", "play-release.yml", "templates/play-release.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "after")
+  val () = _fill(dir, "after", "play-release.yml", "templates/play-release.yml", "0123456789abcdef0123456789abcdef01234567", "v2.0.0", "7", ~1)
+  val () = _commit(dir, "before")
+  val () = _commit(dir, "after")
+  val () = _names(dir, "after\nbefore\n")
+in _judge(dir, 0, ".github/workflows/play-release.yml: pass, equal to the template play-release.yml", "0 not canonical", "", "::error") end
+
+(* The nearest refused input: play-release.yml with one byte of a non-pin line changed (offset 5, inside the first comment) is not canonical *)
+fn test_play_release_workflow_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/play-release-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "play-release.yml", "templates/play-release.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/play-release.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
 (* pwa's check.yml (repository-prototype#793) is a template, not an allowlisted hash: the relock and Dependabot move its pins. It passes with two different sets of pins, by its template's name *)
 fn test_pwa_check_passes_with_any_pins (): bool = let
@@ -1717,6 +1763,38 @@ fn test_quire_check_no_playwright_minimum_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's check.yml once the Android smoke test's shared book is a committed test input copied into place, not made by
+   e2e/make-smoke-share.js (bats-lang/quire#1343). The form of quire's main (check-quire-no-playwright-minimum.yml)
+   runs the program, kept for one cycle and removed by an entry of bats-lang/repository-prototype#770 (p2) *)
+fn test_quire_check_smoke_share_committed_is_copied (): bool = let
+  val new_form = _template_has_lacks("templates/check-quire-smoke-share-committed.yml", "- name: Copy the book to share\n        run: cp e2e/smoke-share.epub dist/android/smoke-share.epub\n", "make-smoke-share.js")
+  val old_form = _template_has_lacks("templates/check-quire-no-playwright-minimum.yml", "- name: Make the book to share\n        run: node e2e/make-smoke-share.js dist/android/smoke-share.epub\n", "cp e2e/smoke-share.epub")
+in new_form && old_form end
+
+(* Quire#1343's form and the form of quire's main each pass by their own template's name *)
+fn test_quire_check_smoke_share_committed_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-committed-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "committed")
+  val () = _fill(dir, "committed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-minimum")
+  val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _commit(dir, "committed")
+  val () = _commit(dir, "no-minimum")
+  val () = _names(dir, "committed\nno-minimum\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-smoke-share-committed.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", "2 passed by a template", "::error") end
+
+(* The nearest refused input for quire#1343: one byte of the new step changed (offset 14770, the `c` of `cp` in its run line,
+   template line 305) is not canonical *)
+fn test_quire_check_smoke_share_committed_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-smoke-share-committed-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-smoke-share-committed.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", 14770)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's check.yml in the one-line comment form of quire#728 (quire#1188): the new form and the form before it (check-quire-before-comments-stripped.yml, kept for one cycle) each pass by their own template's name; removed by bats-lang/repository-prototype#912 (p2) *)
 fn test_quire_check_comments_stripped_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-comments-stripped-forms"
@@ -1803,6 +1881,32 @@ fn test_quire_mutation_before_mutation_groups_one_byte_changed_fails (): bool = 
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
   val () = _fill(dir, "changed", "mutation.yml", "templates/mutation-quire-before-mutation-groups.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
+(* Quire's mutation.yml whose check runs under the job watch and is uploaded every 10 minutes (quire#1361, keyword there: job watch) and the form before it, quire's main, kept beside it for one cycle by the overlap rule, both pass, each by its own template's name *)
+fn test_quire_mutation_job_watch_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-job-watch-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "mutation.yml", "templates/mutation-quire-before-comments.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "stripped")
+  val () = _fill(dir, "stripped", "mutation.yml", "templates/mutation-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "mutation.yml", "templates/mutation-quire-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "stripped")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nstripped\nold-form\n")
+in _judge(dir, 0, ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-comments.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-job-watch.yml", "::error") end
+
+(* The nearest refused input for the form before the job watch: one byte changed inside the file is not canonical *)
+fn test_quire_mutation_before_job_watch_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-job-watch-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "mutation.yml", "templates/mutation-quire-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
@@ -2264,21 +2368,7 @@ fn test_quire_relock_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller, repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
@@ -2291,21 +2381,7 @@ fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller with its comments (quire's relock.yml on main), repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_comments_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_comments_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
