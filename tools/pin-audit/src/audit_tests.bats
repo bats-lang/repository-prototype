@@ -1739,7 +1739,9 @@ fn test_quire_check_no_playwright_minimum_has_no_floor_input (): bool = let
   val old_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
 in new_form && kept && old_form end
 
-(* Quire#1257's form and the form of quire's main each pass by their own template's name *)
+(* Quire#1257's form, the form of quire's main, and quire#1408's form (check-quire-queue-memo-one-job.yml, repository-prototype#1031:
+   the commit the merge queue passed takes every group's memo in one static job, keyword: queue memo) each pass by their own
+   template's name; quire#1408's form is the form of quire's main with its 44 lines changed and no pin line added *)
 fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-forms"
   val () = _fresh(dir)
@@ -1747,10 +1749,16 @@ fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
   val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _plant(dir, "artifact-upload")
   val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "queue-memo")
+  val () = _fill(dir, "queue-memo", "check.yml", "templates/check-quire-queue-memo-one-job.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _commit(dir, "no-minimum")
   val () = _commit(dir, "artifact-upload")
-  val () = _names(dir, "no-minimum\nartifact-upload\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", "2 passed by a template", "::error") end
+  val () = _commit(dir, "queue-memo")
+  val () = _names(dir, "no-minimum\nartifact-upload\nqueue-memo\n")
+  val new_form = _template_has_lacks("templates/check-quire-queue-memo-one-job.yml", "- name: Take the queue's memos\n", "- name: Take the queue's memo\n")
+  val one_job = _template_has_lacks("templates/check-quire-queue-memo-one-job.yml", "          pattern: static-memo-*\n", "          name: static-memo-${{ matrix.group }}\n          path: ${{ runner.temp }}/quire-static/memo\n")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-queue-memo-one-job.yml", "::error")
+in new_form && one_job && judged end
 
 (* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 28280, the `s` of `stall-tools`,
    template line 600) is not canonical *)
@@ -2368,21 +2376,7 @@ fn test_quire_relock_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller, repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller) with one byte of the supersede workflow-pins line changed (offset 1053 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire.yml", "17", 1053, true, true)
@@ -2395,21 +2389,7 @@ fn test_quire_relock_before_comments_with_supersede_caller_passes (): bool = let
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", ~1, true, true)
 in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments.yml", ".github/workflows/supersede.yml: pass, equal to the template supersede.yml", "0 repository errors", "::error") end
 
-(* The old form (quire's relock caller with its comments (quire's relock.yml on main), repository-prototype#994: before the supersede pin and its tools-ref copy) stays beside the new one for one cycle and passes by its own name *)
-fn test_quire_relock_before_comments_before_supersede_passes (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede"
-  val () = _plant_relock_adopter(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true)
-in _judge(dir, 0, ".github/workflows/relock.yml: pass, equal to the template relock-quire-before-comments-before-supersede.yml", "0 not canonical", "0 repository errors", "::error") end
-
-(* ... but beside the supersede caller that old form fails bats check-pins --discover: the relock never moves that pin *)
-fn test_quire_relock_before_comments_before_supersede_with_supersede_caller_fails (): bool = let
-  val dir = "build/pin-audit-tests/quire_relock_before_comments-before-supersede-adopted"
-  val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments-before-supersede.yml", "17", ~1, true, true)
-in _judge(dir, 1, "::error title=pin audit::adopter: bats check-pins --discover failed",
-     "uses 'bats-lang/repository-prototype/.github/workflows/supersede-check.yml' is pinned by commit and is in no workflow-pins list of the relock caller (relock.yml): the daily relock never moves it",
-     "1 repository errors", "relock.yml: not canonical") end
-
-(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is neither form *)
+(* The nearest refused input: the new form (quire's relock caller with its comments (quire's relock.yml on main)) with one byte of the supersede workflow-pins line changed (offset 1520 of the template, inside `bats-lang`) is not canonical *)
 fn test_quire_relock_before_comments_supersede_line_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/quire_relock_before_comments-supersede-changed"
   val () = _plant_relock_adopter_with(dir, "templates/relock-quire-before-comments.yml", "17", 1520, true, true)
@@ -3351,12 +3331,14 @@ in @(arr, k) end
 
 (* The holes are matched by order, not by value (the review of #900): pwa's check.yml has ten holes with ten values of their own (each action
    its commit and its comment), and the refresh from the form before e2e-waits to check-pwa.yml gives each of the new template's holes the
-   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values *)
+   value of the old form's hole of the same order, so the result is byte for byte the new template filled with the same ten values. The
+   caller has tests/e2e-waits, the path the new step names (#1039) *)
 fn test_refresh_keeps_distinct_values_by_order (): bool = let
   val dir = "build/pin-audit-tests/refresh-distinct"
   val () = _fresh(dir)
   val () = _plant(dir, "caller")
   val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _put(dir, "caller", "tests/e2e-waits/", "bats.toml", "[package]\n")
   val () = _plant(dir, "expected")
   val () = _fill(dir, "expected", "check.yml", "templates/check-pwa.yml", "x", "x", "7", ~2)
   val refreshed = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
@@ -3378,6 +3360,24 @@ fn test_refresh_leaves_a_form_with_fewer_holes (): bool = let
 in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
      ".github/workflows/check.yml: left alone, its form and its successor have not the same holes (kinds or number) in the same order",
      "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
+
+(* A successor that adds a step naming a path the caller's checkout has not is no move for that caller (bats-lang/repository-prototype#1039,
+   keyword: relock refresh): pwa's check.yml in the form before e2e-waits, in a checkout with no tests/e2e-waits (pwa before pwa#361), is left
+   as it is and said, whatever successors.txt says; rewritten, its next check fails at `cd tests/e2e-waits` (pwa#370) *)
+fn test_refresh_leaves_a_caller_without_a_path_its_successor_names (): bool = let
+  val dir = "build/pin-audit-tests/refresh-missing-path"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val () = _plant(dir, "expected")
+  val () = _fill(dir, "expected", "check.yml", "templates/check-pwa-before-e2e-waits.yml", "x", "x", "7", ~2)
+  val left = _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+    ".github/workflows/check.yml: left alone, its successor check-pwa.yml names tests/e2e-waits, which the checkout has not",
+    "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from")
+  val same = run_ok("cmp", args4(arg_text("-s"), arg_text("--"), _file_arg(dir, "caller", ".github/workflows/", "check.yml"),
+    _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
+  val () = (if same then () else println! ("FAIL ", dir, ": the file of a caller without tests/e2e-waits was changed"))
+in left && same end
 
 (* Every name of successors.txt is a template file: the refresh reads the list first, and a name that is not one fails it before any file is
    changed. The real list passes in each refresh test above (the case's templates directory is a copy of the real one, successors.txt too) *)

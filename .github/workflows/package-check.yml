@@ -99,7 +99,11 @@ jobs:
 
       - name: Install valgrind
         if: hashFiles('tests/dynamic/**') != ''
-        run: sudo apt-get install -y -q valgrind
+        # The runner image's index can name a package the mirror has replaced (a 404 for
+        # libc6-dbg, #1092), so the lists are updated first; a failed update fails the step
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q valgrind
 
       - name: Set up Node.js
         if: hashFiles('tests/dynamic/package.json') != ''
@@ -146,6 +150,7 @@ jobs:
         run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint reporting "$RUNNER_TEMP/changes.diff"
 
       - name: Check that a test needs each changed arm (check 1)
+        timeout-minutes: 120
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: $RUNNER_TEMP/text-lint-checkout/tools/text-lint/dist/debug/text_lint mutants "$RUNNER_TEMP/changes.diff" "$REPOSITORY"
