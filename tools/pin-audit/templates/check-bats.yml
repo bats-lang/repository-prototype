@@ -443,7 +443,7 @@ jobs:
       # keyword: record-commit false) sets up with record-commit 'false', before any call
       # sets BATS_COMMIT, and bats builds there with BATS_COMMIT unset
       - name: Copy the project out of the checkout
-        run: cp -R tests/setup-action/project "$RUNNER_TEMP/archive"
+        run: cp -R tests/setup-action/archive-project "$RUNNER_TEMP/archive"
 
       - name: Set up bats in a directory that is not a checkout
         id: archive
