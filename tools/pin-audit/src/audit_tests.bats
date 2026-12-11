@@ -2100,7 +2100,9 @@ in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml
    of repository-prototype#1108 (the steps of bats's test driver, bats#760): the new form has them, the form before them (`_bootstrap`, no driver) has
    none, and the form of the driver before `bats _bootstrap` has them beside scripts/bootstrap-c.sh; and the forms of repository-prototype#1110 (the steps
    of bats's tool-dispatch test, bats#755): the new form has them, the form before them has the driver and not them, and the form of both before
-   `bats _bootstrap` has them beside scripts/bootstrap-c.sh *)
+   `bats _bootstrap` has them beside scripts/bootstrap-c.sh; and the forms of bats#732 (each fixtures shard restores the build job's patsopt
+   cache and never saves it): the new form has the restore, the form before it has none, and the form of the restore before `bats _bootstrap`
+   (bats's main while bats#674 is open) has it beside scripts/bootstrap-c.sh; one changed byte of each of those two kept forms is not canonical *)
 fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/bats-check-bootstrap-forms"
   val () = _fresh(dir)
@@ -2116,13 +2118,25 @@ fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
   val () = _fill(dir, "no-dispatch-form", "check.yml", "templates/check-bats-before-tool-dispatch.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
   val () = _plant(dir, "dispatch-script-form")
   val () = _fill(dir, "dispatch-script-form", "check.yml", "templates/check-bats-tool-dispatch-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-cache-form")
+  val () = _fill(dir, "no-cache-form", "check.yml", "templates/check-bats-before-fixtures-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "cache-script-form")
+  val () = _fill(dir, "cache-script-form", "check.yml", "templates/check-bats-fixtures-cache-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _plant(dir, "no-cache-changed")
+  val () = _fill(dir, "no-cache-changed", "check.yml", "templates/check-bats-before-fixtures-cache.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _plant(dir, "cache-script-changed")
+  val () = _fill(dir, "cache-script-changed", "check.yml", "templates/check-bats-fixtures-cache-before-bootstrap-command.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
   val () = _commit(dir, "new-form")
   val () = _commit(dir, "old-form")
   val () = _commit(dir, "no-driver-form")
   val () = _commit(dir, "driver-script-form")
   val () = _commit(dir, "no-dispatch-form")
   val () = _commit(dir, "dispatch-script-form")
-  val () = _names(dir, "new-form\nold-form\nno-driver-form\ndriver-script-form\nno-dispatch-form\ndispatch-script-form\n")
+  val () = _commit(dir, "no-cache-form")
+  val () = _commit(dir, "cache-script-form")
+  val () = _commit(dir, "no-cache-changed")
+  val () = _commit(dir, "cache-script-changed")
+  val () = _names(dir, "new-form\nold-form\nno-driver-form\ndriver-script-form\nno-dispatch-form\ndispatch-script-form\nno-cache-form\ncache-script-form\n")
   val new_has_driver = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: ~/bats-bin/bats test --repository ~/repository", "scripts/bootstrap-c.sh")
   val no_driver = _file_judge(dir, "planted/no-driver-form.git/.github/workflows/check.yml", "dist/debug/bats _bootstrap", "tests/driver")
   val script_has_driver = _file_judge(dir, "planted/driver-script-form.git/.github/workflows/check.yml", "working-directory: tests/driver", "dist/debug/bats _bootstrap")
@@ -2130,14 +2144,24 @@ fn test_bats_check_bootstrap_command_both_forms_pass (): bool = let
   val new_has_dispatch = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: dist/debug/tool_dispatch ${{ github.workspace }}/dist/debug/bats", "")
   val no_dispatch = _file_judge(dir, "planted/no-dispatch-form.git/.github/workflows/check.yml", "working-directory: tests/driver", "tool-dispatch")
   val script_has_dispatch = _file_judge(dir, "planted/dispatch-script-form.git/.github/workflows/check.yml", "            tests/tool-dispatch/work", "dist/debug/bats _bootstrap")
+  val new_has_restore = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "uses: actions/cache/restore@89abcdef0123456789abcdef0123456789abcdef", "")
+  val no_restore = _file_judge(dir, "planted/no-cache-form.git/.github/workflows/check.yml", "run: dist/debug/tool_dispatch", "actions/cache/restore")
+  val script_has_restore = _file_judge(dir, "planted/cache-script-form.git/.github/workflows/check.yml", "uses: actions/cache/restore@89abcdef0123456789abcdef0123456789abcdef", "dist/debug/bats _bootstrap")
   val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-bootstrap-command.yml", "0 not canonical", "::error")
   (* A second run of the audit clones again, so the first run's clones go *)
   val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
   val judged_driver = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-before-test-driver.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-test-driver-before-bootstrap-command.yml", "0 not canonical", "::error")
   val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
   val judged_dispatch = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-before-tool-dispatch.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-tool-dispatch-before-bootstrap-command.yml", "0 not canonical", "::error")
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val judged_cache = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats-before-fixtures-cache.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-fixtures-cache-before-bootstrap-command.yml", "0 not canonical", "::error")
+  (* The nearest refused inputs of the two kept forms of bats#732: one byte changed in each *)
+  val _ = run_ok("rm", args3(arg_text("-rf"), arg_text("--"), join_text2(dir, "/audit-clones")))
+  val () = _names(dir, "no-cache-changed\ncache-script-changed\n")
+  val judged_changed = _judge(dir, 1, "::error title=pin audit::no-cache-changed: .github/workflows/check.yml: not canonical", "::error title=pin audit::cache-script-changed: .github/workflows/check.yml: not canonical", "2 not canonical", "pass, equal")
 in new_has_driver && no_driver && script_has_driver && script_has_script && new_has_dispatch && no_dispatch && script_has_dispatch
-  && judged && judged_driver && judged_dispatch end
+  && new_has_restore && no_restore && script_has_restore
+  && judged && judged_driver && judged_dispatch && judged_cache && judged_changed end
 
 (* The nearest refused input for the form before `bats _bootstrap`: one byte changed inside `check` is not canonical *)
 fn test_bats_check_before_bootstrap_command_one_byte_changed_fails (): bool = let
