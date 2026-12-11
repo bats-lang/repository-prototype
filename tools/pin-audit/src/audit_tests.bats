@@ -1993,6 +1993,28 @@ fn test_quire_sync_identity_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/sync-identity.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire#1188's four workflow files (plan-gate.yml, relock.yml, supersede.yml, sync-identity.yml, comments stripped, quire#728) each pass by a template of their own, and no
+   allowlist entry holds them (repository-prototype#1053, keyword: stripped forms): a file listed and equal to a template fails, so the entries of the four files are
+   dropped and the forms of quire#1188 are templates. With one byte of plan-gate.yml's first line changed (offset 5) the file is neither form *)
+fn test_quire_comments_stripped_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-comments-stripped-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "stripped")
+  val () = _fill(dir, "stripped", "plan-gate.yml", "templates/plan-gate-quire-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "pitboss main 89abcde", "7", ~1)
+  val () = _fill(dir, "stripped", "relock.yml", "templates/relock-quire-artifact-upload-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "17", ~1)
+  val () = _fill(dir, "stripped", "supersede.yml", "templates/supersede-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _fill(dir, "stripped", "sync-identity.yml", "templates/sync-identity-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "bats main 89abcde", "7", ~1)
+  val () = _commit(dir, "stripped")
+  val () = _names(dir, "stripped\n")
+  val passes = _judge(dir, 0, ".github/workflows/plan-gate.yml: pass, equal to the template plan-gate-quire-comments-stripped.yml", ".github/workflows/sync-identity.yml: pass, equal to the template sync-identity-comments-stripped.yml", "4 passed by a template", "::error")
+  val changed = "build/pin-audit-tests/quire-comments-stripped-changed"
+  val () = _fresh(changed)
+  val () = _plant(changed, "changed")
+  val () = _fill(changed, "changed", "plan-gate.yml", "templates/plan-gate-quire-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "pitboss main 89abcde", "7", 5)
+  val () = _commit(changed, "changed")
+  val () = _names(changed, "changed\n")
+in passes && _judge(changed, 1, "::error title=pin audit::changed: .github/workflows/plan-gate.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* The new form of bats's check.yml (repository-prototype#786: the `affected` job runs dorny/paths-filter, bats#597) and the old form kept beside it for one cycle both pass, each by its own template's name *)
 fn test_bats_check_affected_step_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/bats-check-affected-forms"
