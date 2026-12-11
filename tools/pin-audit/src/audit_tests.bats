@@ -1739,7 +1739,9 @@ fn test_quire_check_no_playwright_minimum_has_no_floor_input (): bool = let
   val old_form = _template_has_lacks("templates/check-quire-artifact-upload.yml", "playwright-minimum: \"1.58\"", "is gen-pwa test's own floor")
 in new_form && kept && old_form end
 
-(* Quire#1257's form and the form of quire's main each pass by their own template's name *)
+(* Quire#1257's form, the form of quire's main, and quire#1408's form (check-quire-queue-memo-one-job.yml, repository-prototype#1031:
+   the commit the merge queue passed takes every group's memo in one static job, keyword: queue memo) each pass by their own
+   template's name; quire#1408's form is the form of quire's main with its 44 lines changed and no pin line added *)
 fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-check-no-playwright-minimum-forms"
   val () = _fresh(dir)
@@ -1747,10 +1749,16 @@ fn test_quire_check_no_playwright_minimum_forms_pass (): bool = let
   val () = _fill(dir, "no-minimum", "check.yml", "templates/check-quire-no-playwright-minimum.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _plant(dir, "artifact-upload")
   val () = _fill(dir, "artifact-upload", "check.yml", "templates/check-quire-artifact-upload.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
+  val () = _plant(dir, "queue-memo")
+  val () = _fill(dir, "queue-memo", "check.yml", "templates/check-quire-queue-memo-one-job.yml", "89abcdef0123456789abcdef0123456789abcdef", "pwa main 89abcde", "7", ~1)
   val () = _commit(dir, "no-minimum")
   val () = _commit(dir, "artifact-upload")
-  val () = _names(dir, "no-minimum\nartifact-upload\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", "2 passed by a template", "::error") end
+  val () = _commit(dir, "queue-memo")
+  val () = _names(dir, "no-minimum\nartifact-upload\nqueue-memo\n")
+  val new_form = _template_has_lacks("templates/check-quire-queue-memo-one-job.yml", "- name: Take the queue's memos\n", "- name: Take the queue's memo\n")
+  val one_job = _template_has_lacks("templates/check-quire-queue-memo-one-job.yml", "          pattern: static-memo-*\n", "          name: static-memo-${{ matrix.group }}\n          path: ${{ runner.temp }}/quire-static/memo\n")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-no-playwright-minimum.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-artifact-upload.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-queue-memo-one-job.yml", "::error")
+in new_form && one_job && judged end
 
 (* The nearest refused input for quire#1257: one byte of the second e2e-setup call changed (offset 28280, the `s` of `stall-tools`,
    template line 600) is not canonical *)
