@@ -27,6 +27,12 @@
    finding. The steps are run first with no change and must pass; the file is put back after
    each change.
 
+   Each run of a step is stopped after STEP_SECONDS (#949, coreutils' timeout): a run that was
+   stopped is neither passed nor caught but a finding of its own (Mutant_timed_out with its step,
+   Package_timed_out for the package with no change). Of bats test, the tests whose names hold the
+   name of the definition the arm is in are run first (bats test --filter): when one fails the arm
+   is caught, and when they pass, or none is named so, all the tests are run as before.
+
    Every finding is one line, made by put_finding from the finding's data: where, what, and the
    step to take, from one total match. *)
 
@@ -188,6 +194,8 @@ end
     Copied_definition of (int, $A.arr(byte, l, $B.BUILDER_CAP), int k, int)
   | Mutant_survived of (int, mutant_kind)
   | Mutant_never_built of (int, mutant_kind)
+  | Mutant_timed_out of (int, mutant_kind, int, int)
+  | Package_timed_out of (int, int)
   | Package_not_built of ()
   | Package_tests_fail of ()
   | File_too_long of ()
@@ -196,6 +204,16 @@ end
   | Mutant_not_written of ()
   | File_not_restored of ()
   | Path_too_long of ()
+
+(* The step of a package's run (_step), in words *)
+#pub fn put_step_name (out: !$B.sized_rope, step: int): void
+
+implement put_step_name (out, step) =
+  if step = 0 then $B.sized_rope_bput(out, "bats check")
+  else if step = 1 then $B.sized_rope_bput(out, "bats build")
+  else if step = 2 then $B.sized_rope_bput(out, "bats test")
+  else if step = 3 then $B.sized_rope_bput(out, "tests/static/run.sh")
+  else $B.sized_rope_bput(out, "tests/dynamic/run.sh")
 
 (* ":<line>: " *)
 fn _put_line (out: !$B.sized_rope, line: int): void = let
@@ -247,6 +265,21 @@ implement put_finding (out, place, start, stop, finding) = let
          val () = $B.sized_rope_bput(out, "the package does not build with this arm's handling ")
          val () = put_mutant_kind(out, kind)
        in $B.sized_rope_bput(out, ": move the arm's handling to a function it calls, which a stop can replace") end
+     | ~Mutant_timed_out(line, kind, step, seconds) => let
+         val () = _put_line(out, line)
+         val () = $B.sized_rope_bput(out, "the run of ")
+         val () = put_step_name(out, step)
+         val () = $B.sized_rope_bput(out, " with this arm's handling ")
+         val () = put_mutant_kind(out, kind)
+         val () = $B.sized_rope_bput(out, " did not end in ")
+         val () = put_number(out, seconds)
+       in $B.sized_rope_bput(out, " seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it") end
+     | ~Package_timed_out(step, seconds) => let
+         val () = $B.sized_rope_bput(out, ": the run of ")
+         val () = put_step_name(out, step)
+         val () = $B.sized_rope_bput(out, " with no change did not end in ")
+         val () = put_number(out, seconds)
+       in $B.sized_rope_bput(out, " seconds, so it was stopped: run it in the package and fix what makes it wait") end
      | ~Package_not_built() =>
        $B.sized_rope_bput(out, ": the package does not build with no change: run bats check and bats build in it and fix what they say")
      | ~Package_tests_fail() =>
@@ -586,15 +619,19 @@ in out end
 
 (* How a run is judged: it passed (it exited 0), it failed (it exited with another status), or it
    could not be judged (it did not exit: it was not started, a signal ended it, its wait failed, ...;
-   or its directory could not be entered; process's one line for it is on standard error) *)
+   or its directory could not be entered; process's one line for it is on standard error), or it
+   ran past its time (timeout's exit status 124: it stopped the run) *)
 #pub datatype verdict =
   | Passed
   | Failed
+  | Timed_out
   | Not_judged
 
 (* The verdict of a run in a directory: Passed for an exit with status 0 and Failed for any other
    exit, with no line (the run's output is dropped, so process's step "read its standard error
-   above" would name nothing); Not_judged, with process's one message for it
+   above" would name nothing), except status 124, which is Timed_out (timeout's status for a run it
+   stopped), and 125, 126 and 127 (timeout's own: it failed, the program is not executable, the
+   program is not found), which are Not_judged with a line on standard error; Not_judged, with process's one message for it
    (run_directory_failure_message: the command, how it ended or the directory not entered, its
    standard error, the step) on standard error, for a run that did not exit *)
 #pub fn verdict_of (ran: $R.result($P.run_exit, $P.run_directory_failure)): verdict
@@ -604,7 +641,15 @@ implement verdict_of (ran) =
   | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
       val () = discard_rope(output)
       val () = discard_rope(error_text)
-    in if status = 0 then Passed() else Failed() end
+      val () = (if status >= 125 && status <= 127 then
+        prerrln! ("timeout could not run the step (exit status ", status, "): check that the program is installed, executable and on PATH")
+        else ())
+    in
+      if status = 0 then Passed()
+      else if status = 124 then Timed_out()
+      else if status >= 125 && status <= 127 then Not_judged()
+      else Failed()
+    end
   | ~$R.err(failure) => let
       val () = print_rope_to(Standard_error(), $P.run_directory_failure_message(failure))
     in Not_judged() end
@@ -623,11 +668,20 @@ fn _is_there {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <
   val () = $A.free<byte>($A.thaw<byte>(path_frozen))
 in there end
 
-(* The program run with the arguments in the package's directory: the package's bytes with a zero
-   after them, the zero proved in the array's own cells (process's run_status_in_directory_proved
-   takes the directory as bytes, a package's being bytes of the arguments) *)
-fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}{program_len:nat | program_len < 524288}
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, program: string program_len,
+(* The number as one argument *)
+fn _number_argument (number: int): $P.arg_entry = let
+  var out : $B.builder(0) = $B.create()
+  val () = $B.put_int(out, number)
+  val @(array, used) = $B.to_arr(out)
+in @(array, used) end
+
+(* The program run with the arguments in the package's directory, stopped after seconds seconds
+   (coreutils' timeout, the third-party program used as it is: a run past its time is stopped
+   and exits 124, which verdict_of says as Timed_out): the package's bytes with a zero after
+   them, the zero proved in the array's own cells (process's run_status_in_directory_proved takes
+   the directory as bytes, a package's being bytes of the arguments) *)
+fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}{program_len:nat | program_len <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int, program: string program_len,
    arguments: $L.listv($P.arg_entry)): verdict = let
   var directory : $B.builder(0) = $B.create()
   val () = put_range(package, 0, package_len, directory)
@@ -639,7 +693,8 @@ fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len
   prval nul_ok = $A.setc_nth_same(set)
   prval nul = $P.NUL_mk(length_ok, nul_ok)
   val @(frozen, view) = $A.barr_freeze(cell_array)
-  val answer = $P.run_status_in_directory_proved(nul | program, view, 524288, arguments)
+  val answer = $P.run_status_in_directory_proved(nul | "timeout", view, 524288,
+    $L.list_vt_cons(_number_argument(seconds), $L.list_vt_cons(text_argument(program), arguments)))
   val () = $A.cborrow_drop(frozen, view)
   val () = $A.barr_free($A.barr_thaw(frozen))
 in verdict_of(answer) end
@@ -647,9 +702,9 @@ in verdict_of(answer) end
 (* bats with the command and --repository repository[start, stop), in the package's directory *)
 fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{command_len:nat | command_len <= 4096}
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, command: string command_len,
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int, command: string command_len,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
-  _in_package(package, package_len, "bats",
+  _in_package(package, package_len, seconds, "bats",
     $L.list_vt_cons(text_argument(command),
     $L.list_vt_cons(text_argument("--repository"),
     $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))
@@ -659,40 +714,80 @@ fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len
 fn _script {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   {script_len:nat | script_len <= 64}{below_len:nat | below_len <= 64}
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, script: string script_len,
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int, script: string script_len,
    below: string below_len, repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
   if _is_there(package, package_len, below) then
-    _in_package(package, package_len, script,
+    _in_package(package, package_len, seconds, script,
       $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))
   else Passed()
 
-(* Step step of the package's run: 0 bats check, 1 bats build (a package with a src/bin/; bats
-   build refuses a library, whose C bats test builds), 2 bats test, 3 tests/static/run.sh, 4
-   tests/dynamic/run.sh (each when it is there) *)
-fn _step {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+(* The tests of the package whose names hold the name text[name_start, name_stop) (bats test
+   --filter): a run that passes selects nothing or tests that pass *)
+fn _bats_filtered {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len,
-   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, step: int): verdict =
-  if step = 0 then _bats(package, package_len, "check", repository, start, stop)
+  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
+   text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop): verdict =
+  _in_package(package, package_len, seconds, "bats",
+    $L.list_vt_cons(text_argument("test"),
+    $L.list_vt_cons(text_argument("--filter"),
+    $L.list_vt_cons(range_argument("", text, name_start, name_stop),
+    $L.list_vt_cons(text_argument("--repository"),
+    $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))))
+
+(* The package's bats test: first the tests whose names hold the name of the definition the
+   change is in (text[name_start, name_stop), when it is not empty), and only when they pass, which
+   they do when they select nothing, all of them. A change that a test of its name fails is caught
+   without the run of the others; one they do not fail is judged by all of them as before. *)
+fn _tests {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
+  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
+   text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop): verdict =
+  if name_start >= name_stop then _bats(package, package_len, seconds, "test", repository, start, stop)
+  else
+    (case+ _bats_filtered(package, package_len, seconds, repository, start, stop, text, name_start, name_stop) of
+     | Passed() => _bats(package, package_len, seconds, "test", repository, start, stop)
+     | Failed() => Failed()
+     | Timed_out() => Timed_out()
+     | Not_judged() => Not_judged())
+
+(* Step step of the package's run: 0 bats check, 1 bats build (a package with a src/bin/; bats
+   build refuses a library, whose C bats test builds), 2 bats test (_tests), 3 tests/static/run.sh,
+   4 tests/dynamic/run.sh (each when it is there) *)
+fn _step {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
+  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
+   text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop, step: int): verdict =
+  if step = 0 then _bats(package, package_len, seconds, "check", repository, start, stop)
   else if step = 1 then
-    (if _is_there(package, package_len, "/src/bin") then _bats(package, package_len, "build", repository, start, stop)
+    (if _is_there(package, package_len, "/src/bin") then _bats(package, package_len, seconds, "build", repository, start, stop)
      else Passed())
-  else if step = 2 then _bats(package, package_len, "test", repository, start, stop)
+  else if step = 2 then _tests(package, package_len, seconds, repository, start, stop, text, name_start, name_stop)
   else if step = 3 then
-    _script(package, package_len, "tests/static/run.sh", "/tests/static/run.sh", repository, start, stop)
-  else _script(package, package_len, "tests/dynamic/run.sh", "/tests/dynamic/run.sh", repository, start, stop)
+    _script(package, package_len, seconds, "tests/static/run.sh", "/tests/static/run.sh", repository, start, stop)
+  else _script(package, package_len, seconds, "tests/dynamic/run.sh", "/tests/dynamic/run.sh", repository, start, stop)
 
 (* The package's steps from step to 4, each run when the one before passed: the verdict, and the
    step it is about (the first that did not pass) *)
-fun _steps {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
-  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{step:nat | step <= 5} .<5 - step>.
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len,
-   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, step: int step): @(verdict, int) =
+fun _steps {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
+  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
+  {step:nat | step <= 5} .<5 - step>.
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
+   text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop, step: int step)
+  : @(verdict, int) =
   if step >= 5 then @(Passed(), step)
   else
-    (case+ _step(package, package_len, repository, start, stop, step) of
-     | Passed() => _steps(package, package_len, repository, start, stop, step + 1)
+    (case+ _step(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step) of
+     | Passed() => _steps(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step + 1)
      | Failed() => @(Failed(), step)
+     | Timed_out() => @(Timed_out(), step)
      | Not_judged() => @(Not_judged(), step))
 
 (* What the run of the package's steps says, for the package with no change (baseline) or for
@@ -702,11 +797,18 @@ fun _steps {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_l
 fn _said {dl,kl:agz}{dn,kn:pos}{path_start,path_stop:nat | path_start <= path_stop; path_stop <= dn}
   {package_len:nat | package_len <= kn}
   (out: !$B.sized_rope, diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
-   package: !$A.borrow(byte, kl, kn), package_len: int package_len, line: int, kind: mutant_kind,
+   package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int, line: int, kind: mutant_kind,
    baseline: bool, ended: @(verdict, int)): @(int, bool, bool) = let
   val @(verdict, step) = ended
 in
   case+ verdict of
+  | Timed_out() =>
+    if baseline then let
+      val () = put_finding(out, package, 0, package_len, Package_timed_out(step, seconds))
+    in @(1, false, true) end
+    else let
+      val () = put_finding(out, diff, path_start, path_stop, Mutant_timed_out(line, kind, step, seconds))
+    in @(1, true, true) end
   | Passed() =>
     if baseline then @(0, true, true)
     else let
@@ -736,18 +838,20 @@ end
 fn _attempt {dl,fl,tl,kl,rl:agz}{dn,file_size,tn,kn,rn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn}{file_len:nat | file_len <= file_size; file_len < 524288}{len:nat | len <= tn}
   {body_start,body_stop:nat | body_start <= body_stop; body_stop <= len}
+  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= len; name_stop - name_start <= 4096}
   {package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   (out: !$B.sized_rope, diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
    file: !$A.borrow(byte, fl, file_size), file_len: int file_len, text: !$A.borrow(byte, tl, tn), len: int len,
    line: int, body_start: int body_start, body_stop: int body_stop,
-   package: !$A.borrow(byte, kl, kn), package_len: int package_len,
+   name_start: int name_start, name_stop: int name_stop,
+   package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): @(int, bool) = let
   val kind = (if _has_words(text, body_stop, body_start) then Words_mutant() else Stop_mutant()): mutant_kind
   val @(found, _, goes_on) =
     (if write_rope_file(file, file_len, _mutant(text, len, body_start, body_stop, kind)) then
-       _said(out, diff, path_start, path_stop, package, package_len, line, kind, false,
-         _steps(package, package_len, repository, start, stop, 0))
+       _said(out, diff, path_start, path_stop, package, package_len, seconds, line, kind, false,
+         _steps(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, 0))
      else let
        val () = put_finding(out, diff, path_start, path_stop, Mutant_not_written())
      in @(1, false, false) end): @(int, bool, bool)
@@ -778,7 +882,7 @@ fun _mutate_arms {dl,fl,tl,kl,rl:agz}{dn,file_size,tn,kn,rn:pos}{section_stop:na
    section_stop: int section_stop, path_start: int path_start, path_stop: int path_stop,
    file: !$A.borrow(byte, fl, file_size), file_len: int file_len,
    text: !$A.borrow(byte, tl, tn), len: int len, arms: arms(len, count),
-   package: !$A.borrow(byte, kl, kn), package_len: int package_len,
+   package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, tested: bool): @(int, bool) =
   case+ arms of
   | ~Arms_end() => @(0, true)
@@ -786,23 +890,25 @@ fun _mutate_arms {dl,fl,tl,kl,rl:agz}{dn,file_size,tn,kn,rn:pos}{section_stop:na
     if ~constructors || excluded
        || ~_lines_added(diff, section_stop, section_start, line_of(text, pattern_start), line_of(text, body_stop)) then
       _mutate_arms(out, diff, section_start, section_stop, path_start, path_stop, file, file_len, text, len,
-        rest, package, package_len, repository, start, stop, tested)
+        rest, package, package_len, seconds, repository, start, stop, tested)
     else let
       val @(baseline_found, passed, baseline_goes_on) =
         (if tested then @(0, true, true)
-         else _said(out, diff, path_start, path_stop, package, package_len, 0, Stop_mutant(), true,
-           _steps(package, package_len, repository, start, stop, 0))): @(int, bool, bool)
+         else _said(out, diff, path_start, path_stop, package, package_len, seconds, 0, Stop_mutant(), true,
+           _steps(package, package_len, seconds, repository, start, stop, text, 0, 0, 0))): @(int, bool, bool)
     in
       if ~passed || ~baseline_goes_on then let
         val () = _free_arms(rest)
       in @(baseline_found, baseline_goes_on) end
       else let
+        val @(name_start, name_stop) = definition_name_of(text, len, pattern_start)
         val @(found, goes_on) = _attempt(out, diff, path_start, path_stop, file, file_len, text, len,
-          line_of(text, pattern_start), body_start, body_stop, package, package_len, repository, start, stop)
+          line_of(text, pattern_start), body_start, body_stop, name_start, name_stop, package, package_len,
+          seconds, repository, start, stop)
       in
         if goes_on then let
           val @(more, still) = _mutate_arms(out, diff, section_start, section_stop, path_start, path_stop,
-            file, file_len, text, len, rest, package, package_len, repository, start, stop, true)
+            file, file_len, text, len, rest, package, package_len, seconds, repository, start, stop, true)
         in @(found + more, still) end
         else let
           val () = _free_arms(rest)
@@ -813,6 +919,10 @@ fun _mutate_arms {dl,fl,tl,kl,rl:agz}{dn,file_size,tn,kn,rn:pos}{section_stop:na
 (* ============================================================
    The checks over the files of the diff
    ============================================================ *)
+
+(* The seconds each run of a step of a package may take before it is stopped (a bats check or a
+   bats test of the sample takes seconds; the longest run seen of a real package is minutes) *)
+#pub macdef STEP_SECONDS = 900
 
 (* A check of review: reporting (check 2) or mutants (check 1) *)
 #pub datatype review_check =
@@ -827,7 +937,7 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
   {len:nat | len <= tn}{start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   (check: review_check, diff: !$A.borrow(byte, dl, dn), section_start: int section_start,
    section_stop: int section_stop, path_start: int path_start, path_stop: int path_stop,
-   text: !$A.borrow(byte, tl, tn), len: int len, repository: !$A.borrow(byte, rl, rn),
+   text: !$A.borrow(byte, tl, tn), len: int len, seconds: int, repository: !$A.borrow(byte, rl, rn),
    start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool) = let
   var package : $B.builder(0) = $B.create()
   val () = _put_package(diff, path_start, path_stop, package)
@@ -855,7 +965,7 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
          val @(file_array, file_len) = $B.to_arr(file)
          val @(file_frozen, file_view) = $A.freeze<byte>(file_array)
          val mutated = _mutate_arms(out, diff, section_start, section_stop, path_start, path_stop,
-           file_view, file_len, text, len, arms_of(text, len), package_view, package_len, repository,
+           file_view, file_len, text, len, arms_of(text, len), package_view, package_len, seconds, repository,
            start, stop, false)
          val () = $A.drop<byte>(file_frozen, file_view)
          val () = $A.free<byte>($A.thaw<byte>(file_frozen))
@@ -866,7 +976,7 @@ in result end
 
 fun _files {dl,rl:agz}{dn,rn:pos}{limit:nat | limit <= dn}{i:nat | i <= limit}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096} .<limit - i>.
-  (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit, i: int i,
+  (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit, i: int i, seconds: int,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool) = let
   val section_start = _file_start(diff, limit, i)
 in
@@ -884,27 +994,28 @@ in
          val @(text_frozen, text_view) = $A.freeze<byte>(text_array)
          val checked =
            (if whole then _check_text(check, diff, section_start, section_stop, path_start, path_stop,
-              text_view, len, repository, start, stop, out)
+              text_view, len, seconds, repository, start, stop, out)
             else @(unread, true)): @(int, bool)
          val () = $A.drop<byte>(text_frozen, text_view)
          val () = $A.free<byte>($A.thaw<byte>(text_frozen))
        in checked end): @(int, bool)
   in
     if goes_on then let
-      val @(more, still) = _files(check, diff, limit, section_stop, repository, start, stop, out)
+      val @(more, still) = _files(check, diff, limit, section_stop, seconds, repository, start, stop, out)
     in @(found + more, still) end
     else @(found, false)
   end
 end
 
 (* The check over the files of the changes diff[0, limit), with the package repository
-   repository[start, stop) (bats --repository for mutants): how many findings, appended to out,
+   repository[start, stop) (bats --repository for mutants) and seconds, the seconds each run of a
+   step may take (a run that takes longer is stopped and is a finding): how many findings, appended to out,
    and whether it ran to the end (a run that could not be judged, or a file not written or put
    back, stops it; said on standard error or in out) *)
-#pub fn review {dl,rl:agz}{dn,rn:pos}{limit:nat | limit <= dn}
+#pub fn review {dl,rl:agz}{dn,rn:pos}{limit:nat | limit <= dn}{seconds:pos}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
-  (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit,
+  (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit, seconds: int seconds,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool)
 
-implement review (check, diff, limit, repository, start, stop, out) =
-  _files(check, diff, limit, 0, repository, start, stop, out)
+implement review (check, diff, limit, seconds, repository, start, stop, out) =
+  _files(check, diff, limit, 0, seconds, repository, start, stop, out)
