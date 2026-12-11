@@ -216,6 +216,15 @@ jobs:
         working-directory: tests/dependency-tests
         run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
 
+      # The tool dispatch test is written in bats (bats#755): built, then run on the compiler under test
+      - name: Build the tool-dispatch test
+        working-directory: tests/tool-dispatch
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test tool-dispatch
+        working-directory: tests/tool-dispatch
+        run: dist/debug/tool_dispatch ${{ github.workspace }}/dist/debug/bats
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -258,6 +267,7 @@ jobs:
             tests/build-jobs/work
             tests/proved-sha256/work
             tests/dependency-tests/work
+            tests/tool-dispatch/work
           include-hidden-files: true
           if-no-files-found: ignore
 
