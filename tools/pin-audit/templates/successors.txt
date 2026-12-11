@@ -6,3 +6,4 @@ check-bats-before-concurrency.yml check-bats.yml
 check-bats-before-dependency-tests.yml check-bats.yml
 text-lint-before-dependabot-token.yml text-lint.yml
 text-lint-before-header-cut.yml text-lint.yml
+publish-before-schedule.yml publish.yml
