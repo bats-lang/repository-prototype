@@ -449,6 +449,29 @@ jobs:
           rm -f .github/workflows/planted-floating.yml
           test "${{ steps.floating.outcome }}" = failure
 
+      # A directory that is not a git checkout (a composite action's archive, bats#752,
+      # keyword: record-commit false) sets up with record-commit 'false', before any call
+      # sets BATS_COMMIT, and bats builds there with BATS_COMMIT unset
+      - name: Copy the project out of the checkout
+        run: cp -R tests/setup-action/archive-project "$RUNNER_TEMP/archive"
+
+      - name: Set up bats in a directory that is not a checkout
+        id: archive
+        uses: ./.github/actions/setup
+        with:
+          working-directory: ${{ runner.temp }}/archive
+          require-lock: 'false'
+          bats-version: ${{ steps.pins.outputs.head }}
+          repository-version: ${{ steps.pins.outputs.repository }}
+          record-commit: 'false'
+
+      - name: BATS_COMMIT is unset and the commit output is empty
+        run: test -z "${BATS_COMMIT+set}${{ steps.archive.outputs.commit }}"
+
+      - name: bats builds in the directory that is not a checkout
+        working-directory: ${{ runner.temp }}/archive
+        run: bats build --only debug --only native
+
       # the compiler built here is the commit under test: its bootstrap C
       - name: Set up bats
         uses: ./.github/actions/setup
