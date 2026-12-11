@@ -7,7 +7,8 @@
    zip, made with `zip`, and its sidecar), then the change under test as a
    second commit. It runs the program there as `verify_archives HEAD~1`, with a
    stand-in `bats` first on PATH (the package's own bats_stand_in binary,
-   copied as bin/bats; its rules are in its source). The program's exit
+   copied as bin/bats; its rules are in its source; one case puts the
+   stand-in git, git_stand_in, there too). The program's exit
    status and output are what is judged; every case prints its output, so
    the run is its own evidence. The program is dist/debug/verify_archives of
    this package, built by `bats build` before the tests run. *)
@@ -161,8 +162,10 @@ fn _variable {name_len:nat | name_len < 100} {l:agz} (name: string name_len, buf
   val () = $A.free<byte>(name_array)
 in length end
 
-(* The program on the case's repository with the stand-in bats first on PATH:
-   its exit status, its output (standard output) in out *)
+(* The program on the case's repository with the stand-in bats first on PATH
+   (and the stand-in git, for the case that copies it there) and this PATH as
+   VERIFY_TESTS_PATH, where the stand-in git finds the real one: its exit
+   status, its output (standard output) in out *)
 fn _program {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder(0) >> $B.builder_v): @(int, read_end) = let
   val cwd = $A.alloc<byte>(4096)
   val cwd_len = cwd_length(cwd)
@@ -179,12 +182,16 @@ fn _program {dir_len:nat | dir_len < 200} (dir: string dir_len, out: !$B.builder
   val () = $B.bput(path_entry, "/bin:")
   val () = put_range(old_view, 0, old_path_len, path_entry)
   val @(path_entry_array, path_entry_len) = $B.to_arr(path_entry)
+  var tests_path : $B.builder(0) = $B.create()
+  val () = $B.bput(tests_path, "VERIFY_TESTS_PATH=")
+  val () = put_range(old_view, 0, old_path_len, tests_path)
+  val @(tests_path_array, tests_path_len) = $B.to_arr(tests_path)
   var repository : $B.builder(0) = $B.create()
   val () = $B.bput(repository, dir)
   val () = $B.bput(repository, "/repo")
   val result = run_keeping_in(repository, "env",
-    $L.list_vt_cons(@(path_entry_array, path_entry_len),
-      args2(program_argument, arg_text("HEAD~1"))), out)
+    $L.list_vt_cons(@(path_entry_array, path_entry_len), $L.list_vt_cons(@(tests_path_array, tests_path_len),
+      args2(program_argument, arg_text("HEAD~1")))), out)
   val () = $A.drop<byte>(old_frozen, old_view)
   val () = $A.free<byte>($A.thaw<byte>(old_frozen))
   val () = $A.drop<byte>(cwd_frozen, cwd_view)
@@ -331,6 +338,22 @@ fn test_no_regression_passes (): bool = let
   val () = _sidecar(dir, "other", "new_1.bats", true)
   val () = _commit(dir, "change")
 in _judge(dir, 0, "ok   other/new_1.bats", "", "", "FAIL") end
+
+(* A base whose archives cannot be listed is refused, as a head that cannot
+   be: the stand-in git (dist/debug/git_stand_in, copied as bin/git for this
+   case) fails `git -C <work>/base ls-files` and hands every other call to
+   git. The change adds a good archive and BROKEN, so pkg/old_1.bats fails at
+   the head and its base is looked at; that the base could not be listed is
+   a FAIL line and exit status 1, never a package that "did not pass before" *)
+fn test_unlisted_base_fails (): bool = let
+  val dir = "build/verify-tests/unlisted-base"
+  val () = _base(dir)
+  val _ = run_ok("cp", args2(arg_text("dist/debug/git_stand_in"), join_text2(dir, "/bin/git")))
+  val () = _zip(dir, "other", "new_1.bats", false)
+  val () = _sidecar(dir, "other", "new_1.bats", true)
+  val () = _text(dir, ".", "BROKEN", "the repository now breaks its dependents\n")
+  val () = _commit(dir, "change")
+in _judge(dir, 1, "ok   other/new_1.bats", "FAIL: pkg: its archives could not be listed (git ls-files, above)", "fatal: git_stand_in", "passed bats check before") end
 
 (* The base of the cases of the order of versions: the archives pkg/x_9.bats,
    pkg/x_10.bats and pkg/x_11dev1.bats, of which x_9 depends on the
