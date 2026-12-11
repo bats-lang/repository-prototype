@@ -18,6 +18,7 @@
 #use arith as AR
 #use builder as B
 #use env as E
+#use file as F
 #use list as L
 #use process as P
 #use result as R
@@ -392,6 +393,111 @@ fn _file_judge {dir_len,file_len,has_len,lacks_len:nat | dir_len < 200; file_len
   val () = $A.free<byte>($A.thaw<byte>(text_frozen))
 in good end
 
+(* The line `<sha256 of templates/<name>> <name>` appended to out when the entry name_view[0, name_len) ends in .yml:
+   0, or 1 when it could not be (said) *)
+fn _template_hash_line {m:nat | m <= 524288}{l:agz}{k:nat | k <= 1024}
+  (out: !$B.builder(m) >> $B.builder_v, name_view: !$A.borrow(byte, l, 1024), name_len: int k): int = let
+  val yml = (if name_len >= 5 then lit_step(name_view, name_len, name_len - 4, ".yml") >= 0 else false): bool
+in
+  if ~yml then 0
+  else if $B.length(out) + 66 + name_len > 524288 then let
+    val () = println! ("FAIL the hashes of the templates are more than 524288 bytes")
+  in 1 end
+  else let
+    var path : $B.builder(0) = $B.create()
+    val () = $B.bput(path, "templates/")
+    val () = put_range(name_view, 0, name_len, path)
+    val @(path_array, path_len) = $B.to_arr(path)
+    val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+    var content : $B.builder(0) = $B.create()
+    val @(ended, why) = read_file(path_view, path_len, content)
+    val () = $A.drop<byte>(path_frozen, path_view)
+    val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+    val @(content_array, content_len) = $B.to_arr(content)
+    val hex = sha256_hex(content_array, content_len)
+    val () = $A.free<byte>(content_array)
+    val @(hex_frozen, hex_view) = $A.freeze<byte>(hex)
+    val () = put_range(hex_view, 0, 64, out)
+    val () = $B.bput(out, " ")
+    val () = put_range(name_view, 0, name_len, out)
+    val () = $B.put_newline(out)
+    val () = $A.drop<byte>(hex_frozen, hex_view)
+    val () = $A.free<byte>($A.thaw<byte>(hex_frozen))
+  in
+    case+ ended of
+    | Read_whole() => 0
+    | Read_too_long() => let val () = println! ("FAIL a template is longer than 524288 bytes") in 1 end
+    | Read_failed() => let val () = println! ("FAIL a template could not be read: ", why) in 1 end
+  end
+end
+
+(* The hash lines of entry i and after of the templates directory appended to out: how many could not be *)
+fun _template_hash_lines {n:nat}{i:nat | i <= n}{m:nat | m <= 524288} .<n - i>.
+  (entries: !$F.entries(n), n: int n, i: int i, out: !$B.builder(m) >> $B.builder_v): int =
+  if i >= n then 0
+  else let
+    val name_buffer = $A.alloc<byte>(1024)
+    val name_len = $F.entries_name(entries, i, name_buffer, 1024)
+    val @(name_frozen, name_view) = $A.freeze<byte>(name_buffer)
+    val here = _template_hash_line(out, name_view, name_len)
+    val () = $A.drop<byte>(name_frozen, name_view)
+    val () = $A.free<byte>($A.thaw<byte>(name_frozen))
+  in here + _template_hash_lines(entries, n, i + 1, out) end
+
+(* How many lines of text[0, k) from q begin with the 64 digits of the line text[p, p_end): each pair is said *)
+fun _same_after {l:agz}{n:pos}{k:nat | k <= n}{p,p_end:nat | p + 64 <= p_end; p_end <= k}{q:nat | q <= k} .<k - q>.
+  (text: !$A.borrow(byte, l, n), k: int k, p: int p, p_end: int p_end, q: int q): int =
+  if q + 64 > k then 0
+  else let
+    val q_end = line_end(text, k, q)
+    val here =
+      (if q_end < q + 64 then 0
+       else if range_eq_in(text, p, p + 64, q) then let
+         val () = print! ("FAIL two templates are the same bytes:")
+         val () = print_range(text, p + 64, p_end)
+         val () = print! (" and")
+         val () = print_range(text, q + 64, q_end)
+       in (println! (); 1) end
+       else 0): int
+  in if q_end >= k then here else here + _same_after(text, k, p, p_end, q_end + 1) end
+
+(* How many pairs of the hash lines of text[0, k) from p have the same digits *)
+fun _same_lines {l:agz}{n:pos}{k:nat | k <= n}{p:nat | p <= k} .<k - p>.
+  (text: !$A.borrow(byte, l, n), k: int k, p: int p): int =
+  if p + 64 > k then 0
+  else let
+    val p_end = line_end(text, k, p)
+  in
+    if p_end >= k then 0
+    else if p_end < p + 64 then _same_lines(text, k, p_end + 1)
+    else _same_after(text, k, p, p_end, p_end + 1) + _same_lines(text, k, p_end + 1)
+  end
+
+(* How many pairs of templates are the same bytes, each said (#1143: the audit names the first equal template, so the
+   second is never named); a templates directory that cannot be listed counts as one *)
+fn _same_templates (): int = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "templates")
+  val @(path_array, path_len) = $B.to_arr(path)
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  val listed = dir_entries(path_view, path_len)
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+in
+  case+ listed of
+  | ~$R.err(failure) => let val () = println! ("FAIL templates could not be listed: ", $F.io_error_text(failure)) in 1 end
+  | ~$R.ok(entries) => let
+      var lines : $B.builder(0) = $B.create()
+      val unread = _template_hash_lines(entries, $F.entries_count(entries), 0, lines)
+      val () = $F.entries_free(entries)
+      val @(lines_array, lines_len) = $B.to_arr(lines)
+      val @(lines_frozen, lines_view) = $A.freeze<byte>(lines_array)
+      val same = _same_lines(lines_view, lines_len, 0)
+      val () = $A.drop<byte>(lines_frozen, lines_view)
+      val () = $A.free<byte>($A.thaw<byte>(lines_frozen))
+    in unread + same end
+end
+
 (* The text a ticket's body has for the file path (in backquotes) whose template is template_path, filled
    with the values: written to the rope. The test's own copy of the body's form, so the audit's is
    compared with a text that is not its code. *)
@@ -526,7 +632,7 @@ end
 $UNITTEST.run begin
 
 (* Canonical callers pass: each template with its holes filled, the minute
-   of one digit and of two *)
+   of one digit and of two; and no two templates are the same bytes (#1143) *)
 fn test_canonical_callers_pass (): bool = let
   val dir = "build/pin-audit-tests/canonical"
   val () = _fresh(dir)
@@ -536,8 +642,10 @@ fn test_canonical_callers_pass (): bool = let
   val () = _fill(dir, "ok", "publish.yml", "templates/publish.yml", "0123456789abcdef0123456789abcdef01234567", "x", "0", ~1)
   val () = _commit(dir, "ok")
   val () = _names(dir, "ok\n")
-in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check.yml", ".github/workflows/relock.yml: pass, equal to the template relock.yml",
-          ".github/workflows/publish.yml: pass, equal to the template publish.yml", "::error") end
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check.yml",
+                      ".github/workflows/relock.yml: pass, equal to the template relock.yml",
+                      ".github/workflows/publish.yml: pass, equal to the template publish.yml", "::error")
+in judged && _same_templates() = 0 end
 
 (* A relock.yml equal to the regenerating caller's template (bats#538, repository-prototype#541) passes by that template's name *)
 fn test_regenerating_relock_passes (): bool = let
