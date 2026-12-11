@@ -1638,9 +1638,13 @@ fn test_review_says_every_finding (): bool =
     "tests/x.bats:7: the run of bats check with this arm's handling its words changed (a letter of each string in the other case) did not end in 900 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Mutant_timed_out(7, Stop_mutant(), 1, 5),
     "tests/x.bats:7: the run of bats build with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 2, 5),
+    "tests/x.bats:7: the run of bats test --filter with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Mutant_timed_out(7, Stop_mutant(), 3, 5),
-    "tests/x.bats:7: the run of tests/static/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+    "tests/x.bats:7: the run of bats test with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Mutant_timed_out(7, Stop_mutant(), 4, 5),
+    "tests/x.bats:7: the run of tests/static/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 5, 5),
     "tests/x.bats:7: the run of tests/dynamic/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Package_timed_out(0, 900),
     "tests/x.bats: the run of bats check with no change did not end in 900 seconds, so it was stopped: run it in the package and fix what makes it wait\n")

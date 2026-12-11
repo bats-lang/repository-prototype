@@ -20,7 +20,7 @@
    constructors, outside a _tests.bats module, a test block and a proof, is changed, and the
    package's steps are run again in its directory with the repository given: bats check, bats
    build (a package with a src/bin/: bats build refuses a library, whose C bats test builds),
-   bats test, then tests/static/run.sh and tests/dynamic/run.sh when they are there. The change
+   bats test (first with --filter, below), then tests/static/run.sh and tests/dynamic/run.sh when they are there. The change
    is the arm's words (the first letter of each string literal of its body in the other case)
    when it has a string, else a stop (exit 97 before its body). A change that fails at check or
    build never built; one that fails a later step is caught; one that passes them all is a
@@ -211,8 +211,9 @@ end
 implement put_step_name (out, step) =
   if step = 0 then $B.sized_rope_bput(out, "bats check")
   else if step = 1 then $B.sized_rope_bput(out, "bats build")
-  else if step = 2 then $B.sized_rope_bput(out, "bats test")
-  else if step = 3 then $B.sized_rope_bput(out, "tests/static/run.sh")
+  else if step = 2 then $B.sized_rope_bput(out, "bats test --filter")
+  else if step = 3 then $B.sized_rope_bput(out, "bats test")
+  else if step = 4 then $B.sized_rope_bput(out, "tests/static/run.sh")
   else $B.sized_rope_bput(out, "tests/dynamic/run.sh")
 
 (* ":<line>: " *)
@@ -736,27 +737,12 @@ fn _bats_filtered {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= 
     $L.list_vt_cons(text_argument("--repository"),
     $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))))
 
-(* The package's bats test: first the tests whose names hold the name of the definition the
-   change is in (text[name_start, name_stop), when it is not empty), and only when they pass, which
-   they do when they select nothing, all of them. A change that a test of its name fails is caught
-   without the run of the others; one they do not fail is judged by all of them as before. *)
-fn _tests {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
-  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
-  {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
-  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
-   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
-   text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop): verdict =
-  if name_start >= name_stop then _bats(package, package_len, seconds, "test", repository, start, stop)
-  else
-    (case+ _bats_filtered(package, package_len, seconds, repository, start, stop, text, name_start, name_stop) of
-     | Passed() => _bats(package, package_len, seconds, "test", repository, start, stop)
-     | Failed() => Failed()
-     | Timed_out() => Timed_out()
-     | Not_judged() => Not_judged())
-
 (* Step step of the package's run: 0 bats check, 1 bats build (a package with a src/bin/; bats
-   build refuses a library, whose C bats test builds), 2 bats test (_tests), 3 tests/static/run.sh,
-   4 tests/dynamic/run.sh (each when it is there) *)
+   build refuses a library, whose C bats test builds), 2 bats test --filter with the name of the
+   definition the change is in (text[name_start, name_stop), when it is not empty: the tests whose
+   names hold it, which pass when they select nothing), 3 bats test (all the tests), 4
+   tests/static/run.sh, 5 tests/dynamic/run.sh (each when it is there). A step runs when the one before
+   passed, so a failure of step 2 is the catch and the run of all the tests does not follow it. *)
 fn _step {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
@@ -767,22 +753,25 @@ fn _step {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; packa
   else if step = 1 then
     (if _is_there(package, package_len, "/src/bin") then _bats(package, package_len, seconds, "build", repository, start, stop)
      else Passed())
-  else if step = 2 then _tests(package, package_len, seconds, repository, start, stop, text, name_start, name_stop)
-  else if step = 3 then
+  else if step = 2 then
+    (if name_start >= name_stop then Passed()
+     else _bats_filtered(package, package_len, seconds, repository, start, stop, text, name_start, name_stop))
+  else if step = 3 then _bats(package, package_len, seconds, "test", repository, start, stop)
+  else if step = 4 then
     _script(package, package_len, seconds, "tests/static/run.sh", "/tests/static/run.sh", repository, start, stop)
   else _script(package, package_len, seconds, "tests/dynamic/run.sh", "/tests/dynamic/run.sh", repository, start, stop)
 
-(* The package's steps from step to 4, each run when the one before passed: the verdict, and the
+(* The package's steps from step to 5, each run when the one before passed: the verdict, and the
    step it is about (the first that did not pass) *)
 fun _steps {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
-  {step:nat | step <= 5} .<5 - step>.
+  {step:nat | step <= 6} .<6 - step>.
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
    text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop, step: int step)
   : @(verdict, int) =
-  if step >= 5 then @(Passed(), step)
+  if step >= 6 then @(Passed(), step)
   else
     (case+ _step(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step) of
      | Passed() => _steps(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step + 1)
