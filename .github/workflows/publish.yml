@@ -28,8 +28,8 @@
 # head: the version comes from the commit's time, and a relock merge moves the
 # head every day without changing the source. So a run of the schedule
 # publishes again what a failed run did not (json, builder and sha256 waited
-# six weeks after #585), and ends "already published" when that commit's
-# archive is here. A failure stays red (#592).
+# six weeks after #585), and bats upload of a version that is here ends
+# "already published" (below). A failure stays red (#592).
 name: publish
 
 on:
@@ -47,47 +47,6 @@ jobs:
       group: publish-${{ github.repository }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      # Keyword: publish-retry (#1105). Another branch than main would upload
-      # a dev1 version, so a run by hand on one is red.
-      - name: Find the commit whose source is published
-        id: source
-        run: |
-          set -eu
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::publish runs on main, not on $GITHUB_REF: another branch would upload a dev1 version"
-            exit 1
-          fi
-          commit=$(git log -1 --first-parent --format=%H HEAD -- src bats.toml)
-          if [ -z "$commit" ]; then
-            echo "::error::no commit of main changed src/ or bats.toml: there is nothing to publish"
-            exit 1
-          fi
-          echo "the last commit of main that changed src/ or bats.toml: $commit"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-
-      # Every publish commit here says "From <repository>@<commit>", so a
-      # commit already published needs no compiler: the run ends here.
-      - name: Check whether that commit is published
-        id: published
-        env:
-          SOURCE: ${{ github.repository }}@${{ steps.source.outputs.commit }}
-        run: |
-          set -eu
-          log="$RUNNER_TEMP/published-log"
-          git clone -q --filter=blob:none --no-checkout https://github.com/bats-lang/repository-prototype.git "$log"
-          found=$(git -C "$log" log -1 --format=%H --fixed-strings --grep="From $SOURCE" HEAD)
-          if [ -n "$found" ]; then
-            echo "already published: $found says From $SOURCE"
-            echo "done=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "not published yet: no commit of main says From $SOURCE"
-            echo "done=false" >> "$GITHUB_OUTPUT"
-          fi
-
       # Keyword: publish-token-fail (#592, after #585). A token that is
       # unset, expired, revoked or read-only (the push was rejected with
       # "Authentication failed" in eight packages) ends the job red with an
@@ -98,7 +57,6 @@ jobs:
       # the call without our message. Shell because bats has no HTTP client
       # (gh is the third-party tool).
       - name: Check that the publish token can push
-        if: steps.published.outputs.done == 'false'
         env:
           GH_TOKEN: ${{ secrets.REPO_PUBLISH_TOKEN }}
         run: |
@@ -124,11 +82,18 @@ jobs:
             exit 1
           fi
 
-      # checkout leaves a detached HEAD, which bats upload versions as dev1
-      # (as the Rust bats does); put it back on the pushed branch.
-      - name: Check out the pushed branch
-        if: steps.published.outputs.done == 'false'
-        run: git checkout -B "$GITHUB_REF_NAME"
+      # Keyword: publish-retry. main, whatever ref started the run (a run by
+      # hand on another branch publishes main's source, never a dev1 version),
+      # with its history for the log below.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # Keyword: publish-retry. One git call: the commit is the step's output.
+      - name: Find the commit whose source is published
+        id: source
+        run: git log -1 --first-parent --format=commit=%H HEAD -- src bats.toml >> "$GITHUB_OUTPUT"
 
       # The compiler the package pins (.github/bats-version) is built from
       # its bootstrap C, and ATS2 is installed by bats (SHA-256 checked),
@@ -136,22 +101,25 @@ jobs:
       # commit). require-lock is off because a package with no dependencies
       # has no bats.lock (arith); the lock is checked by its own CI.
       - name: Set up bats
-        if: steps.published.outputs.done == 'false'
         uses: bats-lang/bats/.github/actions/setup@8e978dfe7fac83726730361329c91b0e829beaad # bats main, PR #287 (bats has no version tags)
         with:
           require-lock: 'false'
 
+      # Keyword: publish-retry. After the setup read the head's pins; a branch,
+      # since bats upload versions a detached HEAD as dev1 (as the Rust bats
+      # does). No commit (the step above found none) fails here, red.
+      - name: Check out main at that commit
+        env:
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: git checkout -q -B main "$COMMIT"
+
       - name: Upload, open the pull request, merge when verify passes
-        if: steps.published.outputs.done == 'false'
         env:
           GH_TOKEN: ${{ secrets.REPO_PUBLISH_TOKEN }}
-          COMMIT: ${{ steps.source.outputs.commit }}
           SOURCE: ${{ github.repository }}@${{ steps.source.outputs.commit }}
         run: |
           set -eu
           R=bats-lang/repository-prototype
-          # main at the source's commit, after the setup read the pins of the head
-          git checkout -q -B "$GITHUB_REF_NAME" "$COMMIT"
           # the setup action cloned ~/repository at this repository's pinned
           # commit; a publish uploads to the newest main, with a token that can push
           clone="$RUNNER_TEMP/publish-repository"
