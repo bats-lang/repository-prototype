@@ -112,17 +112,17 @@ fn _arg_text {text_len:nat | text_len <= 524288} (text: string text_len): $P.arg
   val @(array, used) = $B.to_arr(b)
 in @(array, used) end
 
-(* The chunks appended to out, then freed: Read_whole, or Read_too_long at the first chunk that
-   would take the builder past its capacity (nothing is cut) *)
+(* The chunks appended to out, then freed: true, or false at the first chunk that would take the
+   builder past its capacity (nothing is cut) *)
 fun _into {chunk_count:nat}{m:nat | m <= 524288} .<chunk_count>.
-  (chunks: $B.rope_sized_list(chunk_count), out: !$B.builder(m) >> $B.builder_v): read_end =
+  (chunks: $B.rope_sized_list(chunk_count), out: !$B.builder(m) >> $B.builder_v): bool =
   case+ chunks of
-  | ~$B.rope_sized_nil() => Read_whole()
+  | ~$B.rope_sized_nil() => true
   | ~$B.rope_sized_cons(chunk, used, rest) =>
     if $B.length(out) + used > 524288 then let
       val () = $A.free<byte>(chunk)
       val () = $B.rope_sized_list_free(rest)
-    in Read_too_long() end
+    in false end
     else let
       val @(frozen, view) = $A.freeze<byte>(chunk)
       val () = put_range(view, 0, used, out)
@@ -172,15 +172,59 @@ fn _write_answer {l:agz}{n:pos | n <= 4096}{os,oe:nat | os <= oe; oe <= n}
   val () = $A.free<byte>($A.thaw<byte>(path_frozen))
 in written end
 
-(* The standard output of gh read into one builder: how the read ended, and the bytes *)
+(* Why old-commit wrote nothing: each reason a constructor of its own, its words made by
+   put_old_commit_failure alone (text-lint reporting) *)
+#pub datavtype old_commit_failure =
+  | Old_commit_bad_arguments
+  | Old_commit_time_out_of_range
+  | Old_commit_run_failed
+  | Old_commit_answer_too_long
+  | Old_commit_not_one_sha
+  | Old_commit_not_written
+  | Old_commit_clock_failed of int
+  | Old_commit_clock_unexpected
+
+(* The words of the failure, appended to out; the failure is consumed *)
+#pub fn put_old_commit_failure {n:nat | n + 160 <= $B.BUILDER_CAP}
+  (failure: old_commit_failure, out: !$B.builder(n) >> [m:nat | n <= m; m <= n + 160] $B.builder(m)): void
+
+implement put_old_commit_failure (failure, out) =
+  case+ failure of
+  | ~Old_commit_bad_arguments() =>
+    $B.bput(out, "input-overlap: old-commit takes a repository (owner/name) and the base's sha of 40 hex digits")
+  | ~Old_commit_time_out_of_range() =>
+    $B.bput(out, "input-overlap: the wall clock reads a time whose cycle before is not between 1970 and 9999")
+  | ~Old_commit_run_failed() => $B.bput(out, "input-overlap: gh did not answer")
+  | ~Old_commit_answer_too_long() => $B.bput(out, "input-overlap: gh answered more than the check reads")
+  | ~Old_commit_not_one_sha() => $B.bput(out, "input-overlap: gh answered what is not one sha or nothing:")
+  | ~Old_commit_not_written() => $B.bput(out, "input-overlap: the output file could not be written")
+  | ~Old_commit_clock_failed(error) => let
+      val () = $B.bput(out, "input-overlap: the wall clock could not be read, errno ")
+    in $B.put_int(out, error) end
+  | ~Old_commit_clock_unexpected() =>
+    $B.bput(out, "input-overlap: the wall clock answered nanoseconds outside a second")
+
+(* The words of the failure on a line of standard output: the exit status, 1 *)
+fn _fail (failure: old_commit_failure): int = let
+  var out : $B.builder(0) = $B.create()
+  val () = put_old_commit_failure(failure, out)
+  val @(array, used) = $B.to_arr(out)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val () = print_range(view, 0, used)
+  val () = print_newline()
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in 1 end
+
+(* The standard output of gh read into one builder: whether it was read whole, and the bytes *)
 fn _read_output (output: $B.sized_rope)
-  : @(read_end, [l:agz] $A.arr(byte, l, $B.BUILDER_CAP), [k:nat | k <= $B.BUILDER_CAP] int k) = let
+  : @(bool, [l:agz] $A.arr(byte, l, $B.BUILDER_CAP), [k:nat | k <= $B.BUILDER_CAP] int k) = let
   var out : $B.builder(0) = $B.create()
   val ended = _into($B.sized_rope_chunks(output), out)
   val @(array, used) = $B.to_arr(out)
 in @(ended, array, used) end
 
-(* gh's answer, bytes[0, used), judged and written: 0, or 1 with the reason on standard error *)
+(* gh's answer, bytes[0, used), judged and written: 0, or 1 with the reason (_fail) *)
 fn _answer {l:agz}{n:pos | n <= 4096}{os,oe:nat | os <= oe; oe <= n}
   {bl:agz}{bn:pos}{used:nat | used <= bn}
   (args: !$A.borrow(byte, l, n), output_start: int os, output_stop: int oe,
@@ -197,13 +241,11 @@ in
           val () = print_range(bytes, 0, line_stop)
         in print_newline() end
     in 0 end
-    else let
-      val () = prerrln! ("input-overlap: the output file could not be written")
-    in 1 end
+    else _fail(Old_commit_not_written())
   else let
-    val () = prerrln! ("input-overlap: gh answered what is not one sha or nothing:")
+    val status = _fail(Old_commit_not_one_sha())
     val () = print_range(bytes, 0, used)
-  in 1 end
+  in status end
 end
 
 (* The address gh is asked: repos/<repository>/commits?sha=<base>&until=<now - 24 hours>&per_page=1 *)
@@ -237,12 +279,9 @@ in @(array, used) end
 
 implement write_old_commit (program, args, repository_start, repository_stop, base_start, base_stop,
                             output_start, output_stop, now_seconds) =
-  if repository_start >= repository_stop || not(is_sha(args, base_start, base_stop)) then let
-    val () = prerrln! ("input-overlap: old-commit takes a repository (owner/name) and the base's sha of 40 hex digits")
-  in 1 end
-  else if not(cycle_in_range(now_seconds)) then let
-    val () = prerrln! ("input-overlap: the wall clock reads a time whose cycle before is not between 1970 and 9999")
-  in 1 end
+  if repository_start >= repository_stop || not(is_sha(args, base_start, base_stop)) then
+    _fail(Old_commit_bad_arguments())
+  else if not(cycle_in_range(now_seconds)) then _fail(Old_commit_time_out_of_range())
   else let
     val argv = $L.list_vt_cons(_arg_text("api"),
                  $L.list_vt_cons(_address(args, repository_start, repository_stop, base_start, base_stop, now_seconds),
@@ -250,21 +289,33 @@ implement write_old_commit (program, args, repository_start, repository_stop, ba
   in
     case+ $P.run_or_fail(program, argv) of
     | ~$R.err(failure) => let
+        val status = _fail(Old_commit_run_failed())
         val () = print_rope($P.run_failure_message(failure))
-      in 1 end
+      in status end
     | ~$R.ok(output) => let
-        val @(ended, array, used) = _read_output(output)
+        val @(whole, array, used) = _read_output(output)
         val @(frozen, view) = $A.freeze<byte>(array)
         val status =
-          (case+ ended of
-           | Read_whole() => _answer(args, output_start, output_stop, view, used)
-           | Read_too_long() => let
-               val () = prerrln! ("input-overlap: gh answered more than the check reads")
-             in 1 end
-           | Read_failed() => let
-               val () = prerrln! ("input-overlap: gh's answer could not be read")
-             in 1 end): int
+          (if whole then _answer(args, output_start, output_stop, view, used)
+           else _fail(Old_commit_answer_too_long())): int
         val () = $A.drop<byte>(frozen, view)
         val () = $A.free<byte>($A.thaw<byte>(frozen))
       in status end
   end
+
+(* old-commit at the wall clock's reading: write_old_commit at its seconds, else 1 with the reason *)
+#pub fn old_commit_at {program_len:nat | program_len < 524288}
+  {l:agz}{n:pos | n <= 4096}
+  {rs,re,bs,be,os,oe:nat | rs <= re; re <= n; bs <= be; be <= n; os <= oe; oe <= n}
+  (program: string program_len, args: !$A.borrow(byte, l, n),
+   repository_start: int rs, repository_stop: int re, base_start: int bs, base_stop: int be,
+   output_start: int os, output_stop: int oe, reading: $P.wall_reading): int
+
+implement old_commit_at (program, args, repository_start, repository_stop, base_start, base_stop,
+                         output_start, output_stop, reading) =
+  case+ reading of
+  | ~$P.wall_at(seconds, _) =>
+    write_old_commit(program, args, repository_start, repository_stop, base_start, base_stop,
+      output_start, output_stop, seconds)
+  | ~$P.wall_failed(error) => _fail(Old_commit_clock_failed(error))
+  | ~$P.wall_unexpected(_, _) => _fail(Old_commit_clock_unexpected())

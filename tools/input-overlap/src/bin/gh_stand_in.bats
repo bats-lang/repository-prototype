@@ -44,7 +44,7 @@ in same end
 
 implement main0 () = let
   val buffer = $A.alloc<byte>(4096)
-  val [args_len:int] args_len = (case+ $E.args_read(buffer, 4096) of | ~$R.some(count) => count | ~$R.none() => 0): [count:nat | count <= 4096] int count
+  val [args_len:int] args_len = $R.option_unwrap_or<[count:nat | count <= 4096] int count>($E.args_read(buffer, 4096), 0): [count:nat | count <= 4096] int count
   val @(frozen, view) = $A.freeze<byte>(buffer)
   val program_stop = find_byte(view, args_len, 0, 0)
   val start = (if program_stop < args_len then program_stop + 1 else args_len): [s:nat | s <= args_len] int s

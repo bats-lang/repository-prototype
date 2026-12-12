@@ -188,16 +188,8 @@ fn _old_commit {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
 in
   if output_start >= args_len || extra_start < args_len then _usage()
   else
-    case+ $P.wall_now() of
-    | ~$P.wall_at(seconds, _) =>
-      write_old_commit("gh", args, repository_start, repository_stop, base_start, base_stop,
-        output_start, output_stop, seconds)
-    | ~$P.wall_failed(error) => let
-        val () = prerrln! ("input-overlap: the wall clock could not be read, errno ", error)
-      in 1 end
-    | ~$P.wall_unexpected(_, _) => let
-        val () = prerrln! ("input-overlap: the wall clock answered nanoseconds outside a second")
-      in 1 end
+    old_commit_at("gh", args, repository_start, repository_stop, base_start, base_stop,
+      output_start, output_stop, $P.wall_now())
 end
 
 implement main0 () = let
