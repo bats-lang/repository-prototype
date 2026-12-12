@@ -2171,12 +2171,12 @@ fn test_bats_check_dependency_tests_steps_pass (): bool = let
   val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", "0 not canonical", "", "::error")
 in has_steps && has_path && judged end
 
-(* The nearest refused input for the dependency-tests steps: one byte changed inside the run line (offset 9916 of the template, the `_` of `dependency_tests`, so `dependency~tests`) is not canonical *)
+(* The nearest refused input for the dependency-tests steps: one byte changed inside the run line (offset 10390 of the template, the `_` of `dependency_tests`, so `dependency~tests`) is not canonical *)
 fn test_bats_check_dependency_tests_one_byte_changed_fails (): bool = let
   val dir = "build/pin-audit-tests/bats-check-dependency-tests-changed"
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 9916)
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 10390)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
   val changed_there = _file_judge(dir, "planted/changed.git/.github/workflows/check.yml", "run: dist/debug/dependency~tests ${{ github.workspace }}", "")
