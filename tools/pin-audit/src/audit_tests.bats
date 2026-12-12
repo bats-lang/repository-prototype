@@ -2158,32 +2158,30 @@ fn test_bats_check_before_concurrency_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* The new form of bats's check.yml (repository-prototype#945: the steps that build and run the dependency-tests test, bats#726) and the old form kept beside it for one cycle both pass, each by its own template's name *)
-fn test_bats_check_dependency_tests_both_forms_pass (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-dependency-tests-forms"
+(* Bats's check.yml has the steps that build and run the dependency-tests test (repository-prototype#945, bats#726) and passes; its old form without them was dropped once no check.yml of bats had it (#951) *)
+fn test_bats_check_dependency_tests_steps_pass (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests"
   val () = _fresh(dir)
-  val () = _plant(dir, "new-form")
-  val () = _fill(dir, "new-form", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _plant(dir, "old-form")
-  val () = _fill(dir, "old-form", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
-  val () = _commit(dir, "new-form")
-  val () = _commit(dir, "old-form")
-  val () = _names(dir, "new-form\nold-form\n")
-  val has_steps = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository", "")
-  val has_path = _file_judge(dir, "planted/new-form.git/.github/workflows/check.yml", "            tests/dependency-tests/work", "")
-  val old_has_none = _file_judge(dir, "planted/old-form.git/.github/workflows/check.yml", "", "dependency-tests")
-  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", ".github/workflows/check.yml: pass, equal to the template check-bats-before-dependency-tests.yml", "0 not canonical", "::error")
-in has_steps && has_path && old_has_none && judged end
+  val () = _plant(dir, "steps")
+  val () = _fill(dir, "steps", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", ~1)
+  val () = _commit(dir, "steps")
+  val () = _names(dir, "steps\n")
+  val has_steps = _file_judge(dir, "planted/steps.git/.github/workflows/check.yml", "run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository", "")
+  val has_path = _file_judge(dir, "planted/steps.git/.github/workflows/check.yml", "            tests/dependency-tests/work", "")
+  val judged = _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-bats.yml", "0 not canonical", "", "::error")
+in has_steps && has_path && judged end
 
-(* The nearest refused input for the form before the dependency-tests steps: one byte changed inside `check` is not canonical *)
-fn test_bats_check_before_dependency_tests_one_byte_changed_fails (): bool = let
-  val dir = "build/pin-audit-tests/bats-check-dependency-tests-old-changed"
+(* The nearest refused input for the dependency-tests steps: one byte changed inside the run line (offset 10390 of the template, the `_` of `dependency_tests`, so `dependency~tests`) is not canonical *)
+fn test_bats_check_dependency_tests_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/bats-check-dependency-tests-changed"
   val () = _fresh(dir)
   val () = _plant(dir, "changed")
-  val () = _fill(dir, "changed", "check.yml", "templates/check-bats-before-dependency-tests.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 5)
+  val () = _fill(dir, "changed", "check.yml", "templates/check-bats.yml", "89abcdef0123456789abcdef0123456789abcdef", "repository-prototype main 89abcde", "7", 10390)
   val () = _commit(dir, "changed")
   val () = _names(dir, "changed\n")
-in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+  val changed_there = _file_judge(dir, "planted/changed.git/.github/workflows/check.yml", "run: dist/debug/dependency~tests ${{ github.workspace }}", "")
+  val judged = _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal")
+in changed_there && judged end
 
 (* Bats's check.yml (repository-prototype#959: the build job restores and saves patsopt's C through BATS_CACHE_DIR, bats#725) passes with its cache env and key; the form before it was dropped by repository-prototype#963 *)
 fn test_bats_check_patsopt_cache_passes (): bool = let
