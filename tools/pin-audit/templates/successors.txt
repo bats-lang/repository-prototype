@@ -7,3 +7,4 @@ check-bats-before-dependency-tests.yml check-bats.yml
 text-lint-before-dependabot-token.yml text-lint.yml
 text-lint-before-header-cut.yml text-lint.yml
 publish-before-schedule.yml publish.yml
+check-bats-before-record-commit-false.yml check-bats.yml

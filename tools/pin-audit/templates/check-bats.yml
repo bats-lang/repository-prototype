@@ -170,6 +170,16 @@ jobs:
           export PATH=~/bats-bin:$PATH
           bats test --repository ~/repository
 
+      # The test driver of the tests written in bats (bats#760, keyword: test driver): locked, since an
+      # unlocked run fetches only the packages the driver uses and not theirs, then its own tests
+      - name: Lock the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats lock --repository ~/repository
+
+      - name: Test the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats test --repository ~/repository
+
       # The manifest test is written in bats (bats#446): built, then run on the compiler under test
       - name: Build the toml-fields test
         working-directory: tests/toml-fields
@@ -205,6 +215,15 @@ jobs:
       - name: Fixture test dependency-tests
         working-directory: tests/dependency-tests
         run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
+      # The seed-reach test is written in bats (bats#756): built, then run on the compiler under test
+      - name: Build the seed-reach test
+        working-directory: tests/seed-reach
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test seed-reach
+        working-directory: tests/seed-reach
+        run: dist/debug/seed_reach ${{ github.workspace }}/dist/debug/bats
 
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
@@ -248,6 +267,7 @@ jobs:
             tests/build-jobs/work
             tests/proved-sha256/work
             tests/dependency-tests/work
+            tests/seed-reach/work
           include-hidden-files: true
           if-no-files-found: ignore
 
@@ -438,6 +458,29 @@ jobs:
         run: |
           rm -f .github/workflows/planted-floating.yml
           test "${{ steps.floating.outcome }}" = failure
+
+      # A directory that is not a git checkout (a composite action's archive, bats#752,
+      # keyword: record-commit false) sets up with record-commit 'false', before any call
+      # sets BATS_COMMIT, and bats builds there with BATS_COMMIT unset
+      - name: Copy the project out of the checkout
+        run: cp -R tests/setup-action/archive-project "$RUNNER_TEMP/archive"
+
+      - name: Set up bats in a directory that is not a checkout
+        id: archive
+        uses: ./.github/actions/setup
+        with:
+          working-directory: ${{ runner.temp }}/archive
+          require-lock: 'false'
+          bats-version: ${{ steps.pins.outputs.head }}
+          repository-version: ${{ steps.pins.outputs.repository }}
+          record-commit: 'false'
+
+      - name: BATS_COMMIT is unset and the commit output is empty
+        run: test -z "${BATS_COMMIT+set}${{ steps.archive.outputs.commit }}"
+
+      - name: bats builds in the directory that is not a checkout
+        working-directory: ${{ runner.temp }}/archive
+        run: bats build --only debug --only native
 
       # the compiler built here is the commit under test: its bootstrap C
       - name: Set up bats
