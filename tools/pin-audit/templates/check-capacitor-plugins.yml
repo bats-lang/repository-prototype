@@ -1,0 +1,84 @@
+name: check
+
+# The one required check (keyword: check.yml): lint and format, each
+# package built from its source with the committed dist/ and API docs
+# exactly what that build writes, and each package's Android project
+# built and tested. Every action is pinned by commit, Node by .nvmrc,
+# pnpm by package.json's packageManager (through Node's corepack), the
+# JDK by its exact release and Gradle by each project's wrapper.
+
+on:
+  push:
+    branches: [main]
+  # A draft pull request runs no job (keyword: draft-ci, capacitor-plugins#38),
+  # so marking it ready must start the check: ready_for_review is added to the
+  # default types
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@@@COMMIT@@ # @@COMMENT@@
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Lint and format
+        run: corepack pnpm run lint
+
+      - name: Build each package
+        run: corepack pnpm --recursive --workspace-concurrency=1 run build
+
+      - name: The committed files are what the source builds
+        run: |
+          git status --porcelain --untracked-files=all > "$RUNNER_TEMP/changed"
+          if [ -s "$RUNNER_TEMP/changed" ]; then
+            cat "$RUNNER_TEMP/changed"
+            git diff
+            echo "::error::The build changed committed files (a package's dist/ or README.md): run 'corepack pnpm --recursive run build' and commit what it writes"
+            exit 1
+          fi
+
+      - name: Count the Android projects
+        id: android
+        run: |
+          shopt -s nullglob
+          projects=(packages/*/android)
+          echo "count=${#projects[@]}" >> "$GITHUB_OUTPUT"
+
+      # Each Android project's own wrapper, every one of them
+      - uses: gradle/actions/wrapper-validation@@@COMMIT@@ # @@COMMENT@@
+        with:
+          min-wrapper-count: ${{ steps.android.outputs.count }}
+
+      - uses: actions/setup-java@@@COMMIT@@ # @@COMMENT@@
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Android, each package
+        run: |
+          shopt -s nullglob
+          for project in packages/*/android; do
+            echo "::group::$project"
+            # The plugin's own project (:), not Capacitor's library it includes
+            (cd "$project" && ./gradlew --no-daemon --stacktrace :build :test)
+            echo "::endgroup::"
+          done
