@@ -80,8 +80,18 @@
 # The previous relock (#545, area: relock hold): `hold` runs the workflow with
 # the open pull request relock-scratch#29 (branch relock-hold/2026-10-01) in
 # its prefix, `hold-none` with a prefix no open pull request has, and
-# `hold-check` requires the first to be held (output held 29, nothing
-# relocked) and the second to relock as before.
+# `hold-check` requires the first to be held (output held 29) and refreshed
+# (repository-prototype#1032, quire#1409: the relock is made against the newest
+# pins, and its output branch is the held pull request's own branch, not today's)
+# and the second to relock as before on a branch of the day.
+# `hold-check` also requires the held run's pins to be the newer commit: publish.yml
+# moves from the scratch caller's old commit to one commit that is the newest main
+# commit the event saw or a later one. `held-same` runs the program between the
+# held-same markers of relock-pins.yml (a held run whose staged change has the
+# patch-id of the open relock's last commit is not pushed again, so the open
+# pull request's checks are not restarted every day) on a repository whose main
+# moved: the same pins give yes, newer pins, no diff, an empty one and no open
+# relock give no.
 # One resolution for each repository (#494, area: relock heads): `skew` runs the
 # program between the pin-moves markers of relock-pins.yml on
 # tests/relock-pins/skew with a git whose main moves at every ls-remote, two
@@ -821,24 +831,110 @@ jobs:
   hold-check:
     needs: [hold, hold-none]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     env:
+      GH_TOKEN: ${{ github.token }}
+      # the commit of this repository's main the event saw: a relock run now pins main's head, which is this commit or a later one
+      NEWER: ${{ github.event.pull_request.base.sha || github.sha }}
       HELD: ${{ needs.hold.outputs.held }}
       HELD_CHANGED: ${{ needs.hold.outputs.changed }}
       HELD_PATCH: ${{ needs.hold.outputs.patch }}
+      HELD_BRANCH: ${{ needs.hold.outputs.branch }}
       NONE_HELD: ${{ needs.hold-none.outputs.held }}
       NONE_CHANGED: ${{ needs.hold-none.outputs.changed }}
       NONE_PATCH: ${{ needs.hold-none.outputs.patch }}
+      NONE_BRANCH: ${{ needs.hold-none.outputs.branch }}
     steps:
-      - name: The open pull request holds the relock back, and none lets it go on
+      - name: The open pull request is refreshed to the newest pins, and none lets the relock go on to a branch of the day
         run: |
           set -eu
           [ "$HELD" = 29 ] || { echo "::error::held is '$HELD', expected 29 (relock-scratch#29, from relock-hold/2026-10-01)"; exit 1; }
-          [ -z "$HELD_CHANGED" ] && [ -z "$HELD_PATCH" ] \
-            || { echo "::error::a held run relocked (changed='$HELD_CHANGED', patch of ${#HELD_PATCH} characters)"; exit 1; }
+          [ "$HELD_CHANGED" = yes ] && [ -n "$HELD_PATCH" ] \
+            || { echo "::error::a held run did not refresh the open relock (changed='$HELD_CHANGED', patch of ${#HELD_PATCH} characters)"; exit 1; }
+          [ "$HELD_BRANCH" = relock-hold/2026-10-01 ] \
+            || { echo "::error::the held run's branch is '$HELD_BRANCH', expected the open pull request's relock-hold/2026-10-01"; exit 1; }
           [ -z "$NONE_HELD" ] || { echo "::error::held is '$NONE_HELD' with no open pull request of that prefix"; exit 1; }
           [ "$NONE_CHANGED" = yes ] && [ -n "$NONE_PATCH" ] \
             || { echo "::error::the run with no previous relock did not relock (changed='$NONE_CHANGED')"; exit 1; }
-          echo "held by relock-scratch#29, nothing relocked; with none open the relock went on (changed=yes)"
+          case $NONE_BRANCH in
+            relock-hold-none/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+            *) echo "::error::the run with no previous relock has branch '$NONE_BRANCH', expected relock-hold-none/<today>"; exit 1 ;;
+          esac
+
+          # The pins of the held run are the newer commit (the ticket's test): the scratch caller
+          # holds publish.yml at 678ecb3, an older commit; every pin the held run moved is to one
+          # commit, and that commit is NEWER or a later one, and not the old one
+          printf '%s' "$HELD_PATCH" | base64 -d | gunzip > "$RUNNER_TEMP/held.patch"
+          old=678ecb32ccab6a10bff3061dc7a6c6468d2b323d
+          grep -Fq -- "-    uses: bats-lang/repository-prototype/.github/workflows/publish.yml@$old" "$RUNNER_TEMP/held.patch" \
+            || { echo "::error::the held run did not move publish.yml from $old"; cat "$RUNNER_TEMP/held.patch"; exit 1; }
+          grep -E '^\+ +uses: bats-lang/repository-prototype/\.github/workflows/publish\.yml@[0-9a-f]{40} ' "$RUNNER_TEMP/held.patch" \
+            | sed 's/.*publish\.yml@\([0-9a-f]\{40\}\) .*/\1/' | sort -u > "$RUNNER_TEMP/held.pins"
+          [ "$(wc -l < "$RUNNER_TEMP/held.pins")" = 1 ] \
+            || { echo "::error::the held run's publish.yml pins are not one commit"; cat "$RUNNER_TEMP/held.pins"; exit 1; }
+          pin=$(cat "$RUNNER_TEMP/held.pins")
+          [ "$pin" != "$old" ] || { echo "::error::the held run kept publish.yml at the old commit"; exit 1; }
+          status=$(gh api "repos/bats-lang/repository-prototype/compare/$NEWER...$pin" --jq .status)
+          case $status in
+            identical|ahead) ;;
+            *) echo "::error::the held run pins publish.yml at $pin, which is $status of the newer commit $NEWER, not the newer commit or a later one"; exit 1 ;;
+          esac
+          echo "held by relock-scratch#29 and refreshed on its branch $HELD_BRANCH, publish.yml at $pin ($status of $NEWER, not $old); with none open the relock went on to $NONE_BRANCH"
+
+  # A refresh whose open pull request already has the pins a run would push is not
+  # pushed again (#1032): the program between the held-same markers of
+  # relock-pins.yml compares the run's staged change with the open relock's last
+  # commit by patch-id, in a repository whose main moved since that commit
+  held-same:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The same pins as the open relock are not pushed again, newer ones are
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/held-same"
+          mkdir -p "$work"
+          # the program as relock-pins.yml has it, between its markers
+          awk '/# held-same end/ { on = 0 } on { sub(/^ {10}/, ""); print } /# held-same begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/same.sh"
+          [ -s "$work/same.sh" ] || { echo "::error::no held-same program in relock-pins.yml"; exit 1; }
+          old=1111111111111111111111111111111111111111
+          one=2222222222222222222222222222222222222222
+          two=3333333333333333333333333333333333333333
+          repo="$work/repo"
+          git init -q "$repo"
+          git -C "$repo" config user.name t
+          git -C "$repo" config user.email t@example.com
+          pin() { printf '    uses: o/r/.github/workflows/w.yml@%s # r main %s\n' "$1" "${1:0:7}"; }
+          { printf 'name: caller\njobs:\n  call:\n'; pin "$old"; } > "$repo/caller.yml"
+          git -C "$repo" add -A
+          git -C "$repo" commit -q -m main
+          main=$(git -C "$repo" rev-parse HEAD)
+          # the open relock: made from that main, its one commit moves the pin to $one
+          git -C "$repo" checkout -q -b relock/older
+          { printf 'name: caller\njobs:\n  call:\n'; pin "$one"; } > "$repo/caller.yml"
+          git -C "$repo" commit -q -am relock
+          git -C "$repo" diff HEAD^ HEAD > "$work/held-one.diff"
+          # main moved since (three lines above the pin, so the pin's line number differs)
+          git -C "$repo" checkout -q -b moved "$main"
+          { printf '# a\n# b\n# c\nname: caller\njobs:\n  call:\n'; pin "$old"; } > "$repo/caller.yml"
+          git -C "$repo" commit -q -am moved
+          # decide EXPECT HELD_BRANCH HELD_DIFF PIN: the program run with PIN staged on the moved main
+          decide() {
+            git -C "$repo" reset -q --hard moved
+            { printf '# a\n# b\n# c\nname: caller\njobs:\n  call:\n'; pin "$4"; } > "$repo/caller.yml"
+            git -C "$repo" add -A
+            got=$(cd "$repo" && HELD_BRANCH=$2 HELD_DIFF=$3 NEW_DIFF="$work/new.diff" sh -eu -c '. "$1"; echo "$same"' sh "$work/same.sh")
+            [ "$got" = "$1" ] || { echo "::error::same is '$got', expected '$1' ($2 $3 pin $4)"; exit 1; }
+            echo "same=$got ($2 $3 pin ${4:0:7})"
+          }
+          decide yes relock/older "$work/held-one.diff" "$one"
+          decide no relock/older "$work/held-one.diff" "$two"
+          decide no relock/older "$work/missing.diff" "$one"
+          decide no '' "$work/held-one.diff" "$one"
+          : > "$work/empty.diff"
+          decide no relock/older "$work/empty.diff" "$one"
 
   regenerate-check:
     needs: regenerate

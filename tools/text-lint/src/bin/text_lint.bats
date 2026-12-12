@@ -280,7 +280,7 @@ fn _review {l:agz}{n:pos | n <= 4096}{changes_stop:nat | changes_stop <= n}
   val status =
     (if read then let
        val out = $B.sized_rope_create()
-       val @(count, whole) = review(check, changes_view, changes_len, args, repository_start,
+       val @(count, whole) = review(check, changes_view, changes_len, STEP_SECONDS, args, repository_start,
          repository_stop, out)
        val () = print_rope(out)
      in
