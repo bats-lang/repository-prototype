@@ -1,5 +1,5 @@
 [package]
-name = "verify-archives-test"
+name = "verify-archives"
 kind = "bin"
 unsafe = false
 

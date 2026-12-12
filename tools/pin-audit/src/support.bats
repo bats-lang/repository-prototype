@@ -319,6 +319,13 @@ fn _directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
   prval nul = $P.NUL_mk(length_ok, nul_ok)
 in (nul | cell_array) end
 
+(* The directory of a run, as process's proved forms take it, for a caller that matches their
+   answer itself (verify-archives, bats-lang/repository-prototype#1056) *)
+#pub fn directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
+  : [l:agz][cs:$A.cells][k:nat | k < 524288] ($P.NUL_AT(cs, 524288, k) | $A.barr(l, 524288, cs))
+
+implement directory_cells (directory) = _directory_cells(directory)
+
 (* run_keeping with the program run in the directory whose text is in the builder (a string
    put in it, or bytes of the arguments). A directory the child could not enter prints process's
    one message for it (run_directory_failure_message) and is @(~1, Read_failed()). *)
