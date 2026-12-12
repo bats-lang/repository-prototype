@@ -803,11 +803,12 @@ jobs:
             exit 0
           fi
           [ -d "$WORKFLOWS_DIRECTORY" ] || exit 0
-          # the repositories of the third-party actions, found as text on the
-          # `uses:` lines (bats-lang's pins move by the workflow pins)
+          # the repositories of the third-party actions, found on the `uses:`
+          # keys only, as the pin step reads them (bats-lang's pins move by the
+          # workflow pins; text in a run script is no action, #1156)
           # action-repositories begin
-          grep -rhoE 'uses:[[:space:]]+[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9._-]+' "$WORKFLOWS_DIRECTORY" \
-            | awk '$2 ~ /^[A-Za-z0-9_][A-Za-z0-9._-]*\/[A-Za-z0-9_][A-Za-z0-9._-]*$/ && $2 !~ /^bats-lang\// { print $2 }' \
+          grep -rhoE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9._-]+' "$WORKFLOWS_DIRECTORY" \
+            | awk '$NF ~ /^[A-Za-z0-9_][A-Za-z0-9._-]*\/[A-Za-z0-9_][A-Za-z0-9._-]*$/ && $NF !~ /^bats-lang\// { print $NF }' \
             | sort -u > ~/relock/action-repositories || true
           # action-repositories end
           while read -r repository; do
