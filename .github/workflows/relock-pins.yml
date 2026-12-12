@@ -805,9 +805,11 @@ jobs:
           [ -d "$WORKFLOWS_DIRECTORY" ] || exit 0
           # the repositories of the third-party actions, found as text on the
           # `uses:` lines (bats-lang's pins move by the workflow pins)
+          # action-repositories begin
           grep -rhoE 'uses:[[:space:]]+[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9._-]+' "$WORKFLOWS_DIRECTORY" \
             | awk '$2 ~ /^[A-Za-z0-9_][A-Za-z0-9._-]*\/[A-Za-z0-9_][A-Za-z0-9._-]*$/ && $2 !~ /^bats-lang\// { print $2 }' \
             | sort -u > ~/relock/action-repositories || true
+          # action-repositories end
           while read -r repository; do
             git ls-remote --tags "https://github.com/$repository.git" > ~/relock/tags
             gh api --paginate "repos/$repository/releases?per_page=100" \

@@ -621,6 +621,19 @@ jobs:
           tag_case v1.1.0 cccccccccccccccccccccccccccccccccccccccc
           tag_case v1.1 ''
           tag_case v2.0.0 ''
+      - name: Only a uses key names an action, not text in a run script or a comment
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/actions-scan"
+          mkdir -p "$work/home/relock"
+          awk '/# action-repositories end/ { on = 0 } on { print } /# action-repositories begin/ { on = 1 }' \
+            .github/workflows/relock-pins.yml > "$work/scan.sh"
+          [ -s "$work/scan.sh" ] || { echo "::error::no action-repositories program in relock-pins.yml"; exit 1; }
+          HOME="$work/home" WORKFLOWS_DIRECTORY=tests/relock-pins/actions/scan sh -eu "$work/scan.sh"
+          cat "$work/home/relock/action-repositories"
+          diff tests/relock-pins/actions/scan-expected.txt "$work/home/relock/action-repositories" \
+            || { echo "::error::the scan's repositories are not the uses keys' (repository-prototype#1156)"; exit 1; }
+          echo "the scan lists the uses keys' repositories and nothing else"
   # a caller that passes no repin input gets today's relock: the scratch
   # caller's pin moves, as in the job above, and nothing mentions repin
   repin-compat:
