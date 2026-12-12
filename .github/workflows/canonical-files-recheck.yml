@@ -27,13 +27,13 @@
 # commit status is what text-lint posts with GITHUB_TOKEN too. The status has the check run's own name, so
 # the pull request shows it beside the old red run, and its state is the one of the newest result.
 #
-# Non-bats code of ours: six `gh api` calls (the pull requests, shaped by tools/recheck-list/pulls.jq; the
-# head; the newest change of tools/pin-audit; the failed check runs and the statuses of a head, each with a
-# `--jq` filter; the status) and the list of changed paths. The avenue exhausted: bats has no HTTP client,
-# and these are GitHub's API (`gh api`, a third-party tool used as it is).
+# Non-bats code of ours: five `gh api` calls (the head; the newest change of tools/pin-audit; the failed check
+# runs and the statuses of a head, each with a `--jq` filter; the status) and the list of changed paths. The
+# avenue exhausted: bats has no HTTP client, and these are GitHub's API (`gh api`, a third-party tool used as it is).
 #
-# The pull requests are the open ones of every search page (`gh api --paginate`, tools/recheck-list/pulls.jq,
-# #853). A matrix has at most 256 entries, so more than that fails the step (the jq `error`), never a silent cut.
+# The pull requests are the open ones of every search page, listed by tools/recheck-list (a bats program that
+# calls `gh api` for each page, #1058, which replaced the jq of #853). A matrix has at most 256 entries, so more
+# than that fails the step, and so does a list that is not complete (the program says which), never a silent cut.
 #
 # Safe: the pull request's files are checked out as data and read, never run; the token holds no right to
 # write code. Fork pull requests are checked as the check does, by the head commit in the base repository.
@@ -91,21 +91,33 @@ jobs:
     outputs:
       pulls: ${{ steps.list.outputs.pulls }}
     steps:
+      # The tools at the root of the workspace, as supersede-check.yml checks them out: bats's setup action reads
+      # .github/bats-version and .github/repository-version there, and the checkout is the package repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bats-lang/repository-prototype
           ref: ${{ inputs.tools-ref || github.sha }}
           persist-credentials: false
-          sparse-checkout: tools/recheck-list
+          fetch-depth: 2
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@8e978dfe7fac83726730361329c91b0e829beaad # bats main, PR #287 (bats has no version tags)
+        with:
+          require-lock: 'false'
+          commit: ${{ inputs.tools-ref || github.sha }}
+
+      - name: Build the recheck list program
+        working-directory: tools/recheck-list
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
 
       - name: List the open pull requests
         id: list
         env:
           GH_TOKEN: ${{ secrets.token || github.token }}
-          SCOPE: repo:${{ inputs.repository || github.repository }}
-        run: |
-          gh api -X GET --paginate --slurp search/issues -f "q=$SCOPE is:pr is:open archived:false" -f sort=created -f order=asc -F per_page=100 > "$RUNNER_TEMP/pages.json"
-          jq -r -f tools/recheck-list/pulls.jq "$RUNNER_TEMP/pages.json" >> "$GITHUB_OUTPUT"
+          CHECKED: ${{ inputs.repository || github.repository }}
+        run: tools/recheck-list/dist/debug/recheck_list "$CHECKED" >> "$GITHUB_OUTPUT"
 
   recheck:
     needs: list

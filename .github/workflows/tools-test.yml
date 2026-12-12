@@ -4,7 +4,8 @@
 # lint (tools/text-lint, #487: the checks of the form on fixture bodies and events), of the removed-input
 # check (tools/input-overlap, #544: the inputs of an action and a reusable workflow), of the program that
 # adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories), of the program that
-# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh) and of the script that
+# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh), of the program that
+# lists canonical-files-recheck's pull requests (tools/recheck-list, #1058: a stand-in gh) and of the script that
 # verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
 # planted git repositories, with a stand-in bats). Each test package is built
 # first, since its tests run the binaries it builds. Last, the two checks of
@@ -79,21 +80,20 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
 
-      # The matrix of canonical-files-recheck (#853): every page of the search, 250 open pull requests on three
-      # pages (100, 100, 50) as gh api --paginate --slurp writes them, none, one more than a matrix holds, and each
-      # list that is not complete (incomplete_results, pages that disagree on total_count, fewer listed than counted).
-      - name: Test the list of pull requests of canonical-files-recheck
-        run: |
-          pages() { jq -n --argjson count "$1" '[range(0; $count; 100) as $first | {total_count: $count, incomplete_results: false, items: [range($first; ([$first + 100, $count] | min)) | {number: ., repository_url: "https://api.github.com/repos/bats-lang/repository-\(. % 7)"}]}]'; }
-          refuses() { jq -r -f tools/recheck-list/pulls.jq 2> "$RUNNER_TEMP/refusal.err" && { echo "::error::$1 was listed"; exit 1; }; cat "$RUNNER_TEMP/refusal.err"; sed 's/^jq: error (at <stdin>:[0-9]*): //' "$RUNNER_TEMP/refusal.err" | grep -qxF "$2" || { echo "::error::the refusal of $1 does not say why"; exit 1; }; }
-          pages 250 | jq -r -f tools/recheck-list/pulls.jq > "$RUNNER_TEMP/pulls-250.txt"
-          cat "$RUNNER_TEMP/pulls-250.txt" | cut -c 1-200
-          jq -R -e 'ltrimstr("pulls=") | fromjson | (length == 250) and (.[0].number == 0) and (.[249].number == 249) and (.[249].name == "repository-4")' "$RUNNER_TEMP/pulls-250.txt" || { echo "::error::the list of 250 pull requests is not all of them in order"; exit 1; }
-          echo '[{"total_count": 0, "incomplete_results": false, "items": []}]' | jq -r -f tools/recheck-list/pulls.jq | grep -qx 'pulls=\[\]' || { echo "::error::no open pull request is not the empty list"; exit 1; }
-          pages 257 | refuses "257 pull requests" '257 open pull requests, and a matrix has at most 256 entries'
-          pages 250 | jq '.[1].incomplete_results = true' | refuses "an incomplete search" 'the search answered incomplete_results true: run again'
-          pages 250 | jq '.[2].total_count = 251' | refuses "pages that disagree" 'the pages of the search disagree on total_count (250, 251): run again'
-          pages 250 | jq '.[2].items |= .[1:]' | refuses "a short last page" 'the pages list 249 pull requests and the search counts 250: run again'
+      # The matrix of canonical-files-recheck (#853, #1058): the program that lists it, with its stand-in gh: 250
+      # open pull requests on 13 pages of 20, none, one more than a matrix holds, and each list that is not
+      # complete (incomplete_results, pages that disagree on total_count, fewer listed than counted).
+      - name: Build the recheck list program and its stand-in gh
+        working-directory: tools/recheck-list
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats build --repository "$REPOSITORY"
+
+      - name: Test the recheck list program
+        working-directory: tools/recheck-list
+        env:
+          REPOSITORY: ${{ github.workspace }}
+        run: bats test --repository "$REPOSITORY"
 
       - name: Build the pull request body lint
         working-directory: tools/text-lint
