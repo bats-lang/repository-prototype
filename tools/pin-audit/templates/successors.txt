@@ -5,3 +5,4 @@ review-gate-relay-before-pull-request.yml review-gate-relay.yml
 check-bats-before-concurrency.yml check-bats.yml
 text-lint-before-dependabot-token.yml text-lint.yml
 text-lint-before-header-cut.yml text-lint.yml
+check-bats-before-record-commit-false.yml check-bats.yml
