@@ -783,32 +783,58 @@ fn _sample_fresh (): bool =
     "tests/review/sample/bats.lock", "build/review-sample/bats.lock",
     "tests/review/sample/src/lib.bats", "build/review-sample/src/lib.bats")
 
-(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
-   repository given, src/lib.bats: the run with no change removes the file the change is then
-   written over *)
-fn _removed_made (): bool = let
-  val @(target_array, _) = _path_of("/bin/rm")
+(* Whether a link at the path link to the path target was made *)
+fn _linked {target_len,link_len:nat | target_len < 200; link_len < 200}
+  (target: string target_len, link: string link_len): bool = let
+  val @(target_array, _) = _path_of(target)
   val @(target_frozen, target_view) = $A.freeze<byte>(target_array)
-  val @(link_array, _) = _path_of("build/review-removed/tests/dynamic/run.sh")
+  val @(link_array, _) = _path_of(link)
   val @(link_frozen, link_view) = $A.freeze<byte>(link_array)
-  val made = _removed("build/review-removed") && _made("build/review-removed/src")
-    && _made("build/review-removed/tests/dynamic")
-    && _written("build/review-removed/bats.toml",
-      _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
-    && _written("build/review-removed/bats.lock", $B.sized_rope_create())
-    && _written("build/review-removed/src/lib.bats",
-      _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
   val linked =
-    (if made then
-       (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
-        | ~$F.SymlinkMade() => true
-        | ~$F.SymlinkFailed(_) => false)
-     else false): bool
+    (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
+     | ~$F.SymlinkMade() => true
+     | ~$F.SymlinkFailed(_) => false): bool
   val () = $A.drop<byte>(target_frozen, target_view)
   val () = $A.free<byte>($A.thaw<byte>(target_frozen))
   val () = $A.drop<byte>(link_frozen, link_view)
   val () = $A.free<byte>($A.thaw<byte>(link_frozen))
 in linked end
+
+(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
+   repository given, src/lib.bats: the run with no change removes the file the change is then
+   written over *)
+fn _removed_made (): bool =
+  _removed("build/review-removed") && _made("build/review-removed/src")
+  && _made("build/review-removed/tests/dynamic")
+  && _written("build/review-removed/bats.toml",
+    _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
+  && _written("build/review-removed/bats.lock", $B.sized_rope_create())
+  && _written("build/review-removed/src/lib.bats",
+    _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
+  && _linked("/bin/rm", "build/review-removed/tests/dynamic/run.sh")
+
+(* build/review-fixtures, a fresh copy of tests/review/fixtures: its package and the four files of
+   its reject fixture (tests/static holds bats fixtures and no run.sh, #1042) *)
+fn _fixtures_fresh (): bool =
+  _fresh("build/review-fixtures", "build/review-fixtures/src",
+    "tests/review/fixtures/bats.toml", "build/review-fixtures/bats.toml",
+    "tests/review/fixtures/bats.lock", "build/review-fixtures/bats.lock",
+    "tests/review/fixtures/src/lib.bats", "build/review-fixtures/src/lib.bats")
+  && _made("build/review-fixtures/tests/static/reject/shade-of-a-number")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/file",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/file")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/before",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/before")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/snippet.bats",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/snippet.bats")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/expect",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/expect")
+
+(* build/review-fixtures fresh, with its reject fixture's expect made wrong ("x"), so bats
+   fixtures tests/static fails with no change *)
+fn _fixtures_failing (): bool =
+  _fixtures_fresh() && _removed("build/review-fixtures/tests/static/reject/shade-of-a-number/expect")
+  && _written("build/review-fixtures/tests/static/reject/shade-of-a-number/expect", _rope_of("x\n"))
 
 (* The verdict as a number: 0 passed, 1 failed, 2 not judged *)
 fn _verdict_number (judged: verdict): int =
@@ -1546,7 +1572,7 @@ fn test_review_needs_the_package_to_pass_first (): bool =
   _review_is(Check_mutants(), "tests/review/broken.diff", "tests/review", "../..", "../../../../..", 1, true,
     "broken: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
   && _review_is(Check_mutants(), "tests/review/failing.diff", "tests/review", "../..", "../../../../..", 1, true,
-    "failing: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+    "failing: the package's tests fail with no change: bats test fails in it: run it there and fix what it says first\n")
 
 (* #940, mutants: in a fresh copy of tests/review/release, its arm with its words changed
    type-checks (bats check passes) and does not build (bats build fails): never built, not caught *)
@@ -1593,6 +1619,27 @@ fn test_review_stops_a_package_run_that_does_not_end (): bool =
    run is not judged, its line is on standard error, and the check stops *)
 fn test_review_stops_at_a_run_it_cannot_judge (): bool =
   _review_is(Check_mutants(), "tests/review/unrunnable.diff", "tests/review", "../..", "../../../../..", 0, false, "")
+
+(* #1042, mutants: in a fresh copy of tests/review/fixtures, a library whose tests/static holds bats
+   fixtures and no run.sh, the arm of Light replaced by a stop passes bats check and bats test (it
+   has none) and fails its reject fixture, whose snippet makes the stop an error of shade_of too:
+   bats fixtures tests/static is run, as package-check.yml runs it, and the arm is caught *)
+fn test_review_runs_the_fixtures_of_a_package_with_no_run_script (): bool =
+  _fixtures_fresh()
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 0, true,
+    "build/review-fixtures/src/lib.bats:15: caught, with the arm's handling replaced by a stop (exit 97)\n")
+
+(* #1042, mutants: the same package with its fixture's expect made wrong fails bats fixtures
+   tests/static with no change, a finding that names that command; with a tests/static/run.sh beside
+   the fixtures (a link to /bin/true), run.sh is run and the fixtures are not, as package-check.yml
+   chooses, so the stop of the arm of Light passes every step and is a finding *)
+fn test_review_runs_the_run_script_in_place_of_the_fixtures (): bool =
+  _fixtures_failing()
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 1, true,
+    "build/review-fixtures: the package's tests fail with no change: bats fixtures tests/static fails in it: run it there and fix what it says first\n")
+  && _linked("/bin/true", "build/review-fixtures/tests/static/run.sh")
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 1, true,
+    "build/review-fixtures/src/lib.bats:15: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\n")
 
 (* #940, mutants: build/review-removed's run with no change removes src/lib.bats (its
    tests/dynamic/run.sh is rm, given src/lib.bats as the repository, which a package with no
@@ -1645,13 +1692,21 @@ fn test_review_says_every_finding (): bool =
   && _finding_is(Mutant_timed_out(7, Stop_mutant(), 4, 5),
     "tests/x.bats:7: the run of tests/static/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Mutant_timed_out(7, Stop_mutant(), 5, 5),
+    "tests/x.bats:7: the run of bats fixtures tests/static with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 6, 5),
     "tests/x.bats:7: the run of tests/dynamic/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
   && _finding_is(Package_timed_out(0, 900),
     "tests/x.bats: the run of bats check with no change did not end in 900 seconds, so it was stopped: run it in the package and fix what makes it wait\n")
   && _finding_is(Package_not_built(),
     "tests/x.bats: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
-  && _finding_is(Package_tests_fail(),
-    "tests/x.bats: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+  && _finding_is(Package_tests_fail(Tests_unit()),
+    "tests/x.bats: the package's tests fail with no change: bats test fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_static_script()),
+    "tests/x.bats: the package's tests fail with no change: tests/static/run.sh fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_static_fixtures()),
+    "tests/x.bats: the package's tests fail with no change: bats fixtures tests/static fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_dynamic_script()),
+    "tests/x.bats: the package's tests fail with no change: tests/dynamic/run.sh fails in it: run it there and fix what it says first\n")
   && _finding_is(File_too_long(),
     "tests/x.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
   && _finding_is(File_not_read(),
