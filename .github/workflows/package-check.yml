@@ -16,7 +16,8 @@
 #       uses: bats-lang/repository-prototype/.github/workflows/package-check.yml@<commit> # <version>
 #
 # What runs: the bats setup action, `bats check`, `bats test`, then each kind
-# of test only when its directory exists: tests/static, tests/dynamic (with
+# of test only when its directory exists: tests/static (its run.sh when it has one,
+# else `bats fixtures tests/static`, #523), tests/dynamic (with
 # valgrind, and with Node and `npm ci` when tests/dynamic/package.json
 # exists), tests/c (a job of its own on ubuntu-24.04). The
 # existence tests are `hashFiles(...) != ''`, a GitHub expression, so no shell
@@ -91,11 +92,19 @@ jobs:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: bats test --repository "$REPOSITORY"
 
-      - name: Static tests
-        if: hashFiles('tests/static/**') != ''
+      # Two forms of tests/static, both kept for one version (#523): a library with a
+      # run.sh runs it, a library with only fixtures lets bats run them (bats#543)
+      - name: Static tests (run.sh)
+        if: hashFiles('tests/static/run.sh') != ''
         env:
           REPOSITORY: ${{ steps.bats.outputs.repository }}
         run: tests/static/run.sh "$REPOSITORY"
+
+      - name: Static tests (bats fixtures)
+        if: hashFiles('tests/static/**') != '' && hashFiles('tests/static/run.sh') == ''
+        env:
+          REPOSITORY: ${{ steps.bats.outputs.repository }}
+        run: bats fixtures tests/static --repository "$REPOSITORY"
 
       - name: Install valgrind
         if: hashFiles('tests/dynamic/**') != ''
