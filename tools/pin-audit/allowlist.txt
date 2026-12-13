@@ -13,7 +13,7 @@
 # that is listed and also equals a template fails too: drop its entry.
 #
 bats/.github/workflows/relock.yml 0a9694b116fb154564aa7a91c673a5d5b96e941f18413112210e152cf540e4f9 9b014601af94b87f7994cd3be7dbd7dd8c53727321bf4db9f7ee62c746f5bb5a # bats#499
-quire/.github/workflows/check.yml 5e648099d12c812a9e97b831cae7eba075a77de213826303837460f5d92f172d 7372593259e519c22d9806eb57731556f401006f7cb140739e2bd8b798e50473 # quire#728 and quire#1404
+quire/.github/workflows/check.yml 5e648099d12c812a9e97b831cae7eba075a77de213826303837460f5d92f172d f46377c015f6c09e1ca1da65d2228460c4a5bdd8e1814059386e60def1c5fe4a # quire#728 and quire#1404
 quire/.github/workflows/guidelines-lint.yml 22ad848041069432ca079cc82d9a13ed52e53593a486a5cbb8d285385fd3ca0d # quire#728
 quire/.github/workflows/mutation.yml e38879babf8bd692da1615b5531de10af6a7adba6c737d9d388357fe37e9c3ec # quire#728
 quire/.github/workflows/plan-gate.yml 20a65aadad69c69cef9943a2123521f579a6b1aae780a82b8d323ade32d5a473 13d8ace7efb8b084afaeb243d802b4c90ec4284c4849e5efa286e7d85749c3ad # repository-prototype#742 and quire#1278
