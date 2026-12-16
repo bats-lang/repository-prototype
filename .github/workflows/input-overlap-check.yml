@@ -24,9 +24,9 @@
 # already marked it deprecated (a description that starts with Deprecated, or deprecationMessage, the
 # key GitHub's runner turns into a warning for the callers that set the input).
 #
-# Non-bats code of ours, two `run:` steps: the commit of one cycle ago and the list of changed paths.
-# The avenue exhausted: bats has no clock and no HTTP client, and these are GitHub's API
-# (`gh api`, a third-party tool used as it is) and `date`.
+# Non-bats code of ours, one `run:` step: the list of changed paths (`gh api`, a third-party tool
+# used as it is). The commit of one cycle ago is input_overlap old-commit (#1059): the wall clock is
+# process's, and it runs `gh api` itself.
 #
 # Safe on pull_request: the pull request's files are checked out as data and read, never run, with
 # a read-only token and no secret; a fork's run has the same rights.
@@ -91,10 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          until=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$BASE_SHA&until=$until&per_page=1" --jq '.[0].sha // ""')
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        run: tools/input-overlap/dist/debug/input_overlap old-commit "$GITHUB_REPOSITORY" "$BASE_SHA" "$GITHUB_OUTPUT"
 
       - name: Check out the commit of one relock cycle ago as data
         if: steps.old.outputs.sha != ''

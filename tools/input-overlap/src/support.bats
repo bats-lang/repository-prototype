@@ -3,7 +3,7 @@
 
    A file is read whole into a builder, so a text of input-overlap is bounded by the
    builder; a file that does not fit is the outcome Read_too_long, never a cut one. input-overlap reads the lines of a file (inputs.bats), not a YAML parser's
-   tree, and makes no network call: what is here is bytes and files. The helpers are tools/repin's support.bats (a package
+   tree, and makes no network call here (cycle.bats runs gh): what is here is bytes and files. The helpers are tools/repin's support.bats (a package
    of its own shares no module with another). *)
 
 #include "share/atspre_staload.hats"
@@ -279,16 +279,15 @@ fun _write_chunks {chunk_count:nat} .<chunk_count>.
                        val () = $A.free<byte>(chunk) in false end): bool
     in _write_chunks(fd, rest, written) end
 
-(* The text of the rope written over the existing file at the path path[0, path_len)
-   (its permission bits stay): whether it was written whole. The rope is consumed. *)
-#pub fn write_rope_file {l:agz}{n:pos}{path_len:nat | path_len <= n; path_len < 524288}
-  (path: !$A.borrow(byte, l, n), path_len: int path_len, text: $B.sized_rope): bool
-
-implement write_rope_file (path, path_len, text) = let
+(* The text of the rope written to the file at the path path[0, path_len), opened as opening says
+   with the permission bits mode when it is made: whether it was written whole. The rope is consumed. *)
+fn _rope_to_file {l:agz}{n:pos}{path_len:nat | path_len <= n; path_len < 524288}
+  (path: !$A.borrow(byte, l, n), path_len: int path_len, text: $B.sized_rope,
+   opening: $F.opening, mode: int): bool = let
   val path_copy = $A.alloc<byte>(path_len + 1)
   val () = _copy_path(path, path_len, path_copy, 0)
   val @(frozen, view) = $A.freeze<byte>(path_copy)
-  val opened = $F.file_open(view, path_len + 1, $F.WriteOnly(), $F.TruncateExisting(), 0)
+  val opened = $F.file_open(view, path_len + 1, $F.WriteOnly(), opening, mode)
   val () = $A.drop<byte>(frozen, view)
   val () = $A.free<byte>($A.thaw<byte>(frozen))
 in
@@ -303,6 +302,21 @@ in
       | ~$R.err(_) => false
     end
 end
+
+(* The text of the rope written over the existing file at the path path[0, path_len)
+   (its permission bits stay): whether it was written whole. The rope is consumed. *)
+#pub fn write_rope_file {l:agz}{n:pos}{path_len:nat | path_len <= n; path_len < 524288}
+  (path: !$A.borrow(byte, l, n), path_len: int path_len, text: $B.sized_rope): bool
+
+implement write_rope_file (path, path_len, text) = _rope_to_file(path, path_len, text, $F.TruncateExisting(), 0)
+
+(* The text of the rope added at the end of the file at the path path[0, path_len), which is made
+   when it is not there (permission bits rw-r--r--), as the shell's >> does: whether it was
+   written whole. The rope is consumed. Keyword: input-overlap cycle. *)
+#pub fn append_rope_file {l:agz}{n:pos}{path_len:nat | path_len <= n; path_len < 524288}
+  (path: !$A.borrow(byte, l, n), path_len: int path_len, text: $B.sized_rope): bool
+
+implement append_rope_file (path, path_len, text) = _rope_to_file(path, path_len, text, $F.CreateOrAppend(), 420)
 
 (* The text of the rope written to the file at the path path[0, path_len), which is made when
    it is not there (permission bits rw-r--r--) and emptied when it is: whether it was written
@@ -310,22 +324,4 @@ end
 #pub fn write_rope_new_file {l:agz}{n:pos}{path_len:nat | path_len <= n; path_len < 524288}
   (path: !$A.borrow(byte, l, n), path_len: int path_len, text: $B.sized_rope): bool
 
-implement write_rope_new_file (path, path_len, text) = let
-  val path_copy = $A.alloc<byte>(path_len + 1)
-  val () = _copy_path(path, path_len, path_copy, 0)
-  val @(frozen, view) = $A.freeze<byte>(path_copy)
-  val opened = $F.file_open(view, path_len + 1, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
-  val () = $A.drop<byte>(frozen, view)
-  val () = $A.free<byte>($A.thaw<byte>(frozen))
-in
-  case+ opened of
-  | ~$R.err(_) => let val () = discard_rope(text) in false end
-  | ~$R.ok(fd) => let
-      val ok = _write_chunks(fd, $B.sized_rope_chunks(text), true)
-      val closed = $F.file_close(fd)
-    in
-      case+ closed of
-      | ~$R.ok(_) => ok
-      | ~$R.err(_) => false
-    end
-end
+implement write_rope_new_file (path, path_len, text) = _rope_to_file(path, path_len, text, $F.CreateOrTruncate(), 420)
