@@ -270,7 +270,7 @@ fun _count_lf {l:agz}{n:pos}{limit:nat | limit <= n}{i:nat | i <= limit} .<limit
    and optionally head=<40 hex digits>; the closing fence the same backticks; contents that start
    with "$ "; the first 16 hex digits of the SHA-256 of the contents, with CR LF and CR read as LF
    and the white space at the end taken off, are the fence's; and the command of the "$ " line is
-   the first code span of a table row of the Plan or the Execution section (a line that starts with
+   the command of a table row (_row_is) of the Plan or the Execution section (a line that starts with
    "## Plan" or "## Execution", up to the next line that starts with "## "), with \| read as |.
    The white space taken off is what Python's str.rstrip takes, read in UTF-8 (_white_end).
    The section runs from an Evidence heading to the next line that starts with "## "; a line inside
@@ -342,31 +342,118 @@ fun _span_end {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i
     else stop
   end
 
-(* Whether the line bytes[start, stop) is a table row whose first code span, \| read as |, is
-   bytes[c, ce) (one space at each end of the span is taken off, as CommonMark does) *)
+(* The end of the table cell that starts at i: the next | that is not escaped as \|, else stop *)
+fun _cell_end {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, i: int i): [j:nat | i <= j; j <= stop] int j =
+  if i >= stop then stop
+  else let
+    val x = byte2int0($A.read<byte>(bytes, i))
+  in
+    if x = 124 then i
+    else if x <> 92 then _cell_end(bytes, stop, i + 1)
+    else if i + 1 >= stop then stop
+    else if byte2int0($A.read<byte>(bytes, i + 1)) = 124 then _cell_end(bytes, stop, i + 2)
+    else _cell_end(bytes, stop, i + 1)
+  end
+
+(* The start of the cell k cells after the one that starts at i, else stop *)
+fun _cell_from {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, i: int i, k: int)
+  : [j:nat | i <= j; j <= stop] int j =
+  if k <= 0 then i
+  else let
+    val e = _cell_end(bytes, stop, i)
+  in
+    if e >= stop then stop else _cell_from(bytes, stop, e + 1, k - 1)
+  end
+
+(* The number of the cell, from k for the one that starts at i, whose text without the blanks at
+   its ends is Command; -1 when none is *)
+fun _command_cell {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, i: int i, k: int): int = let
+  val e = _cell_end(bytes, stop, i)
+  val a = _run(bytes, e, i, 2)
+  val b = _rstrip(bytes, a, e)
+in
+  if span_is(bytes, a, b, "Command") then k
+  else if e >= stop then ~1
+  else _command_cell(bytes, stop, e + 1, k + 1)
+end
+
+(* Whether the line bytes[start, stop) is a delimiter row of a table: only |, -, :, blanks, and a - *)
+fun _delimiter_bytes {l:agz}{n:pos}{stop:nat | stop <= n}{i:nat | i <= stop} .<stop - i>.
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, i: int i, dash: bool): bool =
+  if i >= stop then dash
+  else let
+    val x = byte2int0($A.read<byte>(bytes, i))
+  in
+    if x = 45 then _delimiter_bytes(bytes, stop, i + 1, true)
+    else if x = 124 || x = 58 || x = 32 || x = 9 then _delimiter_bytes(bytes, stop, i + 1, dash)
+    else false
+  end
+
+(* Whether the line bytes[start, stop) is a table row: blanks, then | *)
+fn _table_line {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, start: int start): bool =
+  _is_at(bytes, stop, _run(bytes, stop, start, 2), 124)
+
+(* The command cell of a table whose first line is bytes[start, stop) (command column): the number
+   of its Command cell when it is a header (the line after it, up to the limit, is a delimiter row)
+   that names one, else -1 *)
+fn _table_command_cell {l:agz}{n:pos}{limit:nat | limit <= n}{stop:nat | stop <= limit}
+  {start:nat | start <= stop}
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, stop: int stop): int =
+  if stop >= limit then ~1
+  else let
+    val next = stop + 1
+    val next_raw = find_byte(bytes, limit, next, 10)
+    val next_stop = _trim_cr(bytes, next, next_raw)
+    val a = _run(bytes, stop, start, 2)
+  in
+    if ~_table_line(bytes, next_stop, next) then ~1
+    else if ~_delimiter_bytes(bytes, next_stop, next, false) then ~1
+    else if a >= stop then ~1
+    else _command_cell(bytes, stop, a + 1, 0)
+  end
+
+(* Whether the first code span of bytes[a, stop), \| read as |, is bytes[c, ce) (one space at each
+   end of the span is taken off, as CommonMark does) *)
+fn _span_is_command {l:agz}{n:pos}{stop:nat | stop <= n}{a:nat | a <= stop}{ce:nat | ce <= n}
+  {c:nat | c <= ce}
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, a: int a, c: int c, ce: int ce): bool = let
+  val k = find_byte(bytes, stop, a, 96)
+  val m = _run_of(bytes, stop, k, 96)
+in
+  if m <= k then false
+  else let
+    val q = _span_end(bytes, stop, m, m - k)
+  in
+    if q >= stop then false
+    else if q - m < 2 then _unescaped_is(bytes, m, q, c, ce)
+    else if ~_is_at(bytes, stop, m, 32) then _unescaped_is(bytes, m, q, c, ce)
+    else if ~_is_at(bytes, stop, q - 1, 32) then _unescaped_is(bytes, m, q, c, ce)
+    else if _run_of(bytes, q, m, 32) >= q then _unescaped_is(bytes, m, q, c, ce)
+    else _unescaped_is(bytes, m + 1, q - 1, c, ce)
+  end
+end
+
+(* Whether the line bytes[start, stop) is a table row whose command is bytes[c, ce): the code span
+   of its cell number column when column is 0 or more (the table's header names a Command cell,
+   keyword: text-lint command column, #1201), else the first code span of the row (a table with no
+   Command cell, as text-lint's own fixtures have: | # | Row | Expected |) *)
 fn _row_is {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}{ce:nat | ce <= n}
   {c:nat | c <= ce}
-  (bytes: !$A.borrow(byte, l, n), stop: int stop, start: int start, c: int c, ce: int ce)
-  : bool = let
+  (bytes: !$A.borrow(byte, l, n), stop: int stop, start: int start, column: int, c: int c,
+   ce: int ce): bool = let
   val a = _run(bytes, stop, start, 2)
 in
   if ~_is_at(bytes, stop, a, 124) then false
+  else if column < 0 then _span_is_command(bytes, stop, a, c, ce)
+  else if a >= stop then false
   else let
-    val k = find_byte(bytes, stop, a, 96)
-    val m = _run_of(bytes, stop, k, 96)
-  in
-    if m <= k then false
-    else let
-      val q = _span_end(bytes, stop, m, m - k)
-    in
-      if q >= stop then false
-      else if q - m < 2 then _unescaped_is(bytes, m, q, c, ce)
-      else if ~_is_at(bytes, stop, m, 32) then _unescaped_is(bytes, m, q, c, ce)
-      else if ~_is_at(bytes, stop, q - 1, 32) then _unescaped_is(bytes, m, q, c, ce)
-      else if _run_of(bytes, q, m, 32) >= q then _unescaped_is(bytes, m, q, c, ce)
-      else _unescaped_is(bytes, m + 1, q - 1, c, ce)
-    end
-  end
+    val cell = _cell_from(bytes, stop, a + 1, column)
+    val cell_stop = _cell_end(bytes, stop, cell)
+  in _span_is_command(bytes, cell_stop, cell, c, ce) end
 end
 
 (* Whether the line bytes[start, stop) is "## " and the name at a word edge *)
@@ -379,11 +466,12 @@ fn _section_is {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}{n
   else ~_kind_at(bytes, stop, start + 3 + g1u2i(string1_length(name)), 4)
 
 (* Whether bytes[c, ce) is the command of a row of the Plan or the Execution, in the lines from
-   start (rows says whether start is in one of those sections) *)
+   start (rows says whether start is in one of those sections; column is the command cell of the
+   table the line before start is in, -2 when it is in none) *)
 fun _row_command {l:agz}{n:pos}{limit:nat | limit <= n}{start:nat | start <= limit}
   {ce:nat | ce <= n}{c:nat | c <= ce} .<limit - start>.
-  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, rows: bool, c: int c,
-   ce: int ce): bool = let
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, rows: bool, column: int,
+   c: int c, ce: int ce): bool = let
   val raw = find_byte(bytes, limit, start, 10)
   val stop = _trim_cr(bytes, start, raw)
   val here_rows =
@@ -391,11 +479,16 @@ fun _row_command {l:agz}{n:pos}{limit:nat | limit <= n}{start:nat | start <= lim
      else if _section_is(bytes, stop, start, "Execution") then true
      else if _starts(bytes, stop, start, "## ", false) then false
      else rows): bool
-  val found = (if here_rows then _row_is(bytes, stop, start, c, ce) else false): bool
+  val table = _table_line(bytes, stop, start)
+  val here_column =
+    (if ~table then ~2
+     else if column > ~2 then column
+     else _table_command_cell(bytes, limit, start, stop)): int
+  val found = (if here_rows then _row_is(bytes, stop, start, here_column, c, ce) else false): bool
 in
   if found then true
   else if raw >= limit then false
-  else _row_command(bytes, limit, raw + 1, here_rows, c, ce)
+  else _row_command(bytes, limit, raw + 1, here_rows, here_column, c, ce)
 end
 
 (* White space as Python's str.isspace has it, in ASCII: tab to CR, 28 to 31, space *)
@@ -503,7 +596,7 @@ in
       val command_raw = find_byte(bytes, close, inside + 2, 10)
       val command_stop = _trim_cr(bytes, inside + 2, command_raw)
     in
-      if _row_command(bytes, limit, 0, false, inside + 2, command_stop) then 0 else 5
+      if _row_command(bytes, limit, 0, false, ~2, inside + 2, command_stop) then 0 else 5
     end
   end
 end
