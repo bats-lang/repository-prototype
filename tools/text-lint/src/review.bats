@@ -351,22 +351,23 @@ end
 
 (* The matches of constructors that the hunks of diff[section_start, section_stop) add to, in
    text[i, len): a default arm or a case or case- that opens one, a finding each about the path
-   diff[path_start, path_stop), appended to out: how many *)
+   diff[path_start, path_stop), appended to out: found and how many more. A tail call for each
+   token, so the stack does not grow with the file (keyword: text-lint tail calls, #1213) *)
 fun _matches {dl,tl:agz}{dn,tn:pos}{section_stop:nat | section_stop <= dn}
   {section_start:nat | section_start <= section_stop}
   {path_start,path_stop:nat | path_start <= path_stop; path_stop <= dn}{len:nat | len <= tn}
   {i:nat | i <= len} .<len - i>.
   (diff: !$A.borrow(byte, dl, dn), section_start: int section_start, section_stop: int section_stop,
    path_start: int path_start, path_stop: int path_stop, text: !$A.borrow(byte, tl, tn), len: int len,
-   i: int i, out: !$B.sized_rope): int = let
+   i: int i, out: !$B.sized_rope, found: int): int = let
   val @(start, stop) = next_token(text, len, i)
 in
-  if stop >= len then 0
+  if stop >= len then found
   else let
     val default_arm = span_is(text, start, stop, "|") && _is_default_arm(text, len, stop)
     val plain_case = span_is(text, start, stop, "case") || span_is(text, start, stop, "case-")
-    val line = line_of(text, start)
-    val found =
+    val line = (if default_arm || plain_case then line_of(text, start) else 0): int
+    val here =
       (if ~(default_arm || plain_case) then 0
        else if ~_lines_added(diff, section_stop, section_start, line, line) then 0
        else if plain_case then
@@ -388,7 +389,7 @@ in
            else 0
          end
        end): int
-  in found + _matches(diff, section_start, section_stop, path_start, path_stop, text, len, stop, out) end
+  in _matches(diff, section_start, section_stop, path_start, path_stop, text, len, stop, out, found + here) end
 end
 
 (* ============================================================
@@ -416,7 +417,8 @@ fun _free_definitions {len:nat}{count:nat} .<count>. (found: definitions(len, co
 
 (* The definitions of other[0, other_len) (the file at other_path[0, other_path_len)) that are
    copies of text[start, stop), the one at start itself aside when same_file: a finding each about
-   the path diff[path_start, path_stop), appended to out: how many *)
+   the path diff[path_start, path_stop), appended to out: found and how many more. A tail call for
+   each definition, the list read without unfolding it (keyword: text-lint tail calls, #1213) *)
 fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn}{start,stop:nat | start <= stop; stop <= tn}{other_len:nat | other_len <= on}
   {other_path_len:nat | other_path_len <= pn; other_path_len <= $B.BUILDER_CAP}{count:nat} .<count>.
@@ -424,13 +426,13 @@ fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
    text: !$A.borrow(byte, tl, tn), start: int start, stop: int stop,
    other: !$A.borrow(byte, ol, on), other_definitions: !definitions(other_len, count),
    other_path: !$A.borrow(byte, pl, pn), other_path_len: int other_path_len, same_file: bool,
-   out: !$B.sized_rope): int =
+   out: !$B.sized_rope, found: int): int =
   case+ other_definitions of
-  | Definitions_end() => 0
-  | @Definitions_more(other_start, other_stop, rest) => let
+  | Definitions_end() => found
+  | Definitions_more(other_start, other_stop, rest) => let
       val copied = ~(same_file && other_start = start)
         && same_tokens(text, start, stop, other, other_start, other_stop)
-      val found =
+      val here =
         (if copied then let
            var other_name : $B.builder(0) = $B.create()
            val () = put_range(other_path, 0, other_path_len, other_name)
@@ -439,12 +441,13 @@ fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
              Copied_definition(line_of(text, start), name_array, name_len, line_of(other, other_start)))
          in 1 end
          else 0): int
-      val more = _copies_of(diff, path_start, path_stop, text, start, stop, other, rest, other_path,
-        other_path_len, same_file, out)
-      prval () = fold@(other_definitions)
-    in found + more end
+    in
+      _copies_of(diff, path_start, path_stop, text, start, stop, other, rest, other_path,
+        other_path_len, same_file, out, found + here)
+    end
 
-(* The copies of each changed definition of text among the definitions of other *)
+(* The copies of each changed definition of text among the definitions of other: found and how
+   many more (keyword: text-lint tail calls, #1213) *)
 fun _copies_in {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn}{len:nat | len <= tn}{other_len:nat | other_len <= on}
   {other_path_len:nat | other_path_len <= pn; other_path_len <= $B.BUILDER_CAP}{count,other_count:nat}
@@ -453,16 +456,13 @@ fun _copies_in {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
    text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
    other: !$A.borrow(byte, ol, on), other_definitions: !definitions(other_len, other_count),
    other_path: !$A.borrow(byte, pl, pn), other_path_len: int other_path_len, same_file: bool,
-   out: !$B.sized_rope): int =
+   out: !$B.sized_rope, found: int): int =
   case+ changed of
-  | Definitions_end() => 0
-  | @Definitions_more(start, stop, rest) => let
-      val found = _copies_of(diff, path_start, path_stop, text, start, stop, other, other_definitions,
-        other_path, other_path_len, same_file, out)
-      val more = _copies_in(diff, path_start, path_stop, text, rest, other, other_definitions,
-        other_path, other_path_len, same_file, out)
-      prval () = fold@(changed)
-    in found + more end
+  | Definitions_end() => found
+  | Definitions_more(start, stop, rest) =>
+    _copies_in(diff, path_start, path_stop, text, rest, other, other_definitions, other_path, other_path_len,
+      same_file, out, _copies_of(diff, path_start, path_stop, text, start, stop, other, other_definitions,
+        other_path, other_path_len, same_file, out, found))
 
 (* The copies of the changed definitions of text (the file at diff[path_start, path_stop)) in the
    file at the path other_path[0, other_path_len) *)
@@ -478,7 +478,7 @@ fn _copies_in_file {dl,tl,pl:agz}{dn,tn,pn:pos}{path_start,path_stop:nat | path_
     (if whole then let
        val other_definitions = definitions_of(other_view, other_len)
        val copies = _copies_in(diff, path_start, path_stop, text, changed, other_view, other_definitions,
-         other_path, other_path_len, spans_equal(diff, path_start, path_stop, other_path, 0, other_path_len), out)
+         other_path, other_path_len, spans_equal(diff, path_start, path_stop, other_path, 0, other_path_len), out, 0)
        val () = _free_definitions(other_definitions)
      in copies end
      else unread): int
@@ -487,7 +487,7 @@ fn _copies_in_file {dl,tl,pl:agz}{dn,tn,pn:pos}{path_start,path_stop:nat | path_
 in found end
 
 (* The copies in each .bats file of the directory directory[0, directory_len) but a test module:
-   entries i and after *)
+   entries i and after, found and how many more (keyword: text-lint tail calls, #1213) *)
 fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn; path_stop - path_start <= 4096}{len:nat | len <= tn}
   {directory_len:nat | directory_len <= yn; directory_len <= 8192}{count:nat}{entry_count:nat}
@@ -495,8 +495,9 @@ fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | p
   (diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
    text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
    directory: !$A.borrow(byte, yl, yn), directory_len: int directory_len,
-   entries: !$F.entries(entry_count), entry_count: int entry_count, i: int i, out: !$B.sized_rope): int =
-  if i >= entry_count then 0
+   entries: !$F.entries(entry_count), entry_count: int entry_count, i: int i, out: !$B.sized_rope,
+   found: int): int =
+  if i >= entry_count then found
   else let
     val name = $A.alloc<byte>(1024)
     val name_len = $F.entries_name(entries, i, name, 1024)
@@ -510,13 +511,13 @@ fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | p
     val () = $A.free<byte>($A.thaw<byte>(name_frozen))
     val @(other_array, other_len) = $B.to_arr(other)
     val @(other_frozen, other_view) = $A.freeze<byte>(other_array)
-    val found =
+    val here =
       (if checked then _copies_in_file(diff, path_start, path_stop, text, changed, other_view, other_len, out)
        else 0): int
     val () = $A.drop<byte>(other_frozen, other_view)
     val () = $A.free<byte>($A.thaw<byte>(other_frozen))
-  in found + _copies_in_entries(diff, path_start, path_stop, text, changed, directory, directory_len,
-    entries, entry_count, i + 1, out) end
+  in _copies_in_entries(diff, path_start, path_stop, text, changed, directory, directory_len,
+    entries, entry_count, i + 1, out, found + here) end
 
 (* The copies in the directory below (src or src/bin) of the package of the file at
    diff[path_start, path_stop), whose src/ starts at source, named as that path names it (so the
@@ -539,7 +540,7 @@ fn _copies_in_directory {dl,tl:agz}{dn,tn:pos}{path_start,path_stop:nat | path_s
        (case+ list_directory(directory_view, directory_len) of
         | ~$R.ok(entries) => let
             val copies = _copies_in_entries(diff, path_start, path_stop, text, changed, directory_view,
-              directory_len, entries, $F.entries_count(entries), 0, out)
+              directory_len, entries, $F.entries_count(entries), 0, out, 0)
             val () = $F.entries_free(entries)
           in copies end
         | ~$R.err(_) => let
@@ -935,7 +936,7 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
   val result =
     (case+ check of
      | Check_reporting() => let
-         val matches = _matches(diff, section_start, section_stop, path_start, path_stop, text, len, 0, out)
+         val matches = _matches(diff, section_start, section_stop, path_start, path_stop, text, len, 0, out, 0)
          val changed =
            (if _is_test_module(diff, path_start, path_stop) then Definitions_end()
             else _changed_definitions(diff, section_start, section_stop, text, definitions_of(text, len),
@@ -963,13 +964,16 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
   val () = $A.free<byte>($A.thaw<byte>(package_frozen))
 in result end
 
+(* The check of the files of diff[i, limit): earlier and how many more findings, and whether the
+   check goes on (keyword: text-lint tail calls, #1213) *)
 fun _files {dl,rl:agz}{dn,rn:pos}{limit:nat | limit <= dn}{i:nat | i <= limit}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096} .<limit - i>.
   (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit, i: int i, seconds: int,
-   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool) = let
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope,
+   earlier: int): @(int, bool) = let
   val section_start = _file_start(diff, limit, i)
 in
-  if section_start >= limit then @(0, true)
+  if section_start >= limit then @(earlier, true)
   else let
     val section_stop = _file_start(diff, limit, _next_line(diff, limit, section_start))
     val @(path_start, path_stop) = _path_span(diff, section_stop, section_start)
@@ -989,10 +993,8 @@ in
          val () = $A.free<byte>($A.thaw<byte>(text_frozen))
        in checked end): @(int, bool)
   in
-    if goes_on then let
-      val @(more, still) = _files(check, diff, limit, section_stop, seconds, repository, start, stop, out)
-    in @(found + more, still) end
-    else @(found, false)
+    if goes_on then _files(check, diff, limit, section_stop, seconds, repository, start, stop, out, earlier + found)
+    else @(earlier + found, false)
   end
 end
 
@@ -1007,4 +1009,4 @@ end
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool)
 
 implement review (check, diff, limit, seconds, repository, start, stop, out) =
-  _files(check, diff, limit, 0, seconds, repository, start, stop, out)
+  _files(check, diff, limit, 0, seconds, repository, start, stop, out, 0)
