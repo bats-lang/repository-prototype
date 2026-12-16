@@ -783,6 +783,77 @@ in
   in false end
 end
 
+(* The text appended to the rope count times *)
+fun _put_times {text_len:nat}{count:nat} .<count>.
+  (rope: !$B.sized_rope, text: string text_len, count: int count): void =
+  if count <= 0 then ()
+  else let val () = $B.sized_rope_bput(rope, text) in _put_times(rope, text, count - 1) end
+
+(* The directory removed and made again with sources (its src) in it, and the source and the
+   changes written to the two paths in it: whether all of it was done *)
+fn _sources_made {directory_len,sources_len,source_path_len,changes_path_len:nat | directory_len < 200;
+  sources_len < 200; source_path_len < 200; changes_path_len < 200}
+  (directory: string directory_len, sources: string sources_len, source_path: string source_path_len,
+   source: $B.sized_rope, changes_path: string changes_path_len, changes: $B.sized_rope): bool = let
+  val ready = _removed(directory) && _made(sources)
+in
+  if ready then let
+    val source_written = _written(source_path, source)
+    val changes_written = _written(changes_path, changes)
+  in source_written && changes_written end
+  else let
+    val () = discard_rope(source)
+    val () = discard_rope(changes)
+  in false end
+end
+
+(* The diff (git diff -U0) of src/lib.bats whose hunk is the lines *)
+fn _changes_of {lines_len:nat} (lines: string lines_len): $B.sized_rope = let
+  val changes = _rope_of("diff --git a/src/lib.bats b/src/lib.bats\n--- a/src/lib.bats\n+++ b/src/lib.bats\n")
+  val () = $B.sized_rope_bput(changes, lines)
+in changes end
+
+(* build/review-groups: src/lib.bats of 524288 bytes, the most text-lint reads, whose first line is
+   262115 groups () and whose match after them, in a group, has a default arm on line 4;
+   src/stray.bats, whose match has a closer of no group before its default arm on line 4 (the
+   scan for the arm's match ends there); and changes.diff, which adds both lines (#1219, keyword:
+   text-lint tail calls) *)
+fn _groups_made (): bool = let
+  val source = _rope_of("val groups = ")
+  val () = _put_times(source, "()", 262115)
+  val () = $B.sized_rope_bput(source, "\nval x = (case y of\n  | A() => 1\n  | _ => 0)\n")
+  val changes = _changes_of("@@ -3,0 +4 @@\n+  | _ => 0)\n")
+  val () = $B.sized_rope_bput(changes,
+    "diff --git a/src/stray.bats b/src/stray.bats\n--- a/src/stray.bats\n+++ b/src/stray.bats\n@@ -3,0 +4 @@\n+  | _ => 0\n")
+in
+  _sources_made("build/review-groups", "build/review-groups/src", "build/review-groups/src/lib.bats", source,
+    "build/review-groups/changes.diff", changes)
+  && _written("build/review-groups/src/stray.bats", _rope_of("val x = case y of\n  | A() => 1\n  )\n  | _ => 0\n"))
+end
+
+(* build/review-nested: src/lib.bats of 524288 bytes, the most text-lint reads, a case nested in
+   the body of the arm of the one before it 30839 times (each arm a default one, so no arm is
+   judged), and changes.diff, which adds its line (#1219, keyword: text-lint tail calls) *)
+fn _nested_made (): bool = let
+  val source = _rope_of("val x = ")
+  val () = _put_times(source, "case a of | _ => ", 30839)
+  val () = _put_times(source, " ", 15)
+  val () = $B.sized_rope_bput(source, "0\n")
+in
+  _sources_made("build/review-nested", "build/review-nested/src", "build/review-nested/src/lib.bats", source,
+    "build/review-nested/changes.diff", _changes_of("@@ -0,0 +1 @@\n+val x = 0\n"))
+end
+
+(* build/lint-newlines/body: a pull request body of 524288 newlines, the most text-lint reads
+   (#1219, keyword: text-lint tail calls) *)
+fn _newlines_made (): bool = let
+  val body = $B.sized_rope_create()
+  val () = _put_times(body, "\n", 524288)
+in
+  if _removed("build/lint-newlines") && _made("build/lint-newlines") then _written("build/lint-newlines/body", body)
+  else let val () = discard_rope(body) in false end
+end
+
 (* The file at from copied to the new file at to: whether it was read and written *)
 fn _copied {from_len,to_len:nat | from_len < 200; to_len < 200} (from: string from_len, to: string to_len): bool = let
   val @(read, array, used) = _file(from)
@@ -1485,6 +1556,28 @@ fn _sh_in {directory_len:nat | directory_len < 524288}
   (directory: string directory_len, arguments: $L.listv($P.arg_entry)): $R.result($P.run_exit, $P.run_directory_failure) =
   _program_in("sh", directory, arguments)
 
+(* The debug binary run with the arguments in the directory (two levels below tools/text-lint) under
+   a stack of 8 MB, what the default is and what CI runs it with: whether it exited with the
+   status, wrote the output and wrote nothing on standard error (an overflow ends it with a
+   signal). The limit is sh's ulimit -s, the one shell line: process sets RLIMIT_AS only
+   (spawn_inherit_env_with_address_limit), no RLIMIT_STACK (keyword: text-lint tail calls) *)
+fn _lint_in_stack_of_8_mb {directory_len,expected_len:nat | directory_len < 524288}
+  (directory: string directory_len, arguments: $L.listv($P.arg_entry), expected_status: int,
+   expected: string expected_len): bool =
+  case+ _sh_in(directory, $L.list_vt_cons(text_argument("-c"),
+      $L.list_vt_cons(text_argument("ulimit -s 8192 && exec \"$0\" \"$@\""),
+      $L.list_vt_cons(text_argument("../../dist/debug/text_lint"), arguments)))) of
+  | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
+      val () = if status = expected_status then () else println! ("text_lint in a stack of 8 MB in ", directory, " exited with status ", status)
+      val same = _rope_is(output, expected)
+      val no_error = _rope_is(error_text, "")
+      val () = if same then () else println! ("text_lint in a stack of 8 MB in ", directory, " did not write: ", expected)
+      val () = if no_error then () else println! ("text_lint in a stack of 8 MB in ", directory, " wrote on standard error")
+    in status = expected_status && same && no_error end
+  | ~$R.err(failure) => let
+      val () = print_rope($P.run_directory_failure_message(failure))
+    in false end
+
 (* #935: the binary says on standard error that git could not be started and that the changes file
    was not written, and exits 1. dist/debug/text_lint (made by bats build) runs through env with a
    PATH that holds no git; git never starts, so its five arguments are any text under build/ and no
@@ -1598,25 +1691,39 @@ fn test_review_says_a_file_is_too_long (): bool =
 
 (* #1213 (keyword: text-lint tail calls): reporting on a file of 4000 one-line definitions, the
    debug binary in build/review-deep under a stack of 8 MB, says ok and ends with no signal (a
-   call for each token overflowed it). The limit is sh's ulimit -s, the one shell line: process
-   sets RLIMIT_AS only (spawn_inherit_env_with_address_limit), no RLIMIT_STACK *)
+   call for each token overflowed it) *)
 fn test_review_reports_a_long_file_in_a_stack_of_8_mb (): bool =
   _deep_made()
-  && (case+ _sh_in("build/review-deep", $L.list_vt_cons(text_argument("-c"),
-        $L.list_vt_cons(text_argument("ulimit -s 8192 && exec \"$0\" \"$@\""),
-        $L.list_vt_cons(text_argument("../../dist/debug/text_lint"),
-        $L.list_vt_cons(text_argument("reporting"),
-        $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_nil())))))) of
-      | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
-          val () = if status = 0 then () else println! ("reporting in a stack of 8 MB exited with status ", status)
-          val no_finding = _rope_is(output, "ok\n")
-          val no_error = _rope_is(error_text, "")
-          val () = if no_finding then () else println! ("reporting in a stack of 8 MB did not write ok alone")
-          val () = if no_error then () else println! ("reporting in a stack of 8 MB wrote on standard error")
-        in status = 0 && no_finding && no_error end
-      | ~$R.err(failure) => let
-          val () = print_rope($P.run_directory_failure_message(failure))
-        in false end)
+  && _lint_in_stack_of_8_mb("build/review-deep", $L.list_vt_cons(text_argument("reporting"),
+       $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_nil())), 0, "ok\n")
+
+(* #1219 (keyword: text-lint tail calls): a body of 524288 newlines, the most text-lint reads, is
+   linted in a stack of 8 MB: its findings, and no signal (the expand check, a call for each line,
+   overflowed it) *)
+fn test_body_of_newlines_is_linted_in_a_stack_of_8_mb (): bool =
+  _newlines_made()
+  && _lint_in_stack_of_8_mb("build/lint-newlines", $L.list_vt_cons(text_argument("body"),
+       $L.list_vt_cons(text_argument("body"), $L.list_vt_cons(text_argument(_head()), $L.list_vt_nil()))), 1,
+       "PR body: the first line is Fixes #N for the ticket, and the pull request meets the Done-when as written (first-line)\nPR body: no line Head: <the commit SHA>; the body names the head it describes (head)\nPR body: no Evidence heading; every claim has its command and raw output (evidence)\n")
+
+(* #1219 (keyword: text-lint tail calls): reporting on a source of 524288 bytes whose added default
+   arm comes after 262115 groups, in a group, finds the match it is in, in a stack of 8 MB (the
+   owner of the arm, a call for each group, overflowed it); the match of an arm after a closer of
+   no group is the one the scan was in at the closer *)
+fn test_review_finds_the_owner_after_many_groups_in_a_stack_of_8_mb (): bool =
+  _groups_made()
+  && _lint_in_stack_of_8_mb("build/review-groups", $L.list_vt_cons(text_argument("reporting"),
+       $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_nil())), 1,
+       "src/lib.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\nsrc/stray.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
+
+(* #1219 (keyword: text-lint tail calls): the mutants check of a source of 524288 bytes of cases
+   nested 30839 deep reads their arms in a stack of 8 MB, and judges none, each a default one (the
+   arms of a match, a call for each nested one, overflowed it) *)
+fn test_review_reads_the_arms_of_deeply_nested_cases_in_a_stack_of_8_mb (): bool =
+  _nested_made()
+  && _lint_in_stack_of_8_mb("build/review-nested", $L.list_vt_cons(text_argument("mutants"),
+       $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_cons(text_argument("../../../.."),
+       $L.list_vt_nil()))), 0, "ok\n")
 
 (* #940: a changed path of 4106 bytes is a finding, which shows its first 64 *)
 fn test_review_says_a_path_is_too_long (): bool =
