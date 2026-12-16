@@ -965,9 +965,120 @@ in if failures > 0 || bad_entries > 0 || bad_templates > 0 || templates = 0 then
    two file names, the old form and the template that replaced it), is rewritten to the successor with the holes
    the file has, by order (the nth hole of the successor takes the value of the nth hole of the old form). A file
    that is the current form, or has no successor, or equals no template is left as it is, and so is a file whose
-   old form and successor have not the same kinds of hole in the same order. A name of successors.txt that is
-   not a template file fails the run before any file is changed.
+   old form and successor have not the same kinds of hole in the same order, and so is a file whose successor adds a
+   line naming a path of the checkout (`cd <path>`, `working-directory: <path>`, `uses: ./<path>`) that the checkout has
+   not under the root (#1039: check-pwa.yml's `cd tests/e2e-waits` written into pwa before pwa#361). A name of
+   successors.txt that is not a template file fails the run before any file is changed.
    ============================================================ *)
+
+(* Whether new_text[start, stop) is a line of old_text[0, old_len) from i *)
+fun _line_of {new_loc,old_loc:agz}{start,stop:nat | start <= stop; stop <= 524288}{old_len:nat | old_len <= 524288}{i:nat | i <= old_len} .<old_len - i>.
+  (new_text: !$A.borrow(byte, new_loc, 524288), start: int start, stop: int stop,
+   old_text: !$A.borrow(byte, old_loc, 524288), old_len: int old_len, i: int i): bool = let
+  val j = line_end(old_text, old_len, i)
+  val here = (if j - i = stop - start then range_eq(new_text, start, stop, old_text, i) else false): bool
+in
+  if here then true
+  else if j >= old_len then false
+  else _line_of(new_text, start, stop, old_text, old_len, j + 1)
+end
+
+(* Whether the line text[start, stop) is a comment: its first byte that is no space is # *)
+fun _comment_line {l:agz}{start,stop:nat | start <= stop; stop <= 524288} .<stop - start>.
+  (text: !$A.borrow(byte, l, 524288), start: int start, stop: int stop): bool =
+  if start >= stop then false
+  else let
+    val here = byte2int0($A.read<byte>(text, start))
+  in if here = 32 then _comment_line(text, start + 1, stop) else here = 35 end
+
+(* The end of the path that starts at i of text[0, stop): the first space, tab, quote, `)`, `&`, `;` or `|`, or stop *)
+fun _path_end {l:agz}{stop:nat | stop <= 524288}{i:nat | i <= stop} .<stop - i>.
+  (text: !$A.borrow(byte, l, 524288), stop: int stop, i: int i): [j:nat | i <= j; j <= stop] int j =
+  if i >= stop then i
+  else let
+    val here = byte2int0($A.read<byte>(text, i))
+  in
+    if here = 32 || here = 9 || here = 34 || here = 39 || here = 41 || here = 38 || here = 59 || here = 124 then i
+    else _path_end(text, stop, i + 1)
+  end
+
+(* Where a path starts when the line text[start, stop) names one at p (`cd <path>` after a space or a `(`, `working-directory: <path>`,
+   `uses: ./<path>`), else ~1 *)
+fn _named_at {l:agz}{start,stop:nat | start <= stop; stop <= 524288}{p:nat | start <= p; p < stop}
+  (text: !$A.borrow(byte, l, 524288), start: int start, stop: int stop, p: int p): [q:int | q < 0 || (p < q && q <= stop)] int q = let
+  val after_cd = lit_step(text, stop, p, "cd ")
+  val after_directory = lit_step(text, stop, p, "working-directory: ")
+  val after_uses = lit_step(text, stop, p, "uses: ./")
+in
+  if after_cd >= 0 then
+    (if p = start then after_cd
+     else let
+       val before = byte2int0($A.read<byte>(text, p - 1))
+     in if before = 32 || before = 40 then after_cd else ~1 end)
+  else if after_directory >= 0 then after_directory
+  else if after_uses >= 0 then after_uses
+  else ~1
+end
+
+(* Whether the checkout has the path text[start, stop) under its root head_text[0, head_len): a file or a directory *)
+fn _checkout_has {head_loc,text_loc:agz}{head_len:nat | head_len < 400}{start,stop:nat | start <= stop; stop <= 524288; stop - start <= 255}
+  (head_text: !$A.borrow(byte, head_loc, 524288), head_len: int head_len,
+   text: !$A.borrow(byte, text_loc, 524288), start: int start, stop: int stop): bool = let
+  var full : $B.builder(0) = $B.create()
+  val () = put_range(head_text, 0, head_len, full)
+  val () = put_range(text, start, stop, full)
+  val @(full_array, full_len) = $B.to_arr(full)
+  val @(full_frozen, full_view) = $A.freeze<byte>(full_array)
+  val has =
+    (if file_exists(full_view, full_len) then true
+     else (case+ dir_entries(full_view, full_len) of
+           | ~$R.err(_) => false
+           | ~$R.ok(entries) => let val () = $F.entries_free(entries) in true end)): bool
+  val () = $A.drop<byte>(full_frozen, full_view)
+  val () = $A.free<byte>($A.thaw<byte>(full_frozen))
+in has end
+
+(* The first path from p that the line text[start, stop) names, that is the checkout's (it starts with none of `$`, `/`, `~`, `-`) and
+   that the checkout has not, or is longer than 255 bytes: its range, else ~1 and ~1 *)
+fun _missing_in_line {head_loc,l:agz}{head_len:nat | head_len < 400}{start,stop:nat | start <= stop; stop <= 524288}{p:nat | start <= p; p <= stop} .<stop - p>.
+  (head_text: !$A.borrow(byte, head_loc, 524288), head_len: int head_len,
+   text: !$A.borrow(byte, l, 524288), start: int start, stop: int stop, p: int p)
+  : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= stop)] @(int s, int e) =
+  if p >= stop then @(~1, ~1)
+  else let
+    val q = _named_at(text, start, stop, p)
+  in
+    if q < 0 then _missing_in_line(head_text, head_len, text, start, stop, p + 1)
+    else let
+      val e = _path_end(text, stop, q)
+      val first = (if e > q then byte2int0($A.read<byte>(text, q)) else 36): int
+      val checkout_path = ~(first = 36 || first = 47 || first = 126 || first = 45)
+    in
+      if ~checkout_path then _missing_in_line(head_text, head_len, text, start, stop, e)
+      else if e - q > 255 then @(q, e)
+      else if _checkout_has(head_text, head_len, text, q, e) then _missing_in_line(head_text, head_len, text, start, stop, e)
+      else @(q, e)
+    end
+  end
+
+(* The first path that a line of new_text[0, new_len) from i which is no line of old_text[0, old_len) (a line the successor adds) names
+   and the checkout has not: its range, else ~1 and ~1. A comment line names nothing. *)
+fun _missing_path {head_loc,new_loc,old_loc:agz}{head_len:nat | head_len < 400}{new_len,old_len:nat | new_len <= 524288; old_len <= 524288}{i:nat | i <= new_len} .<new_len - i>.
+  (head_text: !$A.borrow(byte, head_loc, 524288), head_len: int head_len,
+   new_text: !$A.borrow(byte, new_loc, 524288), new_len: int new_len, i: int i,
+   old_text: !$A.borrow(byte, old_loc, 524288), old_len: int old_len)
+  : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= new_len)] @(int s, int e) = let
+  val j = line_end(new_text, new_len, i)
+  val @(here_start, here_stop) =
+    (if _comment_line(new_text, i, j) then @(~1, ~1)
+     else if _line_of(new_text, i, j, old_text, old_len, 0) then @(~1, ~1)
+     else _missing_in_line(head_text, head_len, new_text, i, j, i))
+    : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= new_len)] @(int s, int e)
+in
+  if here_start >= 0 then @(here_start, here_stop)
+  else if j >= new_len then @(~1, ~1)
+  else _missing_path(head_text, head_len, new_text, new_len, j + 1, old_text, old_len)
+end
 
 (* The path of the template whose file name is name_view[start, stop) (at most 255 bytes), in the templates directory *)
 fn _named_template_path {name_loc:agz}{name_n:pos}{start,stop:nat | start <= stop; stop <= name_n; stop - start <= 255}
@@ -1076,11 +1187,26 @@ fn _refresh_file {head_loc,path_loc,succ_loc:agz}{head_len,path_start,path_end,s
                    else let
                      val out = $B.sized_rope_create()
                      val filled = template_fill_by_order(new_view, new_len, old_view, old_len, content_view, content_len, out)
+                     val @(missing_start, missing_stop) =
+                       (if filled then _missing_path(head_text, head_len, new_view, new_len, 0, old_view, old_len) else @(~1, ~1))
+                       : [s,e:int | (s < 0 && e < 0) || (0 <= s && s <= e && e <= 524288)] @(int s, int e)
                    in
                        if ~filled then let
                          val () = $B.rope_sized_list_free($B.sized_rope_chunks(out))
                          val () = print_range(path_text, path_start, path_end)
                          val () = println! (": left alone, its form and its successor have not the same holes (kinds or number) in the same order")
+                       in @(rewritten, unchanged, left + 1, failed) end
+                       else if missing_start >= 0 then let
+                         val () = $B.rope_sized_list_free($B.sized_rope_chunks(out))
+                         val () = print_range(path_text, path_start, path_end)
+                         val () = print! (": left alone, its successor ")
+                         val () = print_range(succ_text, successor_start, successor_stop)
+                         val () =
+                           (if missing_stop - missing_start > 255 then println! (" names a path longer than the 255 bytes the refresh looks for in the checkout")
+                            else let
+                              val () = print! (" names ")
+                              val () = print_range(new_view, missing_start, missing_stop)
+                            in println! (", which the checkout has not") end)
                        in @(rewritten, unchanged, left + 1, failed) end
                        else let
                          var target : $B.builder(0) = $B.create()

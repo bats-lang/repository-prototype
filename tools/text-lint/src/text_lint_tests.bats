@@ -629,9 +629,9 @@ end
    the directory place (from tools/text-lint, "." for it; back is tools/text-lint from it) with
    the package repository repository (from the package's directory), gives that many findings,
    runs to the end or not (whole), and writes that text *)
-fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | changes_len < 200;
-  place_len < 200; back_len < 200; repository_len < 4096}
-  (check: review_check, changes_path: string changes_len, place: string place_len,
+fn _review_within {changes_len,place_len,back_len,repository_len,expected_len:nat | changes_len < 200;
+  place_len < 200; back_len < 200; repository_len < 4096}{seconds:pos}
+  (seconds: int seconds, check: review_check, changes_path: string changes_len, place: string place_len,
    back: string back_len, repository: string repository_len, count: int, whole: bool,
    expected: string expected_len): bool = let
   val @(changes_ok, changes_array, changes_used) = _file(changes_path)
@@ -642,7 +642,7 @@ fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | 
   val @(repository_frozen, repository_view) = $A.freeze<byte>(repository_array)
   val entered = _entered(place)
   val out = $B.sized_rope_create()
-  val @(found, ran) = review(check, changes_view, changes_used, repository_view, 0, repository_used, out)
+  val @(found, ran) = review(check, changes_view, changes_used, seconds, repository_view, 0, repository_used, out)
   val left = _entered(back)
   val () = $A.drop<byte>(changes_frozen, changes_view)
   val () = $A.free<byte>($A.thaw<byte>(changes_frozen))
@@ -652,6 +652,14 @@ fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | 
   val () = if ~same then println! ("the review of ", changes_path, " is not: ", expected) else ()
   val () = if found <> count then println! ("the review of ", changes_path, " found ", found) else ()
 in changes_ok && entered && left && found = count && ran = whole && same end
+
+(* _review_within with the seconds of text_lint's own runs (STEP_SECONDS) *)
+fn _review_is {changes_len,place_len,back_len,repository_len,expected_len:nat | changes_len < 200;
+  place_len < 200; back_len < 200; repository_len < 4096}
+  (check: review_check, changes_path: string changes_len, place: string place_len,
+   back: string back_len, repository: string repository_len, count: int, whole: bool,
+   expected: string expected_len): bool =
+  _review_within(STEP_SECONDS, check, changes_path, place, back, repository, count, whole, expected)
 
 (* Whether the line of the finding about tests/x.bats is the text *)
 fn _finding_is {expected_len:nat} (finding: finding, expected: string expected_len): bool = let
@@ -775,32 +783,58 @@ fn _sample_fresh (): bool =
     "tests/review/sample/bats.lock", "build/review-sample/bats.lock",
     "tests/review/sample/src/lib.bats", "build/review-sample/src/lib.bats")
 
-(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
-   repository given, src/lib.bats: the run with no change removes the file the change is then
-   written over *)
-fn _removed_made (): bool = let
-  val @(target_array, _) = _path_of("/bin/rm")
+(* Whether a link at the path link to the path target was made *)
+fn _linked {target_len,link_len:nat | target_len < 200; link_len < 200}
+  (target: string target_len, link: string link_len): bool = let
+  val @(target_array, _) = _path_of(target)
   val @(target_frozen, target_view) = $A.freeze<byte>(target_array)
-  val @(link_array, _) = _path_of("build/review-removed/tests/dynamic/run.sh")
+  val @(link_array, _) = _path_of(link)
   val @(link_frozen, link_view) = $A.freeze<byte>(link_array)
-  val made = _removed("build/review-removed") && _made("build/review-removed/src")
-    && _made("build/review-removed/tests/dynamic")
-    && _written("build/review-removed/bats.toml",
-      _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
-    && _written("build/review-removed/bats.lock", $B.sized_rope_create())
-    && _written("build/review-removed/src/lib.bats",
-      _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
   val linked =
-    (if made then
-       (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
-        | ~$F.SymlinkMade() => true
-        | ~$F.SymlinkFailed(_) => false)
-     else false): bool
+    (case+ $F.file_symlink(target_view, 524288, link_view, 524288) of
+     | ~$F.SymlinkMade() => true
+     | ~$F.SymlinkFailed(_) => false): bool
   val () = $A.drop<byte>(target_frozen, target_view)
   val () = $A.free<byte>($A.thaw<byte>(target_frozen))
   val () = $A.drop<byte>(link_frozen, link_view)
   val () = $A.free<byte>($A.thaw<byte>(link_frozen))
 in linked end
+
+(* build/review-removed: a package whose tests/dynamic/run.sh is rm, which the steps run with the
+   repository given, src/lib.bats: the run with no change removes the file the change is then
+   written over *)
+fn _removed_made (): bool =
+  _removed("build/review-removed") && _made("build/review-removed/src")
+  && _made("build/review-removed/tests/dynamic")
+  && _written("build/review-removed/bats.toml",
+    _rope_of("[package]\nname = \"review-removed\"\nkind = \"lib\"\nunsafe = false\n\n[dependencies]\n"))
+  && _written("build/review-removed/bats.lock", $B.sized_rope_create())
+  && _written("build/review-removed/src/lib.bats",
+    _rope_of("#include \"share/atspre_staload.hats\"\n\n#pub datatype shade = Light | Dark\n\n#pub fn shade_of (s: shade): int\n\nimplement shade_of (s) =\n  case+ s of\n  | Light() => 1\n  | Dark() => 2\n"))
+  && _linked("/bin/rm", "build/review-removed/tests/dynamic/run.sh")
+
+(* build/review-fixtures, a fresh copy of tests/review/fixtures: its package and the four files of
+   its reject fixture (tests/static holds bats fixtures and no run.sh, #1042) *)
+fn _fixtures_fresh (): bool =
+  _fresh("build/review-fixtures", "build/review-fixtures/src",
+    "tests/review/fixtures/bats.toml", "build/review-fixtures/bats.toml",
+    "tests/review/fixtures/bats.lock", "build/review-fixtures/bats.lock",
+    "tests/review/fixtures/src/lib.bats", "build/review-fixtures/src/lib.bats")
+  && _made("build/review-fixtures/tests/static/reject/shade-of-a-number")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/file",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/file")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/before",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/before")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/snippet.bats",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/snippet.bats")
+  && _copied("tests/review/fixtures/tests/static/reject/shade-of-a-number/expect",
+    "build/review-fixtures/tests/static/reject/shade-of-a-number/expect")
+
+(* build/review-fixtures fresh, with its reject fixture's expect made wrong ("x"), so bats
+   fixtures tests/static fails with no change *)
+fn _fixtures_failing (): bool =
+  _fixtures_fresh() && _removed("build/review-fixtures/tests/static/reject/shade-of-a-number/expect")
+  && _written("build/review-fixtures/tests/static/reject/shade-of-a-number/expect", _rope_of("x\n"))
 
 (* The verdict as a number: 0 passed, 1 failed, 2 not judged *)
 fn _verdict_number (judged: verdict): int =
@@ -808,6 +842,7 @@ fn _verdict_number (judged: verdict): int =
   | Passed() => 0
   | Failed() => 1
   | Not_judged() => 2
+  | Timed_out() => 3
 
 (* Whether verdict_of judges an exit with the status as the number (_verdict_number) *)
 fn _exit_verdict_is (status: int, number: int): bool =
@@ -888,6 +923,17 @@ fn test_dollar_block_outside_the_evidence_is_refused (): bool =
 fn test_evidence_block_ending_in_unicode_space_passes (): bool =
   _fixture_is("tests/bodies/pass-unicode-space.body", _head(), _test_phrases(), 0, "")
   && _fixture_is("tests/bodies/pass-unicode-space-every.body", _head(), _test_phrases(), 0, "")
+
+(* expand (#1201, keyword: text-lint command column): under a header that names a Command cell, a
+   row's command is the code span of that cell, not the first of the row; a code span in the
+   description before it (quire#1432) is no command, and a bar escaped there splits no cell. A
+   header with Command first is read the same *)
+fn test_command_is_the_command_column (): bool =
+  _fixture_is("tests/bodies/pass-command-column.body", _head(), _test_phrases(), 0, "")
+  && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| Row | What | Command |\n|---|---|---|\n| 1 | `echo text-lint` names it | `echo other` |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n```\n", 1, "PR body:8: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
+  && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| Command | Seconds |\n|---|---|\n| `echo text-lint` | 0 |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n```\n", 0, "")
+  && _body_is("Fixes #1\r\nHead: 0123456789abcdef0123456789abcdef01234567\r\n## Plan\r\n| Row | What | Command |\r\n|---|---|---|\r\n| 1 | `text-lint` names it | `echo text-lint` |\r\n## Evidence\r\n```pitboss-expand sha256=8f1bca13d795c3e1\r\n$ echo text-lint\r\ntext-lint\r\n```\r\n", 0, "")
+  && _body_is("Fixes #1\r\nHead: 0123456789abcdef0123456789abcdef01234567\r\n## Plan\r\n| Row | What | Command |\r\n|---|---|---|\r\n| 1 | `echo text-lint` names it | `echo other` |\r\n## Evidence\r\n```pitboss-expand sha256=8f1bca13d795c3e1\r\n$ echo text-lint\r\ntext-lint\r\n```\r\n", 1, "PR body:8: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
 
 (* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
    never closed are refused; a CR LF body has the digest of its LF form *)
@@ -1216,7 +1262,7 @@ fn test_every_default_branch_event_gates (): bool =
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-event-workflow_run.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_run: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
 
-(* the other forms of on:, a reusable workflow that names its callers' event, and the base copy *)
+(* the other forms of on:, a reusable workflow that names its callers' event or does not (#538), and the base copy *)
 fn test_forms_of_on_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-single.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
@@ -1232,6 +1278,9 @@ fn test_forms_of_on_gate (): bool =
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger issues: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-form-called-on.diff", 1,
     "PR body: .github/workflows/grown.yml runs from the default branch on its trigger pull_request_target: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-no-comment.diff", 1,
+    "PR body: .github/workflows/grown.yml runs from the default branch on its trigger workflow_call: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
+  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-added-workflow-call-called-on-pull-request.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-on-block.diff", 1,
     "PR body: .github/workflows/check-hunk.yml runs from the default branch on its trigger watch: cite its job URL in bats-lang/relock-scratch (scratch-run)\n")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-gated-list.diff", 1,
@@ -1244,7 +1293,6 @@ fn test_permissions_and_words_do_not_gate (): bool =
   _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-permission.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-nested-word.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-comment-word.diff", 0, "")
-  && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-workflow-call-plain.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-plain-step-text.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-hunk-in-jobs.diff", 0, "")
   && _gated_is("tests/events/gated-no-url.json", "tests/gated/changes-base-plain-permission.diff", 0, "")
@@ -1415,17 +1463,17 @@ fn test_changes_says_on_standard_error_that_git_could_not_be_started (): bool =
       val () = discard_rope($P.run_failure_message(failure))
     in false end
 
-(* #937, review: a step that could not be started says why on standard error, with process's text:
-   the unrunnable fixture's tests/static/run.sh is not executable (EACCES), and the check stops with
-   status 1. A directory the child could not enter is the other cause of the same message, printed by
-   the same line of verdict_of. *)
+(* #937, #949, review: a step that could not be started says so on standard error (timeout's status
+   126: the unrunnable fixture's tests/static/run.sh is not executable, which timeout runs), and the
+   check stops with status 1. A directory the child could not enter is the other cause of a step not
+   judged, printed by process's message in verdict_of. *)
 fn test_review_says_on_standard_error_that_a_step_could_not_be_started (): bool =
   case+ _text_lint_in("tests/review", $L.list_vt_cons(text_argument("mutants"),
     $L.list_vt_cons(text_argument("unrunnable.diff"),
     $L.list_vt_cons(text_argument("../../../../.."), $L.list_vt_nil())))) of
   | ~$R.ok(~$P.run_exit_mk(status, output, error_text)) => let
       val () = discard_rope(output)
-      val same = _rope_is(error_text, "tests/static/run.sh ../../../../.. failed in unrunnable: could not be started, errno 13 (Permission denied)\nit wrote nothing to standard error\nnext step: check that the program is installed, executable and on PATH\n")
+      val same = _rope_is(error_text, "timeout could not run the step (exit status 126): check that the program is installed, executable and on PATH\n")
     in status = 1 && same end
   | ~$R.err(failure) => let
       val () = discard_rope($P.run_directory_failure_message(failure))
@@ -1535,7 +1583,7 @@ fn test_review_needs_the_package_to_pass_first (): bool =
   _review_is(Check_mutants(), "tests/review/broken.diff", "tests/review", "../..", "../../../../..", 1, true,
     "broken: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
   && _review_is(Check_mutants(), "tests/review/failing.diff", "tests/review", "../..", "../../../../..", 1, true,
-    "failing: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+    "failing: the package's tests fail with no change: bats test fails in it: run it there and fix what it says first\n")
 
 (* #940, mutants: in a fresh copy of tests/review/release, its arm with its words changed
    type-checks (bats check passes) and does not build (bats build fails): never built, not caught *)
@@ -1547,10 +1595,62 @@ fn test_review_says_a_change_that_does_not_build (): bool =
   && _review_is(Check_mutants(), "tests/review/release.diff", ".", ".", "../../../..", 1, true,
     "build/review-release/src/bin/release.bats:20: the package does not build with this arm's handling its words changed (a letter of each string in the other case): move the arm's handling to a function it calls, which a stop can replace\n")
 
+(* #949, test selection: the arm of shade_name changed fails test_shade_name_is_light, which the
+   name of the definition selects, so it is caught before test_light_is_labeled, which waits an
+   hour once the arm is changed, is run; with all the tests run, that wait is a finding *)
+fn test_review_runs_the_tests_of_the_definition_first (): bool =
+  _fresh("build/review-waiting", "build/review-waiting/src",
+    "tests/review/waiting/bats.toml", "build/review-waiting/bats.toml",
+    "tests/review/waiting/bats.lock", "build/review-waiting/bats.lock",
+    "tests/review/waiting/src/lib.bats", "build/review-waiting/src/lib.bats")
+  && _review_within(45, Check_mutants(), "tests/review/selected.diff", ".", ".", "../../../..", 0, true,
+    "build/review-waiting/src/lib.bats:15: caught, with the arm's handling its words changed (a letter of each string in the other case)\n")
+
+(* #949, test selection: the tests of the definition's name that pass (none are named shade_label
+   here) do not end the judgment: all the tests are run, and the one that waits is a finding *)
+fn test_review_runs_all_the_tests_when_the_selected_ones_pass (): bool =
+  _fresh("build/review-waiting", "build/review-waiting/src",
+    "tests/review/waiting/bats.toml", "build/review-waiting/bats.toml",
+    "tests/review/waiting/bats.lock", "build/review-waiting/bats.lock",
+    "tests/review/waiting/src/lib.bats", "build/review-waiting/src/lib.bats")
+  && _review_within(45, Check_mutants(), "tests/review/waiting.diff", ".", ".", "../../../..", 1, true,
+    "build/review-waiting/src/lib.bats:22: the run of bats test with this arm's handling its words changed (a letter of each string in the other case) did not end in 45 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+
+(* #949, the timer: a package whose test waits an hour with no change is a finding about the
+   package, with the step and the seconds, and no arm of it is changed *)
+fn test_review_stops_a_package_run_that_does_not_end (): bool =
+  _fresh("build/review-hanging", "build/review-hanging/src",
+    "tests/review/hanging/bats.toml", "build/review-hanging/bats.toml",
+    "tests/review/hanging/bats.lock", "build/review-hanging/bats.lock",
+    "tests/review/hanging/src/lib.bats", "build/review-hanging/src/lib.bats")
+  && _review_within(45, Check_mutants(), "tests/review/hanging.diff", ".", ".", "../../../..", 1, true,
+    "build/review-hanging: the run of bats test with no change did not end in 45 seconds, so it was stopped: run it in the package and fix what makes it wait\n")
+
 (* #940, mutants: a tests/static/run.sh that is not executable cannot be started (EACCES): the
    run is not judged, its line is on standard error, and the check stops *)
 fn test_review_stops_at_a_run_it_cannot_judge (): bool =
   _review_is(Check_mutants(), "tests/review/unrunnable.diff", "tests/review", "../..", "../../../../..", 0, false, "")
+
+(* #1042, mutants: in a fresh copy of tests/review/fixtures, a library whose tests/static holds bats
+   fixtures and no run.sh, the arm of Light replaced by a stop passes bats check and bats test (it
+   has none) and fails its reject fixture, whose snippet makes the stop an error of shade_of too:
+   bats fixtures tests/static is run, as package-check.yml runs it, and the arm is caught *)
+fn test_review_runs_the_fixtures_of_a_package_with_no_run_script (): bool =
+  _fixtures_fresh()
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 0, true,
+    "build/review-fixtures/src/lib.bats:15: caught, with the arm's handling replaced by a stop (exit 97)\n")
+
+(* #1042, mutants: the same package with its fixture's expect made wrong fails bats fixtures
+   tests/static with no change, a finding that names that command; with a tests/static/run.sh beside
+   the fixtures (a link to /bin/true), run.sh is run and the fixtures are not, as package-check.yml
+   chooses, so the stop of the arm of Light passes every step and is a finding *)
+fn test_review_runs_the_run_script_in_place_of_the_fixtures (): bool =
+  _fixtures_failing()
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 1, true,
+    "build/review-fixtures: the package's tests fail with no change: bats fixtures tests/static fails in it: run it there and fix what it says first\n")
+  && _linked("/bin/true", "build/review-fixtures/tests/static/run.sh")
+  && _review_is(Check_mutants(), "tests/review/fixtures.diff", ".", ".", "../../../..", 1, true,
+    "build/review-fixtures/src/lib.bats:15: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\n")
 
 (* #940, mutants: build/review-removed's run with no change removes src/lib.bats (its
    tests/dynamic/run.sh is rm, given src/lib.bats as the repository, which a package with no
@@ -1559,6 +1659,24 @@ fn test_review_says_a_file_it_cannot_write (): bool =
   _removed_made()
   && _review_is(Check_mutants(), "tests/review/removed.diff", ".", ".", "src/lib.bats", 2, false,
     "build/review-removed/src/lib.bats: a change could not be written over the file: make the file writable and run the check again\nbuild/review-removed/src/lib.bats: the file could not be put back after a change, so it holds the change now: put it back with git checkout before anything else\n")
+
+(* Whether the workflow file at the path has the step of the mutants check (check 1) with a
+   timeout-minutes of 120, as the line right after its name *)
+fn _mutants_step_has_a_timeout {path_len:nat | path_len < 200} (path: string path_len): bool = let
+  val @(read, array, used) = _file(path)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val found = contains_text(view, used, 0,
+    "- name: Check that a test needs each changed arm (check 1)\n        timeout-minutes: 120\n")
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in read && found end
+
+(* #949: the mutants step of tools-test.yml and of package-check.yml is bounded by its own
+   timeout-minutes, not by the job's (GitHub's default of 360 minutes): 120, three times the 36 to 42
+   minutes of the runs of #942 *)
+fn test_the_mutants_step_of_each_workflow_has_a_timeout (): bool =
+  _mutants_step_has_a_timeout("../../.github/workflows/tools-test.yml")
+  && _mutants_step_has_a_timeout("../../.github/workflows/package-check.yml")
 
 (* #940: the line of every finding, made from its data by put_finding *)
 fn test_review_says_every_finding (): bool =
@@ -1574,10 +1692,32 @@ fn test_review_says_every_finding (): bool =
     "tests/x.bats:6: the tests pass with this arm's handling replaced by a stop (exit 97): add a test that fails without this arm's handling\n")
   && _finding_is(Mutant_never_built(8, Stop_mutant()),
     "tests/x.bats:8: the package does not build with this arm's handling replaced by a stop (exit 97): move the arm's handling to a function it calls, which a stop can replace\n")
+  && _finding_is(Mutant_timed_out(7, Words_mutant(), 0, 900),
+    "tests/x.bats:7: the run of bats check with this arm's handling its words changed (a letter of each string in the other case) did not end in 900 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 1, 5),
+    "tests/x.bats:7: the run of bats build with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 2, 5),
+    "tests/x.bats:7: the run of bats test --filter with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 3, 5),
+    "tests/x.bats:7: the run of bats test with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 4, 5),
+    "tests/x.bats:7: the run of tests/static/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 5, 5),
+    "tests/x.bats:7: the run of bats fixtures tests/static with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Mutant_timed_out(7, Stop_mutant(), 6, 5),
+    "tests/x.bats:7: the run of tests/dynamic/run.sh with this arm's handling replaced by a stop (exit 97) did not end in 5 seconds, so it was stopped and the arm is not counted as caught: find what the arm's handling makes it wait for and make the test end without it\n")
+  && _finding_is(Package_timed_out(0, 900),
+    "tests/x.bats: the run of bats check with no change did not end in 900 seconds, so it was stopped: run it in the package and fix what makes it wait\n")
   && _finding_is(Package_not_built(),
     "tests/x.bats: the package does not build with no change: run bats check and bats build in it and fix what they say\n")
-  && _finding_is(Package_tests_fail(),
-    "tests/x.bats: the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first\n")
+  && _finding_is(Package_tests_fail(Tests_unit()),
+    "tests/x.bats: the package's tests fail with no change: bats test fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_static_script()),
+    "tests/x.bats: the package's tests fail with no change: tests/static/run.sh fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_static_fixtures()),
+    "tests/x.bats: the package's tests fail with no change: bats fixtures tests/static fails in it: run it there and fix what it says first\n")
+  && _finding_is(Package_tests_fail(Tests_dynamic_script()),
+    "tests/x.bats: the package's tests fail with no change: tests/dynamic/run.sh fails in it: run it there and fix what it says first\n")
   && _finding_is(File_too_long(),
     "tests/x.bats: the file is longer than text-lint reads (524288 bytes): split it into modules\n")
   && _finding_is(File_not_read(),
@@ -1591,16 +1731,20 @@ fn test_review_says_every_finding (): bool =
   && _finding_is(Path_too_long(),
     "tests/x.bats: the path (its first 64 bytes here) is longer than text-lint reads (4096 bytes): shorten it\n")
 
-(* #940: the verdict of a run in a directory: an exit with status 0 passed, an exit with any other
-   status failed (with no line: the run's output is not shown, so a line pointing at it would name
-   nothing), and a directory the child could not enter is not judged, with process's message on
+(* #940, #949: the verdict of a run in a directory: an exit with status 0 passed, an exit with
+   status 124 (timeout's, for a run it stopped) timed out, one with 125, 126 or 127 (timeout's own)
+   was not judged, with a line on standard error, an exit with any other status failed (with no
+   line: the run's output is not shown, so a line pointing at it would name nothing), and a directory the child could not enter is not judged, with process's message on
    standard error. The ends that are not an exit are process's, and its message says each. *)
 fn test_review_judges_an_exit_by_its_status (): bool =
   _exit_verdict_is(0, 0)
   && _exit_verdict_is(1, 1)
-  && _exit_verdict_is(124, 1)
-  && _exit_verdict_is(125, 1)
-  && _exit_verdict_is(127, 1)
+  && _exit_verdict_is(123, 1)
+  && _exit_verdict_is(124, 3)
+  && _exit_verdict_is(125, 2)
+  && _exit_verdict_is(126, 2)
+  && _exit_verdict_is(127, 2)
+  && _exit_verdict_is(128, 1)
   && _exit_verdict_is(255, 1)
   && _verdict_number(verdict_of($R.err($P.run_directory_failure_mk($B.sized_rope_create(), $B.sized_rope_create(),
        $P.run_directory_not_entered(2), $B.sized_rope_create())))) = 2

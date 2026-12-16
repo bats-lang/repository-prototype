@@ -1,11 +1,16 @@
 # Publishes this package to bats-lang/repository-prototype when src/ or
 # bats.toml changes on main. See PUBLISHING-SETUP.md there. Called by
 # commit, which the daily relock moves (bats-lang/repository-prototype#269).
+# The schedule publishes again what a failed run did not; it ends "already
+# published" when main's source is (bats-lang/repository-prototype#1105).
 name: publish
 on:
   push:
     branches: [main]
     paths: ['src/**', 'bats.toml']
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
 jobs:
   publish:
     uses: bats-lang/repository-prototype/.github/workflows/publish.yml@@@COMMIT@@ # @@COMMENT@@

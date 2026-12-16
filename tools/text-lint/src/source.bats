@@ -522,6 +522,51 @@ end
 
 implement definitions_of (text, len) = _walk_definitions(text, len, 0, 0, false, _none_at(0), Definitions_end())
 
+(* The name of the definition (a fn, a fun or an implement at the top level) that the scan of
+   text[0, len) from i is in when it reaches target, as text[name_start, name_stop), the name of the
+   last such definition before target: the span found so far when there is none *)
+fun _name_before {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}
+  {found_start,found_stop:nat | found_start <= found_stop; found_stop <= len; found_stop - found_start <= 4096}
+  .<len - i>.
+  (text: !$A.borrow(byte, l, n), len: int len, i: int i, target: int, depth: int, named: bool,
+   found_start: int found_start, found_stop: int found_stop)
+  : [name_start,name_stop:nat | name_start <= name_stop; name_stop <= len; name_stop - name_start <= 4096]
+    @(int name_start, int name_stop) = let
+  val @(start, stop) = next_token(text, len, i)
+in
+  if start >= target then @(found_start, found_stop)
+  else if stop >= len then @(found_start, found_stop)
+  else if named then
+    (if ~is_name(text, start, stop) then
+       _name_before(text, len, stop, target, depth, false, found_start, found_stop)
+     else if stop - start > 4096 then
+       _name_before(text, len, stop, target, depth, false, found_start, found_stop)
+     else _name_before(text, len, stop, target, depth, false, start, stop))
+  else if _opens(text, start, stop) then
+    _name_before(text, len, stop, target, depth + 1, false, found_start, found_stop)
+  else if _closes(text, start, stop) then
+    _name_before(text, len, stop, target, (if depth > 0 then depth - 1 else 0), false, found_start, found_stop)
+  else if depth = 0 && (span_is(text, start, stop, "fn") || span_is(text, start, stop, "fun")
+      || span_is(text, start, stop, "implement")) then
+    _name_before(text, len, stop, target, depth, true, found_start, found_stop)
+  else _name_before(text, len, stop, target, depth, false, found_start, found_stop)
+end
+
+(* The name of the definition that holds the place target of text[0, len), without the _ it
+   starts with, as text[name_start, name_stop); empty when no definition comes before target *)
+#pub fn definition_name_of {l:agz}{n:pos}{len:nat | len <= n}
+  (text: !$A.borrow(byte, l, n), len: int len, target: int)
+  : [name_start,name_stop:nat | name_start <= name_stop; name_stop <= len; name_stop - name_start <= 4096]
+    @(int name_start, int name_stop)
+
+implement definition_name_of (text, len, target) = let
+  val @(start, stop) = _name_before(text, len, 0, target, 0, false, 0, 0)
+in
+  if start >= stop then @(start, stop)
+  else if _byte(text, start) = 95 then @(start + 1, stop)
+  else @(start, stop)
+end
+
 (* A name whose words a copy keeps: the rest of the names may differ *)
 fn _is_keyword {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n}
   (text: !$A.borrow(byte, l, n), start: int start, stop: int stop): bool =

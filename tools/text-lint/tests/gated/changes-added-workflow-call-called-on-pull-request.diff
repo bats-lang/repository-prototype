@@ -1,0 +1,7 @@
+diff --git a/.github/workflows/grown.yml b/.github/workflows/grown.yml
+@@ -1,4 +1,5 @@
++name: new
++# Called on: pull_request
++on:
++  workflow_call:
++jobs: {}
