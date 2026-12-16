@@ -99,6 +99,11 @@ jobs:
       - name: Set up the screen reader
         run: npx --yes @guidepup/setup@0.29.3 setup --ci
 
+      # The screen reader's own files, which guidepup finds in its cache: `setup` only configures
+      # the system, and NVDA is not installed until this (guidepup's README, bats-lang/pwa#352)
+      - name: Install the screen reader assets
+        run: npx --yes @guidepup/setup@0.29.3 install
+
       - name: Run the screen reader tests
         run: npm exec -- playwright test --config ${{ inputs.playwright-config }}
 
