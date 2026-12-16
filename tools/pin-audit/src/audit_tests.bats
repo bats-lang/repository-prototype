@@ -1919,6 +1919,29 @@ fn test_quire_mutation_before_job_watch_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
+(* Quire's mutation.yml with its matrix capped at 4 jobs at once (quire#1475, max-parallel) and the form before it, quire's main, kept beside it for one cycle by the overlap rule, both pass, each by its own template's name *)
+fn test_quire_mutation_max_parallel_both_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-max-parallel-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "mutation.yml", "templates/mutation-quire-max-parallel-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "mutation.yml", "templates/mutation-quire-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-max-parallel-before-job-watch.yml", ".github/workflows/mutation.yml: pass, equal to the template mutation-quire-before-job-watch.yml", "", "::error") end
+
+(* The nearest refused input for the capped form: one byte changed inside the file is not canonical *)
+fn test_quire_mutation_max_parallel_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-mutation-max-parallel-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "mutation.yml", "templates/mutation-quire-max-parallel-before-job-watch.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* Quire's relock caller before quire#728 and the form after it both pass, each by its own template's name *)
 fn test_quire_relock_comment_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-relock-comment-forms"
