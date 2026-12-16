@@ -398,14 +398,16 @@ fn _table_line {l:agz}{n:pos}{stop:nat | stop <= n}{start:nat | start <= stop}
   _is_at(bytes, stop, _run(bytes, stop, start, 2), 124)
 
 (* The command cell of a table whose first line is bytes[start, stop) (command column): the number
-   of its Command cell when it is a header (the line after it, up to the limit, is a delimiter row)
-   that names one, else -1 *)
+   of its Command cell when it is a header (the line after its LF, so a CR LF body too, is a
+   delimiter row) that names one, else -1 *)
 fn _table_command_cell {l:agz}{n:pos}{limit:nat | limit <= n}{stop:nat | stop <= limit}
   {start:nat | start <= stop}
-  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, stop: int stop): int =
-  if stop >= limit then ~1
+  (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, stop: int stop): int = let
+  val raw = find_byte(bytes, limit, start, 10)
+in
+  if raw >= limit then ~1
   else let
-    val next = stop + 1
+    val next = raw + 1
     val next_raw = find_byte(bytes, limit, next, 10)
     val next_stop = _trim_cr(bytes, next, next_raw)
     val a = _run(bytes, stop, start, 2)
@@ -415,6 +417,7 @@ fn _table_command_cell {l:agz}{n:pos}{limit:nat | limit <= n}{stop:nat | stop <=
     else if a >= stop then ~1
     else _command_cell(bytes, stop, a + 1, 0)
   end
+end
 
 (* Whether the first code span of bytes[a, stop), \| read as |, is bytes[c, ce) (one space at each
    end of the span is taken off, as CommonMark does) *)

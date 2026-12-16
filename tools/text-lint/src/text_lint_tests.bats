@@ -932,6 +932,8 @@ fn test_command_is_the_command_column (): bool =
   _fixture_is("tests/bodies/pass-command-column.body", _head(), _test_phrases(), 0, "")
   && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| Row | What | Command |\n|---|---|---|\n| 1 | `echo text-lint` names it | `echo other` |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n```\n", 1, "PR body:8: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
   && _body_is("Fixes #1\nHead: 0123456789abcdef0123456789abcdef01234567\n## Plan\n| Command | Seconds |\n|---|---|\n| `echo text-lint` | 0 |\n## Evidence\n```pitboss-expand sha256=8f1bca13d795c3e1\n$ echo text-lint\ntext-lint\n```\n", 0, "")
+  && _body_is("Fixes #1\r\nHead: 0123456789abcdef0123456789abcdef01234567\r\n## Plan\r\n| Row | What | Command |\r\n|---|---|---|\r\n| 1 | `text-lint` names it | `echo text-lint` |\r\n## Evidence\r\n```pitboss-expand sha256=8f1bca13d795c3e1\r\n$ echo text-lint\r\ntext-lint\r\n```\r\n", 0, "")
+  && _body_is("Fixes #1\r\nHead: 0123456789abcdef0123456789abcdef01234567\r\n## Plan\r\n| Row | What | Command |\r\n|---|---|---|\r\n| 1 | `echo text-lint` names it | `echo other` |\r\n## Evidence\r\n```pitboss-expand sha256=8f1bca13d795c3e1\r\n$ echo text-lint\r\ntext-lint\r\n```\r\n", 1, "PR body:8: Evidence block not produced by `pitboss expand <template>`: its $ line is not the command of a row of the Plan or the Execution (expand)\n")
 
 (* expand: a block with no head= passes; a head= of other than 40 hex digits and a block that is
    never closed are refused; a CR LF body has the digest of its LF form *)
