@@ -460,10 +460,12 @@ jobs:
           test "${{ steps.floating.outcome }}" = failure
 
       # A directory that is not a git checkout (a composite action's archive, bats#752,
-      # keyword: record-commit false) sets up with record-commit 'false', before any call
-      # sets BATS_COMMIT, and bats builds there with BATS_COMMIT unset
+      # keyword: record-commit false), holding its two pin files and a project, sets up
+      # with record-commit 'false' and no pin input, before any call sets BATS_COMMIT,
+      # and bats builds there with BATS_COMMIT unset; -L copies the repository pin's link
+      # as the file it names
       - name: Copy the project out of the checkout
-        run: cp -R tests/setup-action/archive-project "$RUNNER_TEMP/archive"
+        run: cp -RL tests/setup-action/archive-project "$RUNNER_TEMP/archive"
 
       - name: Set up bats in a directory that is not a checkout
         id: archive
@@ -471,8 +473,6 @@ jobs:
         with:
           working-directory: ${{ runner.temp }}/archive
           require-lock: 'false'
-          bats-version: ${{ steps.pins.outputs.head }}
-          repository-version: ${{ steps.pins.outputs.repository }}
           record-commit: 'false'
 
       - name: BATS_COMMIT is unset and the commit output is empty
