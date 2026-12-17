@@ -1757,11 +1757,48 @@ fn test_review_finds_the_owner_after_many_groups_in_a_stack_of_8_mb (): bool =
        $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_nil())), 1,
        "src/lib.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\nsrc/stray.bats:4: a match of constructors has a default arm (_ or a name alone), so a constructor added later is handled without being named: match each constructor by name\n")
 
+(* The arms, the last first, as the start of each pattern and the stop of each body, a space after
+   each *)
+fun _arms_text {len:nat}{count:nat} .<count>. (out: !$B.sized_rope, arms: arms(len, count)): void =
+  case+ arms of
+  | ~Arms_end() => ()
+  | ~Arms_more(pattern_start, _, _, body_stop, _, _, rest) => let
+      val () = put_number(out, pattern_start)
+      val () = $B.sized_rope_bput(out, "/")
+      val () = put_number(out, body_stop)
+      val () = $B.sized_rope_bput(out, " ")
+    in _arms_text(out, rest) end
+
+(* The arms arms_of reads in the text, written by _arms_text *)
+fn _arms_of_text {text_len:nat | text_len < 4096} (text: string text_len): $B.sized_rope = let
+  val @(array, len) = _text(text)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val out = $B.sized_rope_create()
+  val () = _arms_text(out, arms_of(view, len))
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in out end
+
+(* Whether arms_of reads the arms in the text, as _arms_text writes them *)
+fn _arms_are {text_len,expected_len:nat | text_len < 4096} (text: string text_len, expected: string expected_len)
+  : bool = let
+  val same = _rope_is(_arms_of_text(text), expected)
+  val () = if same then () else let
+    val () = print! ("the arms of ", text, " are ")
+    val () = print_rope(_arms_of_text(text))
+  in println! (", not ", expected) end
+in same end
+
 (* #1219 (keyword: text-lint tail calls): the mutants check of a source of 524288 bytes of cases
    nested 30839 deep reads their arms in a stack of 8 MB, and judges none, each a default one (the
-   arms of a match, a call for each nested one, overflowed it) *)
+   arms of a match, a call for each nested one, overflowed it); and when a match nested in a group
+   or after an if of an arm's body ends, the scan of the outer match goes on at the depth and the ifs
+   it had, so its next arm is read and the body before it ends where it did *)
 fn test_review_reads_the_arms_of_deeply_nested_cases_in_a_stack_of_8_mb (): bool =
-  _nested_made()
+  _arms_are("val x = case y of\n  | A() => f(case b of | X() => 1 | Y() => 2)\n  | _ => 0\n", "21/63 67/74 42/51 53/62 ")
+  && _arms_are("val x = case y of\n  | A() => if c then case b of | X() => 1 | Y() => 2 else 0\n  | _ => 0\n",
+       "21/77 81/88 50/59 61/70 ")
+  && _nested_made()
   && _lint_in_stack_of_8_mb("build/review-nested", "build/review-nested/lint.out", "build/review-nested/lint.err",
        $L.list_vt_cons(text_argument("mutants"),
        $L.list_vt_cons(text_argument("changes.diff"), $L.list_vt_cons(text_argument("../../../.."),
