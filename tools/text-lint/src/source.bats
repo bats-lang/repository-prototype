@@ -261,38 +261,48 @@ end
 
 implement has_constructor_arm (text, limit, i) = _constructor_arm(text, limit, _of_stop(text, limit, i, 0), 0)
 
-(* The case that owns the arm at target, read from i: whether the scan reached target in the
-   nesting it is in, the start of the last case before target in that nesting (-1 when there is
-   none, or an ifcase or a declaration came after it), and where the scan stopped *)
+(* The owners of the nestings the scan of _owner is in, the innermost first, count of them: each
+   the owner of the nesting around it when it opened *)
+datavtype owners(len:int, int) =
+  | Owners_none(len, 0)
+  | {count:nat}{owner:int | ~1 <= owner; owner <= len} Owners_more(len, count + 1) of (int owner, owners(len, count))
+
+fun _free_owners {len:int}{count:nat} .<count>. (outer: owners(len, count)): void =
+  case+ outer of
+  | ~Owners_none() => ()
+  | ~Owners_more(_, rest) => _free_owners(rest)
+
+(* The case that owns the arm at target, read from i: the start of the last case before target in
+   the nesting target is in (-1 when there is none, an ifcase or a declaration came after it, or
+   the scan ended before target). owner is that of the nesting the scan is in, and outer holds those
+   of the nestings around it: an opener pushes owner and a closer pops it, so every step is a tail
+   call and the stack does not grow with the file or its nesting (keyword: text-lint tail calls,
+   #1213). A closer of no nesting ends the scan with owner. *)
 fun _owner {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}{owner:int | ~1 <= owner; owner <= len}
-  .<len - i>.
-  (text: !$A.borrow(byte, l, n), len: int len, i: int i, target: int, owner: int owner)
-  : [j:nat | i <= j; j <= len][found:int | ~1 <= found; found <= len] @(bool, int found, int j) = let
+  {count:nat} .<len - i>.
+  (text: !$A.borrow(byte, l, n), len: int len, i: int i, target: int, owner: int owner,
+   outer: owners(len, count))
+  : [found:int | ~1 <= found; found <= len] int found = let
   val @(start, stop) = next_token(text, len, i)
 in
-  if start >= target then @(true, owner, start)
-  else if stop >= len then @(false, ~1, len)
-  else if _closes(text, start, stop) then @(false, owner, stop)
-  else if _opens(text, start, stop) then let
-    val @(reached, inner, after) = _owner(text, len, stop, target, ~1)
-  in
-    if reached then @(true, inner, after)
-    else if after >= len then @(false, ~1, len)
-    else let val @(found, outer, last) = _owner(text, len, after, target, owner) in @(found, outer, last) end
-  end
-  else if is_case(text, start, stop) then _owner(text, len, stop, target, start)
+  if start >= target then let val () = _free_owners(outer) in owner end
+  else if stop >= len then let val () = _free_owners(outer) in ~1 end
+  else if _closes(text, start, stop) then
+    (case+ outer of
+     | ~Owners_none() => owner
+     | ~Owners_more(enclosing, rest) => _owner(text, len, stop, target, enclosing, rest))
+  else if _opens(text, start, stop) then _owner(text, len, stop, target, ~1, Owners_more(owner, outer))
+  else if is_case(text, start, stop) then _owner(text, len, stop, target, start, outer)
   else if span_is(text, start, stop, "ifcase") || _starts_declaration(text, start, stop) then
-    _owner(text, len, stop, target, ~1)
-  else _owner(text, len, stop, target, owner)
+    _owner(text, len, stop, target, ~1, outer)
+  else _owner(text, len, stop, target, owner, outer)
 end
 
 (* The start of the case whose match has the arm whose | starts at target, else -1 *)
 #pub fn owner_of {l:agz}{n:pos}{len:nat | len <= n}
   (text: !$A.borrow(byte, l, n), len: int len, target: int): [owner:int | ~1 <= owner; owner <= len] int owner
 
-implement owner_of (text, len, target) = let
-  val @(_, owner, _) = _owner(text, len, 0, target, ~1)
-in owner end
+implement owner_of (text, len, target) = _owner(text, len, 0, target, ~1, Owners_none())
 
 (* The arms of the matches of a file of len bytes, count of them: for each, the pattern
    text[pattern_start, pattern_stop) before its =>, the body text[body_start, body_stop) after it,
