@@ -739,16 +739,37 @@ in rope end
 fun _put_bytes {count:nat} .<count>. (rope: !$B.sized_rope, count: int count): void =
   if count <= 0 then () else let val () = $B.sized_rope_put(rope, 120) in _put_bytes(rope, count - 1) end
 
+(* The directory removed, the directory at made (the directory itself or one in it) created, and
+   the text written to the path: whether all of it was done *)
+fn _file_made {directory_len,made_len,path_len:nat | directory_len < 200; made_len < 200; path_len < 200}
+  (directory: string directory_len, made: string made_len, path: string path_len, text: $B.sized_rope): bool =
+  if _removed(directory) && _made(made) then _written(path, text)
+  else let val () = discard_rope(text) in false end
+
+(* The directory removed and made again with sources (its src) in it, and the source and the
+   changes written to the two paths in it: whether all of it was done *)
+fn _sources_made {directory_len,sources_len,source_path_len,changes_path_len:nat | directory_len < 200;
+  sources_len < 200; source_path_len < 200; changes_path_len < 200}
+  (directory: string directory_len, sources: string sources_len, source_path: string source_path_len,
+   source: $B.sized_rope, changes_path: string changes_path_len, changes: $B.sized_rope): bool = let
+  val ready = _removed(directory) && _made(sources)
+in
+  if ready then let
+    val source_written = _written(source_path, source)
+    val changes_written = _written(changes_path, changes)
+  in source_written && changes_written end
+  else let
+    val () = discard_rope(source)
+    val () = discard_rope(changes)
+  in false end
+end
+
 (* build/review-huge/src/huge.bats: a comment of 524289 bytes, one more than text-lint reads *)
 fn _huge_made (): bool = let
   val rope = _rope_of("(*")
   val () = _put_bytes(rope, 524285)
   val () = $B.sized_rope_bput(rope, "*)")
-  val ready = _removed("build/review-huge") && _made("build/review-huge/src")
-in
-  if ready then _written("build/review-huge/src/huge.bats", rope)
-  else let val () = discard_rope(rope) in false end
-end
+in _file_made("build/review-huge", "build/review-huge/src", "build/review-huge/src/huge.bats", rope) end
 
 (* The lines from line to last of build/review-deep/src/lib.bats, each a one-line definition, each
    with a + before it when added (its line of the diff) *)
@@ -790,34 +811,9 @@ fn _deep_made (): bool = let
   val changes = _rope_of("diff --git a/src/lib.bats b/src/lib.bats\nnew file mode 100644\n--- /dev/null\n+++ b/src/lib.bats\n@@ -0,0 +1,4002 @@\n")
   val () = _put_definitions(changes, 1, 4000, true)
   val () = _put_default_arm(changes, true)
-  val ready = _removed("build/review-deep") && _made("build/review-deep/src")
 in
-  if ready then let
-    val source_written = _written("build/review-deep/src/lib.bats", source)
-    val changes_written = _written("build/review-deep/changes.diff", changes)
-  in source_written && changes_written end
-  else let
-    val () = discard_rope(source)
-    val () = discard_rope(changes)
-  in false end
-end
-
-(* The directory removed and made again with sources (its src) in it, and the source and the
-   changes written to the two paths in it: whether all of it was done *)
-fn _sources_made {directory_len,sources_len,source_path_len,changes_path_len:nat | directory_len < 200;
-  sources_len < 200; source_path_len < 200; changes_path_len < 200}
-  (directory: string directory_len, sources: string sources_len, source_path: string source_path_len,
-   source: $B.sized_rope, changes_path: string changes_path_len, changes: $B.sized_rope): bool = let
-  val ready = _removed(directory) && _made(sources)
-in
-  if ready then let
-    val source_written = _written(source_path, source)
-    val changes_written = _written(changes_path, changes)
-  in source_written && changes_written end
-  else let
-    val () = discard_rope(source)
-    val () = discard_rope(changes)
-  in false end
+  _sources_made("build/review-deep", "build/review-deep/src", "build/review-deep/src/lib.bats", source,
+    "build/review-deep/changes.diff", changes)
 end
 
 (* The diff (git diff -U0) of src/lib.bats whose hunk is the lines *)
@@ -862,10 +858,7 @@ end
 fn _newlines_made (): bool = let
   val body = $B.sized_rope_create()
   val () = _put_times(body, "\n", 524288)
-in
-  if _removed("build/lint-newlines") && _made("build/lint-newlines") then _written("build/lint-newlines/body", body)
-  else let val () = discard_rope(body) in false end
-end
+in _file_made("build/lint-newlines", "build/lint-newlines", "build/lint-newlines/body", body) end
 
 (* sh run with the arguments (its own name first) in the directory (from tools/text-lint), its
    standard streams /dev/null: its exit status, else -1 with a line that says how it ended *)
