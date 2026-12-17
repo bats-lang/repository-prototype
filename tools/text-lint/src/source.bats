@@ -261,38 +261,37 @@ end
 
 implement has_constructor_arm (text, limit, i) = _constructor_arm(text, limit, _of_stop(text, limit, i, 0), 0)
 
-(* The owners of the groups the scan of _owner is in, the innermost first: the start of the last
-   case before each group opened, in the nesting it opened in (-1 when there is none), count of
-   them *)
-datavtype outer_owners(len:int, int) =
-  | Outer_none(len, 0)
-  | {count:nat}{owner:int | ~1 <= owner; owner <= len}
-    Outer_more(len, count + 1) of (int owner, outer_owners(len, count))
+(* The owners of the nestings the scan of _owner is in, the innermost first, count of them: each
+   the owner of the nesting around it when it opened *)
+datavtype owners(len:int, int) =
+  | Owners_none(len, 0)
+  | {count:nat}{owner:int | ~1 <= owner; owner <= len} Owners_more(len, count + 1) of (int owner, owners(len, count))
 
-fun _free_outer {len:nat}{count:nat} .<count>. (outer: outer_owners(len, count)): void =
+fun _free_owners {len:int}{count:nat} .<count>. (outer: owners(len, count)): void =
   case+ outer of
-  | ~Outer_none() => ()
-  | ~Outer_more(_, rest) => _free_outer(rest)
+  | ~Owners_none() => ()
+  | ~Owners_more(_, rest) => _free_owners(rest)
 
-(* The case that owns the arm at target, read from i, in the groups outer holds the owners of:
-   whether the scan reached target in the nesting it is in, the start of the last case before
-   target in that nesting (-1 when there is none, or an ifcase or a declaration came after it),
-   and where the scan stopped. A group that opens is held in outer and a tail call reads on, so
-   the stack does not grow with the groups (keyword: text-lint tail calls, #1219) *)
+(* The case that owns the arm at target, read from i: the start of the last case before target in
+   the nesting target is in (-1 when there is none, an ifcase or a declaration came after it, or
+   the scan ended before target). owner is that of the nesting the scan is in, and outer holds those
+   of the nestings around it: an opener pushes owner and a closer pops it, so every step is a tail
+   call and the stack does not grow with the file or its nesting (keyword: text-lint tail calls,
+   #1213). A closer of no nesting ends the scan with owner. *)
 fun _owner {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}{owner:int | ~1 <= owner; owner <= len}
   {count:nat} .<len - i>.
   (text: !$A.borrow(byte, l, n), len: int len, i: int i, target: int, owner: int owner,
-   outer: outer_owners(len, count))
-  : [j:nat | i <= j; j <= len][found:int | ~1 <= found; found <= len] @(bool, int found, int j) = let
+   outer: owners(len, count))
+  : [found:int | ~1 <= found; found <= len] int found = let
   val @(start, stop) = next_token(text, len, i)
 in
-  if start >= target then let val () = _free_outer(outer) in @(true, owner, start) end
-  else if stop >= len then let val () = _free_outer(outer) in @(false, ~1, len) end
+  if start >= target then let val () = _free_owners(outer) in owner end
+  else if stop >= len then let val () = _free_owners(outer) in ~1 end
   else if _closes(text, start, stop) then
     (case+ outer of
-     | ~Outer_none() => @(false, owner, stop)
-     | ~Outer_more(outer_owner, rest) => _owner(text, len, stop, target, outer_owner, rest))
-  else if _opens(text, start, stop) then _owner(text, len, stop, target, ~1, Outer_more(owner, outer))
+     | ~Owners_none() => owner
+     | ~Owners_more(enclosing, rest) => _owner(text, len, stop, target, enclosing, rest))
+  else if _opens(text, start, stop) then _owner(text, len, stop, target, ~1, Owners_more(owner, outer))
   else if is_case(text, start, stop) then _owner(text, len, stop, target, start, outer)
   else if span_is(text, start, stop, "ifcase") || _starts_declaration(text, start, stop) then
     _owner(text, len, stop, target, ~1, outer)
@@ -303,9 +302,7 @@ end
 #pub fn owner_of {l:agz}{n:pos}{len:nat | len <= n}
   (text: !$A.borrow(byte, l, n), len: int len, target: int): [owner:int | ~1 <= owner; owner <= len] int owner
 
-implement owner_of (text, len, target) = let
-  val @(_, owner, _) = _owner(text, len, 0, target, ~1, Outer_none())
-in owner end
+implement owner_of (text, len, target) = _owner(text, len, 0, target, ~1, Owners_none())
 
 (* The arms of the matches of a file of len bytes, count of them: for each, the pattern
    text[pattern_start, pattern_stop) before its =>, the body text[body_start, body_stop) after it,
