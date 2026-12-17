@@ -2,6 +2,7 @@
    (bats-lang/repository-prototype#544). Keyword: input-overlap.
 
      input_overlap check BASEDIR HEADDIR OLDDIR CHANGES
+     input_overlap old-commit REPOSITORY BASE OUTPUT
 
    CHANGES is a file of the paths a pull request changes, one on each line (git diff --name-only
    --no-renames, so a rename is a removal and an addition). BASEDIR is a checkout of the default
@@ -13,16 +14,23 @@
    A file that is not in a directory reads as having no inputs. Each refusal is printed as a
    workflow ::error:: command naming the file and the input; the status is 1 when there is one.
 
-   It reads the files it is given, makes no network call, parses no YAML (it reads the
-   lines, inputs.bats) and no clock. *)
+   check reads the files it is given, makes no network call, parses no YAML (it reads the
+   lines, inputs.bats) and no clock.
+
+   old-commit (#1059) finds OLDDIR's commit: the newest commit of BASE's history (BASE a sha, in
+   REPOSITORY, owner/name) that is one relock cycle older than the wall clock, by GitHub's API (gh
+   on PATH, cycle.bats), and appends the line sha=<it> to the file OUTPUT (the step's
+   $GITHUB_OUTPUT), or sha= when there is none. Keyword: input-overlap cycle. *)
 
 #include "share/atspre_staload.hats"
 
 #use array as A
 #use builder as B
 #use env as E
+#use process as P
 #use result as R
 
+staload "cycle.sats"
 staload "inputs.sats"
 staload "overlap.sats"
 staload "support.sats"
@@ -167,7 +175,22 @@ end
 
 fn _usage (): int = let
   val () = prerrln! ("usage: input_overlap check BASEDIR HEADDIR OLDDIR CHANGES")
+  val () = prerrln! ("       input_overlap old-commit REPOSITORY BASE OUTPUT")
 in 2 end
+
+(* old-commit REPOSITORY BASE OUTPUT, at the wall clock's time *)
+fn _old_commit {l:agz}{n:pos | n <= 4096}{args_len:nat | args_len <= n}
+  (args: !$A.borrow(byte, l, n), args_len: int args_len): int = let
+  val @(repository_start, repository_stop) = _argument(args, args_len, 2)
+  val @(base_start, base_stop) = _argument(args, args_len, 3)
+  val @(output_start, output_stop) = _argument(args, args_len, 4)
+  val @(extra_start, _) = _argument(args, args_len, 5)
+in
+  if output_start >= args_len || extra_start < args_len then _usage()
+  else
+    old_commit_at("gh", args, repository_start, repository_stop, base_start, base_stop,
+      output_start, output_stop, $P.wall_now())
+end
 
 implement main0 () = let
   val buffer = $A.alloc<byte>(4096)
@@ -180,6 +203,7 @@ implement main0 () = let
   val status =
     (if command_start >= length then _usage()
      else if span_is(view, command_start, command_stop, "check") then _check(view, length)
+     else if span_is(view, command_start, command_stop, "old-commit") then _old_commit(view, length)
      else _usage()): int
   val () = $A.drop<byte>(frozen, view)
   val () = $A.free<byte>($A.thaw<byte>(frozen))

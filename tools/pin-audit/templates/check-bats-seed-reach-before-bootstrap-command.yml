@@ -98,6 +98,10 @@ jobs:
     needs: affected
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.affected.result != 'success' || needs.affected.outputs.inert != 'true') }}
     runs-on: ubuntu-24.04
+    # patsopt's C is kept between runs (bats#725, keyword: patsopt cache): bats's shared cache,
+    # which keys an entry by what patsopt read and judges a hit itself (.claude/rules/shared-cache.md)
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
 
@@ -141,6 +145,16 @@ jobs:
             unzip -o ~/repository/"$name"/"${name}_${version}.bats" -d "$dir"
           done
 
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself, so a stale restore is a miss and never a wrong answer. The
+      # action saves it after the last step, only when every step passed
+      - name: Patsopt's C of the earlier runs
+        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
+
       - name: bats check
         run: |
           export PATH=~/bats-bin:$PATH
@@ -183,6 +197,24 @@ jobs:
         working-directory: tests/proved-sha256
         run: dist/debug/proved_sha256 ${{ github.workspace }}/dist/debug/bats
 
+      # The dependency-tests test is written in bats (bats#726): built, then run on the compiler under test
+      - name: Build the dependency-tests test
+        working-directory: tests/dependency-tests
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test dependency-tests
+        working-directory: tests/dependency-tests
+        run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
+      # The seed-reach test is written in bats (bats#756): built, then run on the compiler under test
+      - name: Build the seed-reach test
+        working-directory: tests/seed-reach
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test seed-reach
+        working-directory: tests/seed-reach
+        run: dist/debug/seed_reach ${{ github.workspace }}/dist/debug/bats
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -224,6 +256,8 @@ jobs:
             tests/toml-fields/work
             tests/build-jobs/work
             tests/proved-sha256/work
+            tests/dependency-tests/work
+            tests/seed-reach/work
           include-hidden-files: true
           if-no-files-found: ignore
 

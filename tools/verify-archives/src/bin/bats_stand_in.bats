@@ -1,7 +1,7 @@
 (* bats_stand_in -- the `bats` of the verify-archives tests (bats-lang/
    repository-prototype#396; keyword: verify-archives tests).
 
-   scripts/verify-archives.sh runs `bats lock --repository DIR` and
+   verify_archives runs `bats lock --repository DIR` and
    `bats check --repository DIR` in the unpacked archive of a package. This
    stand-in answers `lock` with success. `check` fails (status 1, a line with
    "error" on standard output) when the current directory holds a file named

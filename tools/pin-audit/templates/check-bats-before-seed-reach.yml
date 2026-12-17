@@ -98,6 +98,10 @@ jobs:
     needs: affected
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.affected.result != 'success' || needs.affected.outputs.inert != 'true') }}
     runs-on: ubuntu-24.04
+    # patsopt's C is kept between runs (bats#725, keyword: patsopt cache): bats's shared cache,
+    # which keys an entry by what patsopt read and judges a hit itself (.claude/rules/shared-cache.md)
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
 
@@ -141,6 +145,16 @@ jobs:
             unzip -o ~/repository/"$name"/"${name}_${version}.bats" -d "$dir"
           done
 
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself, so a stale restore is a miss and never a wrong answer. The
+      # action saves it after the last step, only when every step passed
+      - name: Patsopt's C of the earlier runs
+        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
+
       - name: bats check
         run: |
           export PATH=~/bats-bin:$PATH
@@ -155,6 +169,16 @@ jobs:
         run: |
           export PATH=~/bats-bin:$PATH
           bats test --repository ~/repository
+
+      # The test driver of the tests written in bats (bats#760, keyword: test driver): locked, since an
+      # unlocked run fetches only the packages the driver uses and not theirs, then its own tests
+      - name: Lock the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats lock --repository ~/repository
+
+      - name: Test the test driver
+        working-directory: tests/driver
+        run: ~/bats-bin/bats test --repository ~/repository
 
       # The manifest test is written in bats (bats#446): built, then run on the compiler under test
       - name: Build the toml-fields test
@@ -195,10 +219,10 @@ jobs:
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen
+          dist/debug/bats _bootstrap ~/repository /tmp/regen
           if ! diff -r bootstrap/c /tmp/regen > /tmp/bootstrap.diff; then
             head -50 /tmp/bootstrap.diff
-            echo "::error::bootstrap/c is stale. Run: scripts/bootstrap-c.sh dist/debug/bats <repository> and commit bootstrap/c"
+            echo "::error::bootstrap/c is stale. Run: bats _bootstrap <repository> and commit bootstrap/c"
             exit 1
           fi
 
@@ -220,7 +244,7 @@ jobs:
           cp dist/debug/bats ~/stage2/bats
           rm -rf build dist
           ~/stage2/bats build --repository ~/repository
-          scripts/bootstrap-c.sh dist/debug/bats ~/repository /tmp/regen2
+          dist/debug/bats _bootstrap ~/repository /tmp/regen2
           diff -r bootstrap/c /tmp/regen2
 
       - name: Upload the temp directories of failed test scripts
@@ -424,6 +448,29 @@ jobs:
         run: |
           rm -f .github/workflows/planted-floating.yml
           test "${{ steps.floating.outcome }}" = failure
+
+      # A directory that is not a git checkout (a composite action's archive, bats#752,
+      # keyword: record-commit false) sets up with record-commit 'false', before any call
+      # sets BATS_COMMIT, and bats builds there with BATS_COMMIT unset
+      - name: Copy the project out of the checkout
+        run: cp -R tests/setup-action/archive-project "$RUNNER_TEMP/archive"
+
+      - name: Set up bats in a directory that is not a checkout
+        id: archive
+        uses: ./.github/actions/setup
+        with:
+          working-directory: ${{ runner.temp }}/archive
+          require-lock: 'false'
+          bats-version: ${{ steps.pins.outputs.head }}
+          repository-version: ${{ steps.pins.outputs.repository }}
+          record-commit: 'false'
+
+      - name: BATS_COMMIT is unset and the commit output is empty
+        run: test -z "${BATS_COMMIT+set}${{ steps.archive.outputs.commit }}"
+
+      - name: bats builds in the directory that is not a checkout
+        working-directory: ${{ runner.temp }}/archive
+        run: bats build --only debug --only native
 
       # the compiler built here is the commit under test: its bootstrap C
       - name: Set up bats
