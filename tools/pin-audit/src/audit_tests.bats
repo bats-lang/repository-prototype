@@ -1988,7 +1988,7 @@ fn test_quire_mutation_before_job_watch_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/mutation.yml: not canonical", "1 not canonical", "", "pass, equal") end
 
-(* Quire's mutation.yml with its matrix capped at 4 jobs at once (quire#1475, max-parallel) and the form before it, quire's main, kept beside it for one cycle by the overlap rule, both pass, each by its own template's name *)
+(* Quire's mutation.yml with its matrix capped at 4 jobs at once (quire#1475, max-parallel), quire's main (its comments stripped, passed by its allowlisted hash) plus the two cap lines, passes by its template's name, and the form before job watch passes beside it, each by its own template's name *)
 fn test_quire_mutation_max_parallel_both_forms_pass (): bool = let
   val dir = "build/pin-audit-tests/quire-mutation-max-parallel-forms"
   val () = _fresh(dir)
