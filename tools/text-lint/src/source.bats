@@ -371,56 +371,94 @@ fn _ended {len:nat}{at:nat | at <= len}{count,found_count:nat}{stop:nat | stop <
   : [after:nat] @(int stop, arms(len, after)) =
   @(stop, _moved(_with_arm(place, excluded, pending), constructors, found))
 
-(* The arms of the match whose arms start at i (after its "of"): where the match ends (the token
-   that ends it is not taken), and found with the arms of the match and of the matches in its
-   bodies. depth is the nesting below the match's level; ifs is how many ifs the body the scan is
-   in opened at the match's level; constructors says whether an arm so far has a constructor
-   pattern; pending holds the arms so far. *)
-fun _match_arms {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}{at:nat | at <= i}{depth:nat}
-  {count,found_count:nat} .<len - i>.
-  (text: !$A.borrow(byte, l, n), len: int len, i: int i, depth: int depth, excluded: bool,
-   ifs: int, place: arm_place(at), constructors: bool, pending: arms(len, count),
-   found: arms(len, found_count))
-  : [j:nat | i <= j; j <= len][after:nat] @(int j, arms(len, after)) = let
+(* The matches whose bodies the scan of _match_arms is in, the innermost first, each told by the
+   place of the arm its nested match is in, its depth, its ifs, whether an arm so far has a
+   constructor pattern, and its arms so far; count of them. at is where the innermost one's place
+   is (0 when there is none), and the place of each is at most that of the one inside it *)
+datavtype outer_matches(len:int, int, int) =
+  | Outer_matches_none(len, 0, 0)
+  | {count:nat}{at:nat}{inner_at:nat | inner_at <= at}{depth:nat}{pending_count:nat}
+    Outer_matches_more(len, at, count + 1) of (int depth, int, arm_place(at), bool,
+      arms(len, pending_count), outer_matches(len, inner_at, count))
+
+(* The token of text[i, len) for the scan of a match, depth below its level and ifs open in the
+   body at its level: one that ends the match (a token that ends a match, a then or an else that
+   no if of the body opened, a closer at its level, or the end of the text), a closer below its
+   level, or another token *)
+datavtype match_token(i:int, len:int, depth:int) =
+  | {start:nat | i <= start; start <= len} Match_ends(i, len, depth) of (int start)
+  | {start,stop:nat | i <= start; start < stop; stop < len; depth > 0}
+    Match_nests_out(i, len, depth) of (int start, int stop)
+  | {start,stop:nat | i <= start; start < stop; stop < len} Match_goes_on(i, len, depth) of (int start, int stop)
+
+fn _match_token {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}{depth:nat}
+  (text: !$A.borrow(byte, l, n), len: int len, i: int i, depth: int depth, ifs: int)
+  : match_token(i, len, depth) = let
   val @(start, stop) = next_token(text, len, i)
 in
-  if stop >= len then _ended(start, place, excluded, constructors, pending, found)
+  if stop >= len then Match_ends(start)
   else if depth = 0 && (_ends_match(text, start, stop)
     || (ifs <= 0 && (span_is(text, start, stop, "then") || span_is(text, start, stop, "else")))) then
-    _ended(start, place, excluded, constructors, pending, found)
-  else if depth = 0 && span_is(text, start, stop, "|") then
-    _match_arms(text, len, stop, 0, excluded, 0, _pattern_at(stop, stop),
-      constructors || is_constructor_pattern(text, len, stop), _with_arm(place, excluded, pending), found)
-  else if _opens(text, start, stop) then
-    _match_arms(text, len, stop, depth + 1, excluded, ifs, _advanced(place, stop), constructors, pending, found)
+    Match_ends(start)
+  else if depth = 0 && span_is(text, start, stop, "|") then Match_goes_on(start, stop)
+  else if _opens(text, start, stop) then Match_goes_on(start, stop)
   else if _closes(text, start, stop) then
-    (if depth = 0 then _ended(start, place, excluded, constructors, pending, found)
-     else _match_arms(text, len, stop, depth - 1, excluded, ifs, _advanced(place, stop), constructors,
-       pending, found))
-  else
-    (case+ place of
-     | ~In_pattern(pattern_start) =>
-       if depth = 0 && span_is(text, start, stop, "=>") then
-         _match_arms(text, len, stop, 0, excluded, 0, _body_at(pattern_start, start, stop, stop),
-           constructors, pending, found)
-       else _match_arms(text, len, stop, depth, excluded, ifs, _pattern_at(pattern_start, stop),
-         constructors, pending, found)
-     | ~In_body(pattern_start, pattern_stop, body_start, _) =>
-       if is_case(text, start, stop) then let
-         val arms_start = _of_stop(text, len, stop, 0)
-         val @(nested_stop, nested_found) =
-           _match_arms(text, len, arms_start, 0, excluded, 0, _pattern_at(arms_start, arms_start),
-             false, Arms_end(), found)
-       in
-         _match_arms(text, len, nested_stop, depth, excluded, ifs,
-           _body_at(pattern_start, pattern_stop, body_start, nested_stop), constructors, pending,
-           nested_found)
-       end
-       else
-         _match_arms(text, len, stop, depth, excluded,
-           (if depth = 0 then _ifs_after(text, start, stop, ifs) else ifs),
-           _body_at(pattern_start, pattern_stop, body_start, stop), constructors, pending, found))
+    (if depth = 0 then Match_ends(start) else Match_nests_out(start, stop))
+  else Match_goes_on(start, stop)
 end
+
+(* The arms of the match whose arms start at i (after its "of"), in the bodies of the matches
+   outer holds: where the outermost match ends (the token that ends it is not taken), and found
+   with the arms of the matches and of the matches in their bodies. depth is the nesting below the
+   match's level; ifs is how many ifs the body the scan is in opened at the match's level;
+   constructors says whether an arm so far has a constructor pattern; pending holds the arms so
+   far. A match in a body is held in outer and a tail call reads on, so the stack does not grow
+   with the nesting (keyword: text-lint tail calls, #1219) *)
+fun _match_arms {l:agz}{n:pos}{len:nat | len <= n}{i:nat | i <= len}{at:nat | at <= i}{depth:nat}
+  {count,found_count:nat}{outer_at:nat | outer_at <= at}{outer_count:nat} .<len - i, outer_count>.
+  (text: !$A.borrow(byte, l, n), len: int len, i: int i, depth: int depth, excluded: bool,
+   ifs: int, place: arm_place(at), constructors: bool, pending: arms(len, count),
+   found: arms(len, found_count), outer: outer_matches(len, outer_at, outer_count))
+  : [j:nat | i <= j; j <= len][after:nat] @(int j, arms(len, after)) =
+  case+ _match_token(text, len, i, depth, ifs) of
+  | ~Match_ends(start) =>
+    (case+ outer of
+     | ~Outer_matches_none() => _ended(start, place, excluded, constructors, pending, found)
+     | ~Outer_matches_more(outer_depth, outer_ifs, outer_place, outer_constructors, outer_pending, rest) =>
+       _match_arms(text, len, start, outer_depth, excluded, outer_ifs, _advanced(outer_place, start),
+         outer_constructors, outer_pending, _moved(_with_arm(place, excluded, pending), constructors, found),
+         rest))
+  | ~Match_nests_out(_, stop) =>
+    _match_arms(text, len, stop, depth - 1, excluded, ifs, _advanced(place, stop), constructors, pending, found,
+      outer)
+  | ~Match_goes_on(start, stop) =>
+    if depth = 0 && span_is(text, start, stop, "|") then
+      _match_arms(text, len, stop, 0, excluded, 0, _pattern_at(stop, stop),
+        constructors || is_constructor_pattern(text, len, stop), _with_arm(place, excluded, pending), found,
+        outer)
+    else if _opens(text, start, stop) then
+      _match_arms(text, len, stop, depth + 1, excluded, ifs, _advanced(place, stop), constructors, pending, found,
+        outer)
+    else
+      (case+ place of
+       | ~In_pattern(pattern_start) =>
+         if depth = 0 && span_is(text, start, stop, "=>") then
+           _match_arms(text, len, stop, 0, excluded, 0, _body_at(pattern_start, start, stop, stop),
+             constructors, pending, found, outer)
+         else _match_arms(text, len, stop, depth, excluded, ifs, _pattern_at(pattern_start, stop),
+           constructors, pending, found, outer)
+       | ~In_body(pattern_start, pattern_stop, body_start, _) =>
+         if is_case(text, start, stop) then let
+           val arms_start = _of_stop(text, len, stop, 0)
+         in
+           _match_arms(text, len, arms_start, 0, excluded, 0, _pattern_at(arms_start, arms_start), false,
+             Arms_end(), found, Outer_matches_more(depth, ifs, _body_at(pattern_start, pattern_stop, body_start,
+               stop), constructors, pending, outer))
+         end
+         else
+           _match_arms(text, len, stop, depth, excluded,
+             (if depth = 0 then _ifs_after(text, start, stop, ifs) else ifs),
+             _body_at(pattern_start, pattern_stop, body_start, stop), constructors, pending, found, outer))
 
 (* A name that starts a proof *)
 fn _is_proof_word {l:agz}{n:pos}{start,stop:nat | start <= stop; stop <= n}
@@ -442,7 +480,7 @@ in
     val arms_start = _of_stop(text, len, stop, 0)
     val @(match_stop, with_match) =
       _match_arms(text, len, arms_start, 0, proof || tests, 0, _pattern_at(arms_start, arms_start),
-        false, Arms_end(), found)
+        false, Arms_end(), found, Outer_matches_none())
   in _walk_arms(text, len, match_stop, depth, proof, tests, with_match) end
   else if _opens(text, start, stop) then _walk_arms(text, len, stop, depth + 1, proof, tests, found)
   else if _closes(text, start, stop) then

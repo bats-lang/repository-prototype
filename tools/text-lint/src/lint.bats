@@ -638,12 +638,14 @@ fn _judged_outside (fault: int, dollar: bool): bool =
    Evidence section, heading the line of that section's heading and blocks how many fenced blocks
    it has had so far): one for each fenced block of the Evidence that pitboss expand did not write,
    one for each Evidence section that ends with no fenced block, and one for each block elsewhere
-   that starts with "$ " or names pitboss-expand and is not one pitboss expand wrote *)
+   that starts with "$ " or names pitboss-expand and is not one pitboss expand wrote: found and
+   how many more. A tail call for each line, so the stack does not grow with the body (keyword:
+   text-lint tail calls, #1219) *)
 fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
   {start:nat | start <= limit} .<limit - start>.
   (bytes: !$A.borrow(byte, l, n), limit: int limit, start: int start, line: int,
-   evidence: bool, heading: int, blocks: int, out: !$B.sized_rope): int =
-  if start >= limit then _empty_evidence(out, evidence, heading, blocks)
+   evidence: bool, heading: int, blocks: int, out: !$B.sized_rope, found: int): int =
+  if start >= limit then found + _empty_evidence(out, evidence, heading, blocks)
   else let
     val raw = find_byte(bytes, limit, start, 10)
     val stop = _trim_cr(bytes, start, raw)
@@ -661,15 +663,15 @@ fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
       val here_heading = (if opens then line else heading): int
       val here_blocks = (if opens then 0 else blocks): int
     in
-      if raw >= limit then ended + _empty_evidence(out, here_evidence, here_heading, here_blocks)
-      else ended + _expand_findings(bytes, limit, raw + 1, line + 1, here_evidence, here_heading,
-        here_blocks, out)
+      if raw >= limit then found + ended + _empty_evidence(out, here_evidence, here_heading, here_blocks)
+      else _expand_findings(bytes, limit, raw + 1, line + 1, here_evidence, here_heading,
+        here_blocks, out, found + ended)
     end
     else if raw >= limit then let
       val fault = _block_fault(bytes, limit, start, stop, limit, limit)
       val judged = (if evidence then fault > 0 else _judged_outside(fault, false)): bool
       val () = if judged then _expand_finding(out, line, fault, evidence) else ()
-    in if judged then 1 else 0 end
+    in if judged then found + 1 else found end
     else let
       val close = _closing(bytes, limit, raw + 1, c, width)
       val fault = _block_fault(bytes, limit, start, stop, raw + 1, close)
@@ -679,9 +681,9 @@ fun _expand_findings {l:agz}{n:pos}{limit:nat | limit <= n; limit <= 524288}
       val here = (if judged then 1 else 0): int
       val close_raw = find_byte(bytes, limit, close, 10)
     in
-      if close_raw >= limit then here
-      else here + _expand_findings(bytes, limit, close_raw + 1,
-        line + _count_lf(bytes, close_raw + 1, start, 0), evidence, heading, blocks + 1, out)
+      if close_raw >= limit then found + here
+      else _expand_findings(bytes, limit, close_raw + 1,
+        line + _count_lf(bytes, close_raw + 1, start, 0), evidence, heading, blocks + 1, out, found + here)
     end
   end
 
@@ -846,7 +848,7 @@ fn _lint_clean {bl,rl,hl,pl:agz}{bn,rn,hn,pn:pos}{len:nat | len <= bn}{raw_len:n
     else if evidence = 1 then
     $B.sized_rope_bput(out, "PR body: no fenced block that starts with $ <command> and holds its raw output (evidence)\n")
     else ()
-  val expand_count = _expand_findings(raw, raw_len, 0, 1, false, 0, 0, out)
+  val expand_count = _expand_findings(raw, raw_len, 0, 1, false, 0, 0, out, 0)
   val phrase_count = _phrases(body, len, phrases, phrases_len, 0, 1, out)
 in
   let
