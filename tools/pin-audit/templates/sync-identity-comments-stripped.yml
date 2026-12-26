@@ -1,0 +1,26 @@
+name: sync identity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/sync-identity.yml, scripts/sync-clients.env, tools/sync-clients/**]
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the sync clients command
+        working-directory: tools/sync-clients
+        run: bats build
+
+      - name: Sync client IDs
+        run: tools/sync-clients/dist/debug/sync_clients --check >> "$GITHUB_STEP_SUMMARY"
