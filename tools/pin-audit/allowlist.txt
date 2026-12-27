@@ -13,17 +13,10 @@
 # that is listed and also equals a template fails too: drop its entry.
 #
 bats/.github/workflows/relock.yml 0a9694b116fb154564aa7a91c673a5d5b96e941f18413112210e152cf540e4f9 9b014601af94b87f7994cd3be7dbd7dd8c53727321bf4db9f7ee62c746f5bb5a # bats#499
-quire/.github/workflows/check.yml 5e648099d12c812a9e97b831cae7eba075a77de213826303837460f5d92f172d f46377c015f6c09e1ca1da65d2228460c4a5bdd8e1814059386e60def1c5fe4a # quire#728 and quire#1404
 quire/.github/workflows/guidelines-lint.yml 22ad848041069432ca079cc82d9a13ed52e53593a486a5cbb8d285385fd3ca0d # quire#728
-quire/.github/workflows/mutation.yml e38879babf8bd692da1615b5531de10af6a7adba6c737d9d388357fe37e9c3ec # quire#728
-quire/.github/workflows/plan-gate.yml 20a65aadad69c69cef9943a2123521f579a6b1aae780a82b8d323ade32d5a473 13d8ace7efb8b084afaeb243d802b4c90ec4284c4849e5efa286e7d85749c3ad # repository-prototype#742 and quire#1278
-quire/.github/workflows/relock.yml 586bc272af0196f340e55ee204a5409896889d58d133eb2934dac19003247983 5c474b7b28e7955712255ca9c664c0f9e04973252974a71864c901a19b2292dc # quire#728
-quire/.github/workflows/supersede.yml 3d51a75fea7e4bab3bf0c9c007171697d3480c157783dc49c0734b170e21238c 3a5f0f2c818970df0c5865dd09fc84d76341dc9fbccdb508600b4334459f5ee6 # quire#728
-quire/.github/workflows/sync-identity.yml fe1e005eb9e7fb56a78b1a210eecf4eb6440683944eaef3b94254bfd58fb05d5 f812770d4caf1a043644d1f0e413a16c480f07caac05316b3aa803534cebc1b0 # quire#728
 quire/.github/workflows/sync-providers.yml b3b257a65cac9bcfdb7db0f0c453f82f48bee26fd0be6a4aa4b88096d93eadb6 b7c72cf194f886512f3c94c06ea9db35878079d3a38aa7f26395202ea3edd9d2 # quire#815
-quire/.github/workflows/text-lint.yml e47993d42bf7139d2bac3487cca95eae073effd45b3c214382a85ffbf65b123b 22dcfa6cc63061f07d27fe764c43cc45a410e62c0326e190ada5072de2c6af2d # quire#728
 pwa/.github/workflows/android.yml 34f2840e921a9975e496809e927afbad0b7a30b8c63d9350776ab57b9ed83da8 fbaefc18fb6cb86feef4cf49711057d77740bf28d4d6a45af1085ad33e306a2a # pwa#319 and pwa#406
-pwa/.github/workflows/check.yml e951963f64809f8fa32c0e813faef34c6771e9b6d43bdccb51a4d2c31a6c4dc7 9036f3e67bbf4c63c02ac8c09bb82ba9ddb738bd75dee16c1c593a1919d247fd # pwa#144 and pwa#406
+pwa/.github/workflows/check.yml 9036f3e67bbf4c63c02ac8c09bb82ba9ddb738bd75dee16c1c593a1919d247fd ee407f04b7f71a22c8f0bf340b7f5e6570d8f3b946f6c39dbf6776fa1de26058 # pwa#144 and pwa#406
 pwa/.github/workflows/hunt-check.yml 1790bc38f99460206569c63bd3ac3e33586f3f9cb557df7d6ac4485a59111f5c # pwa#235
 pwa/.github/workflows/hunt.yml 3ce16cf4af595f34aedaaa0cb9c34d7e788f04bd6fea7bacf2ff60b0b5f1f6f5 # pwa#235
 pwa/.github/workflows/play-release.yml 2a7c0e7b83b4984c29d7943c568185572a452ed0f28fda5928fd6a8393d852a5 # pwa#406
@@ -31,7 +24,6 @@ pwa/.github/workflows/relock.yml c380b6903b256c52821b73d3683ea3ca4626ab0e655f762
 capacitor-plugins/.github/workflows/check.yml 531e86da0148f6913c091bc32aca7a4e30ef3a695e8ad8c2ea7865ca75eccd02 9cd6261e0cf8785646697756e0209b068cd85eec5c0cd3febc4e1c2631bf8410 # capacitor-plugins#47
 capacitor-plugins/.github/workflows/demo-apk.yml 6f8a09e4496d3aea999de3aeceb46b8ffea3d1701b53eed59a402624ff8edf0e b617f35bd1ca8ff4a327a1f65af2dd4ea8c265b200fc54e5cc88f1d22a988699 # capacitor-plugins#47
 repository-prototype/.github/workflows/package-check.yml 7f15297b2f7d992bcbfeb4d1758fe665da2540bd33d8919707f45af29a74519b # repository-prototype#397 and repository-prototype#1193
-repository-prototype/.github/workflows/publish.yml 20e386590ad1e88d0416166c59045d5724b2df30ef2b5529e87ff3e06d71ec01 b8aa6813332483d9f6f3cb59081e64fa3ef3e14dc0672714306e7ec47ed260eb # repository-prototype#397
 repository-prototype/.github/workflows/relock-pins-test.yml f7ec89db773b9dd800e5c23d36c95a914c35aabe7510032a78b6caabc5aeff00 # repository-prototype#397 and repository-prototype#1193
 repository-prototype/.github/workflows/input-overlap.yml 5eca92b3875edd5c7ea3cc810ae5c121fa5f37884c77295450245c495fe9fa4e # repository-prototype#544
 repository-prototype/.github/workflows/input-overlap-check.yml 3f8f157393d63a0660498cad4ec628b15ec589444de546bfeb982e0c7e0761e4 bf8bb39bd07782cc5f78e062675fbb0c56c77cc81e37608d6c2130c08b6ed4be # repository-prototype#544
@@ -52,3 +44,4 @@ relock-scratch/.github/workflows/scratch-1106-relock-red.yml 3ddca1f9f7b72610ecf
 relock-scratch/.github/workflows/scratch-1105-publish.yml c51acee1597e28196ed6cfea59f6c4ecdbc8677f381795d361190b0069abf657 53d09575466f49876ddbc5160f3bb482d789ddbf22decc0c8487e2e60286f61f # repository-prototype#1141 the fixture caller of publish.yml at the head of repository-prototype#1119 (#509 scratch run)
 relock-scratch/.github/workflows/scratch-1059-input-overlap.yml c5c5b9cad14f0915a28306c0b873884ca4602d0d71d500c2fd2fdccfbdbdf0c5 # repository-prototype#1154 the fixture caller of input-overlap-check.yml at the head of repository-prototype#1083 (#509 scratch run)
 relock-scratch/.github/workflows/scratch-351-relock.yml 8dc92749d0e47e86479284df472b8c77d49ce30ef5a62e85c23eb80fab22ca8c # pwa#351 the fixture caller of pwa#404 relock.yml (#509 scratch run)
+relock-scratch/.github/workflows/scratch-1475-mutation.yml 1b94aee27b5b648880d3bbfbeaca15212d9a39a5928f7d26dcb6fd4b9580748d # quire#1475 the fixture copy of quire#1475 mutation.yml's capped matrix strategy (#509 scratch run)
