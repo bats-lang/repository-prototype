@@ -3403,6 +3403,31 @@ in
   _changes(dir, ".github/workflows/check.yml\n.github/workflows/deploy.yml\n.github/workflows/mutation.yml\n.github/workflows/plan-gate.yml\n.github/workflows/relock.yml\n.github/workflows/supersede.yml\n.github/workflows/sync-identity.yml\n.github/workflows/text-lint.yml\n")
 end
 
+(* Quire's check-ready.yml, the plan gate in a workflow of its own (quire#1553), and check.yml without that job pass, and so does check.yml with it, quire's main, kept beside it for one cycle by the overlap rule, each by its own template's name *)
+fn test_quire_check_ready_own_workflow_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-own-workflow-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-check-ready-own-workflow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _fill(dir, "new-form", "check-ready.yml", "templates/check-ready-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-comments-stripped.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check-ready.yml: pass, equal to the template check-ready-quire.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-ready-own-workflow.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-comments-stripped.yml", "::error") end
+
+(* The nearest refused inputs for the two new forms: one byte changed inside each file is not canonical *)
+fn test_quire_check_ready_own_workflow_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-ready-own-workflow-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-check-ready-own-workflow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _fill(dir, "changed", "check-ready.yml", "templates/check-ready-quire.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "::error title=pin audit::changed: .github/workflows/check-ready.yml: not canonical", "2 not canonical", "pass, equal") end
+
 (* A relock of quire that moves only pins passes with no allowlist line (repository-prototype#1243): quire main's files with every pin
    at another commit pass, each by a template and none by a hash *)
 fn test_check_quire_main_with_moved_pins_passes (): bool = let

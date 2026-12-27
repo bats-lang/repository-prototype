@@ -1,0 +1,48 @@
+# The plan gate (quire#1232) in a workflow of its own: a draft's run skips its one job, so the whole suite, and a
+# dispatched run of check.yml has no skipped check-ready beside jobs that ran (quire#1553, keyword: plan gate).
+name: check-ready
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+concurrency:
+  group: check-ready-${{ github.event_name }}-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check-ready:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
+
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+
+      - name: Build the job clock command
+        working-directory: tools/job-clock
+        run: bats build
+
+      - name: The pull request is past pitboss's plan check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@@@COMMIT@@" pitboss check-ready bats-lang/quire "$PULL"
+
+      - name: How long the job took
+        if: always()
+        run: tools/job-clock/dist/debug/job_clock "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/job-clock-now"
