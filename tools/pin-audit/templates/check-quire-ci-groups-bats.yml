@@ -867,7 +867,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
-        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@7aee0c0cbb6c5cc58415f41344b8d49586625a4d" pitboss check-ready bats-lang/quire "$PULL"
+        run: pipx run --spec "git+https://github.com/dev-skill-up/pitboss@@@COMMIT@@" pitboss check-ready bats-lang/quire "$PULL"
 
       - name: How long the job took
         if: always()
@@ -901,7 +901,7 @@ jobs:
       # quire#623; replaces sync-identity.yml's own steps). pwa-ref is the
       # pin above (a reusable workflow cannot read the commit it was called
       # at; the relock moves it with the pin, #821); the SHA-1 is the committed one (scripts/sync-clients.env)
-      pwa-ref: a6cfef20d6513c0d5d86c8e99637fa8437a24bb5
+      pwa-ref: @@COMMIT@@
       play-signing-sha1: ${{ needs.build.outputs.play_signing_sha1 }}
       require-signed: true
       publish: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -941,7 +941,7 @@ jobs:
       contents: read
       id-token: write
     with:
-      pwa-ref: a6cfef20d6513c0d5d86c8e99637fa8437a24bb5
+      pwa-ref: @@COMMIT@@
       package: dev.middlefield.quire
       workload-identity-provider: projects/162611675413/locations/global/workloadIdentityPools/github/providers/quire
       service-account: quire-play-release@spring-duality-395520.iam.gserviceaccount.com
