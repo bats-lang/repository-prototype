@@ -1,0 +1,23 @@
+# The action-repositories scan (repository-prototype#1156): only a step's or a
+# job's own `uses:` key names an action; the `uses:` in the run script, the
+# comment and the string below name none.
+# uses: c/comment@1111111111111111111111111111111111111111
+name: scratch scan
+on:
+  workflow_dispatch:
+jobs:
+  call:
+    uses: someone/called/.github/workflows/w.yml@2222222222222222222222222222222222222222 # v1.0.0
+  own:
+    uses: bats-lang/bats/.github/workflows/w.yml@3333333333333333333333333333333333333333 # bats main 3333333
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      TEXT: 'uses: e/env@4444444444444444444444444444444444444444'
+    steps:
+      - uses: actions/checkout@1e31de5234b9f8995739874a8ce0492dc87873e2 # v4.0.0
+      -   uses: indented/action@5555555555555555555555555555555555555555 # v2.0.0
+      - name: a script that writes a caller
+        run: |
+          printf '    uses: o/r/.github/workflows/w.yml@%s\n' 6666666666666666666666666666666666666666
+          echo "- uses: q/s@7777777777777777777777777777777777777777"

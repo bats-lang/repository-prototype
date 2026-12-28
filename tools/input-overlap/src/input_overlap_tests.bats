@@ -1,12 +1,18 @@
 (* input_overlap_tests -- the tests of input-overlap (bats-lang/repository-prototype#544), run by
    `bats test` in tools/input-overlap. Each case gives the text of a file in the base, the head and the
-   old checkout and the number of inputs removed wrongly. Keyword: input-overlap tests. *)
+   old checkout and the number of inputs removed wrongly. Keyword: input-overlap tests.
+
+   The cases of old-commit (#1059, keyword: input-overlap cycle tests) run the package's own
+   gh_stand_in (dist/debug/gh_stand_in, so after `bats build`, as tools-test.yml runs them) in gh's
+   place, at a fixed time, and judge the status and the file written. *)
 
 #include "share/atspre_staload.hats"
 
 #use array as A
 #use builder as B
+#use process as P
 
+staload "cycle.sats"
 staload "inputs.sats"
 staload "overlap.sats"
 staload "support.sats"
@@ -59,6 +65,94 @@ fn _kind_is_workflow {path_len:nat | path_len < 4096} (path: string path_len): b
 in answer end
 
 fn _action_both (): string 161 = "name: setup\ninputs:\n  node-version:\n    description: The Node version\n    required: false\n  other:\n    description: Another\nruns:\n  using: composite\n  steps: []\n"
+
+(* put_cycle_before of now appends text when appended is true, and nothing (text "") when false *)
+fn _cycle_is {text_len:nat | text_len <= 20} (now: llint, appended: bool, text: string text_len): bool = let
+  var out : $B.builder(0) = $B.create()
+  val did = put_cycle_before(now, out)
+  val @(array, used) = $B.to_arr(out)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val same = span_is(view, 0, used, text)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  same && (if appended then did else not(did))
+end
+
+(* The file old-commit writes in the tests *)
+fn _output_path (): @([l:agz] $A.arr(byte, l, $B.BUILDER_CAP), [k:nat | k < 4096] int k) = let
+  var path : $B.builder(0) = $B.create()
+  val () = $B.bput(path, "build/old-commit-output.txt")
+  val @(array, used) = $B.to_arr(path)
+in @(array, used) end
+
+fun _copy_from {l,m:agz}{n:pos}{used:nat | used <= n; used <= 4096}{i:nat | i <= used} .<used - i>.
+  (from: !$A.borrow(byte, l, n), used: int used, into: !$A.arr(byte, m, 4096), i: int i): void =
+  if i >= used then ()
+  else let
+    val () = $A.set<byte>(into, i, $A.read<byte>(from, i))
+  in _copy_from(from, used, into, i + 1) end
+
+(* old_commit_at for bats-lang/example and the base, with the stand-in gh, at the clock's reading,
+   into an empty file: whether its status is want and the file then holds text. A failing case
+   prints what it saw. *)
+fn _old_commit_read {base_len,text_len:nat | base_len <= 40; text_len < 100}
+  (base: string base_len, reading: $P.wall_reading, want: int, text: string text_len): bool = let
+  val base_length = g1u2i(string1_length(base))
+  var arguments : $B.builder(0) = $B.create()
+  val () = $B.bput(arguments, "bats-lang/example")
+  val () = $B.put_byte(arguments, 0)
+  val () = $B.bput(arguments, base)
+  val () = $B.put_byte(arguments, 0)
+  val () = $B.bput(arguments, "build/old-commit-output.txt")
+  val @(built, used) = $B.to_arr(arguments)
+  val @(built_frozen, built_view) = $A.freeze<byte>(built)
+  val copy = $A.alloc<byte>(4096)
+  val () = _copy_from(built_view, used, copy, 0)
+  val () = $A.drop<byte>(built_frozen, built_view)
+  val () = $A.free<byte>($A.thaw<byte>(built_frozen))
+  val @(frozen, view) = $A.freeze<byte>(copy)
+  val @(path_array, path_len) = _output_path()
+  val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
+  val emptied = write_rope_new_file(path_view, path_len, $B.sized_rope_create())
+  val status = old_commit_at("dist/debug/gh_stand_in", view, 0, 17, 18, 18 + base_length,
+    19 + base_length, used, reading)
+  var written : $B.builder(0) = $B.create()
+  val @(ended, _) = read_file(path_view, path_len, written)
+  val @(written_array, written_len) = $B.to_arr(written)
+  val @(written_frozen, written_view) = $A.freeze<byte>(written_array)
+  val whole = (case+ ended of | Read_whole() => true | Read_too_long() => false | Read_failed() => false): bool
+  val good = emptied && whole && status = want && span_is(written_view, 0, written_len, text)
+  val () =
+    if good then ()
+    else let
+      val () = println! ("FAIL old-commit of ", base, ": status ", status, " (wanted ", want,
+        "), emptied first: ", emptied, ", read whole: ", whole, ", the file holds:")
+      val () = print_range(written_view, 0, written_len)
+    in println! ("(wanted: ", text, ")") end
+  val () = $A.drop<byte>(written_frozen, written_view)
+  val () = $A.free<byte>($A.thaw<byte>(written_frozen))
+  val () = $A.drop<byte>(path_frozen, path_view)
+  val () = $A.free<byte>($A.thaw<byte>(path_frozen))
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in good end
+
+(* _old_commit_read at 2026-12-10T10:00:00Z *)
+fn _old_commit_is {base_len,text_len:nat | base_len <= 40; text_len < 100}
+  (base: string base_len, want: int, text: string text_len): bool =
+  _old_commit_read(base, $P.wall_at(1796896800LL, 0), want, text)
+
+(* The words put_old_commit_failure gives the failure are text *)
+fn _failure_says {text_len:nat | text_len <= 160} (failure: old_commit_failure, text: string text_len): bool = let
+  var out : $B.builder(0) = $B.create()
+  val () = put_old_commit_failure(failure, out)
+  val @(array, used) = $B.to_arr(out)
+  val @(frozen, view) = $A.freeze<byte>(array)
+  val same = span_is(view, 0, used, text)
+  val () = $A.drop<byte>(frozen, view)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in same end
 
 $UNITTEST.run begin
 
@@ -132,5 +226,48 @@ fn test_forms_of_keys (): bool =
     "on:\n  workflow_call:\n    inputs:\n      single:\n        type: string\n", "", 1)
   && _removed_is(Action_file(), "inputs:\n  a-b_c:\n    description: x\n  d.e:\n    description: y\n",
        "inputs:\n  a-b_c:\n    description: x\n  d.e:\n    description: y\n", "", 0)
+
+(* the time one relock cycle before now, as gh's until= takes it: the leap days of 2000 and 2024,
+   the last second of a year, a time past 2038 (more seconds than an int holds) and the last
+   second of 9999; before 1970 and from 10000 on nothing *)
+fn test_cycle_before (): bool =
+  _cycle_is(86400LL, true, "1970-01-01T00:00:00Z")
+  && _cycle_is(951868800LL, true, "2000-02-29T00:00:00Z")
+  && _cycle_is(1709296496LL, true, "2024-02-29T12:34:56Z")
+  && _cycle_is(1796896800LL, true, "2026-12-09T10:00:00Z")
+  && _cycle_is(1798847999LL, true, "2026-12-31T23:59:59Z")
+  && _cycle_is(4102531200LL, true, "2100-01-01T00:00:00Z")
+  && _cycle_is(253402387199LL, true, "9999-12-31T23:59:59Z")
+  && _cycle_is(253402387200LL, false, "")
+  && _cycle_is(86399LL, false, "")
+
+(* a commit found one cycle before: its sha is the output *)
+fn test_old_commit_found (): bool =
+  _old_commit_is("1111111111111111111111111111111111111111", 0, "sha=0123456789abcdef0123456789abcdef01234567\n")
+
+(* none, the base's history younger than a cycle: the output is empty *)
+fn test_old_commit_none (): bool =
+  _old_commit_is("2222222222222222222222222222222222222222", 0, "sha=\n")
+
+(* refused, nothing written: an answer that is no sha, a gh that failed (the stand-in refuses a
+   base it does not know), a base that is no sha (gh is not run), a clock that failed and one
+   that answered nanoseconds outside a second; and the words of each failure *)
+fn test_old_commit_refused (): bool =
+  _old_commit_is("3333333333333333333333333333333333333333", 1, "")
+  && _old_commit_is("4444444444444444444444444444444444444444", 1, "")
+  && _old_commit_is("111111111111111111111111111111111111111", 1, "")
+  && _old_commit_read("1111111111111111111111111111111111111111", $P.wall_failed(5), 1, "")
+  && _old_commit_read("1111111111111111111111111111111111111111", $P.wall_unexpected(1796896800LL, 1000000000LL), 1, "")
+  && _failure_says(Old_commit_bad_arguments(),
+       "input-overlap: old-commit takes a repository (owner/name) and the base's sha of 40 hex digits")
+  && _failure_says(Old_commit_time_out_of_range(),
+       "input-overlap: the wall clock reads a time whose cycle before is not between 1970 and 9999")
+  && _failure_says(Old_commit_run_failed(), "input-overlap: gh did not answer")
+  && _failure_says(Old_commit_answer_too_long(), "input-overlap: gh answered more than the check reads")
+  && _failure_says(Old_commit_not_one_sha(), "input-overlap: gh answered what is not one sha or nothing:")
+  && _failure_says(Old_commit_not_written(), "input-overlap: the output file could not be written")
+  && _failure_says(Old_commit_clock_failed(5), "input-overlap: the wall clock could not be read, errno 5")
+  && _failure_says(Old_commit_clock_unexpected(),
+       "input-overlap: the wall clock answered nanoseconds outside a second")
 
 end

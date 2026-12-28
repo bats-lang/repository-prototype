@@ -20,7 +20,9 @@
    constructors, outside a _tests.bats module, a test block and a proof, is changed, and the
    package's steps are run again in its directory with the repository given: bats check, bats
    build (a package with a src/bin/: bats build refuses a library, whose C bats test builds),
-   bats test (first with --filter, below), then tests/static/run.sh and tests/dynamic/run.sh when they are there. The change
+   bats test (first with --filter, below), then tests/static/run.sh (or bats fixtures tests/static
+   when tests/static has no run.sh, as package-check.yml, #1042) and tests/dynamic/run.sh when they
+   are there. The change
    is the arm's words (the first letter of each string literal of its body in the other case)
    when it has a string, else a stop (exit 97 before its body). A change that fails at check or
    build never built; one that fails a later step is caught; one that passes them all is a
@@ -186,6 +188,13 @@ end
   | Words_mutant
   | Stop_mutant
 
+(* A command of a package's tests, which a finding of tests that fail with no change names *)
+#pub datatype tests_command =
+  | Tests_unit
+  | Tests_static_script
+  | Tests_static_fixtures
+  | Tests_dynamic_script
+
 (* A finding of a check: at a line of the file it is about, or about the file or the package *)
 #pub datavtype finding =
   | Default_arm of (int)
@@ -197,7 +206,7 @@ end
   | Mutant_timed_out of (int, mutant_kind, int, int)
   | Package_timed_out of (int, int)
   | Package_not_built of ()
-  | Package_tests_fail of ()
+  | Package_tests_fail of (tests_command)
   | File_too_long of ()
   | File_not_read of ()
   | Directory_not_listed of ()
@@ -214,6 +223,7 @@ implement put_step_name (out, step) =
   else if step = 2 then $B.sized_rope_bput(out, "bats test --filter")
   else if step = 3 then $B.sized_rope_bput(out, "bats test")
   else if step = 4 then $B.sized_rope_bput(out, "tests/static/run.sh")
+  else if step = 5 then $B.sized_rope_bput(out, "bats fixtures tests/static")
   else $B.sized_rope_bput(out, "tests/dynamic/run.sh")
 
 (* ":<line>: " *)
@@ -229,6 +239,16 @@ implement put_mutant_kind (out, kind) =
   case+ kind of
   | Words_mutant() => $B.sized_rope_bput(out, "its words changed (a letter of each string in the other case)")
   | Stop_mutant() => $B.sized_rope_bput(out, "replaced by a stop (exit 97)")
+
+(* The command, as the package's directory runs it *)
+#pub fn put_tests_command (out: !$B.sized_rope, command: tests_command): void
+
+implement put_tests_command (out, command) =
+  case+ command of
+  | Tests_unit() => $B.sized_rope_bput(out, "bats test")
+  | Tests_static_script() => $B.sized_rope_bput(out, "tests/static/run.sh")
+  | Tests_static_fixtures() => $B.sized_rope_bput(out, "bats fixtures tests/static")
+  | Tests_dynamic_script() => $B.sized_rope_bput(out, "tests/dynamic/run.sh")
 
 (* The line of a finding about the file or directory place[start, stop), appended to out: the
    place, the line when there is one, what, the step to take, and a newline; the finding is
@@ -283,8 +303,10 @@ implement put_finding (out, place, start, stop, finding) = let
        in $B.sized_rope_bput(out, " seconds, so it was stopped: run it in the package and fix what makes it wait") end
      | ~Package_not_built() =>
        $B.sized_rope_bput(out, ": the package does not build with no change: run bats check and bats build in it and fix what they say")
-     | ~Package_tests_fail() =>
-       $B.sized_rope_bput(out, ": the package's tests fail with no change: run its tests (bats test, tests/static/run.sh, tests/dynamic/run.sh) and fix them first")
+     | ~Package_tests_fail(command) => let
+         val () = $B.sized_rope_bput(out, ": the package's tests fail with no change: ")
+         val () = put_tests_command(out, command)
+       in $B.sized_rope_bput(out, " fails in it: run it there and fix what it says first") end
      | ~File_too_long() =>
        $B.sized_rope_bput(out, ": the file is longer than text-lint reads (524288 bytes): split it into modules")
      | ~File_not_read() =>
@@ -351,22 +373,23 @@ end
 
 (* The matches of constructors that the hunks of diff[section_start, section_stop) add to, in
    text[i, len): a default arm or a case or case- that opens one, a finding each about the path
-   diff[path_start, path_stop), appended to out: how many *)
+   diff[path_start, path_stop), appended to out: found and how many more. A tail call for each
+   token, so the stack does not grow with the file (keyword: text-lint tail calls, #1213) *)
 fun _matches {dl,tl:agz}{dn,tn:pos}{section_stop:nat | section_stop <= dn}
   {section_start:nat | section_start <= section_stop}
   {path_start,path_stop:nat | path_start <= path_stop; path_stop <= dn}{len:nat | len <= tn}
   {i:nat | i <= len} .<len - i>.
   (diff: !$A.borrow(byte, dl, dn), section_start: int section_start, section_stop: int section_stop,
    path_start: int path_start, path_stop: int path_stop, text: !$A.borrow(byte, tl, tn), len: int len,
-   i: int i, out: !$B.sized_rope): int = let
+   i: int i, out: !$B.sized_rope, found: int): int = let
   val @(start, stop) = next_token(text, len, i)
 in
-  if stop >= len then 0
+  if stop >= len then found
   else let
     val default_arm = span_is(text, start, stop, "|") && _is_default_arm(text, len, stop)
     val plain_case = span_is(text, start, stop, "case") || span_is(text, start, stop, "case-")
-    val line = line_of(text, start)
-    val found =
+    val line = (if default_arm || plain_case then line_of(text, start) else 0): int
+    val here =
       (if ~(default_arm || plain_case) then 0
        else if ~_lines_added(diff, section_stop, section_start, line, line) then 0
        else if plain_case then
@@ -388,7 +411,7 @@ in
            else 0
          end
        end): int
-  in found + _matches(diff, section_start, section_stop, path_start, path_stop, text, len, stop, out) end
+  in _matches(diff, section_start, section_stop, path_start, path_stop, text, len, stop, out, found + here) end
 end
 
 (* ============================================================
@@ -416,7 +439,8 @@ fun _free_definitions {len:nat}{count:nat} .<count>. (found: definitions(len, co
 
 (* The definitions of other[0, other_len) (the file at other_path[0, other_path_len)) that are
    copies of text[start, stop), the one at start itself aside when same_file: a finding each about
-   the path diff[path_start, path_stop), appended to out: how many *)
+   the path diff[path_start, path_stop), appended to out: found and how many more. A tail call for
+   each definition, the list read without unfolding it (keyword: text-lint tail calls, #1213) *)
 fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn}{start,stop:nat | start <= stop; stop <= tn}{other_len:nat | other_len <= on}
   {other_path_len:nat | other_path_len <= pn; other_path_len <= $B.BUILDER_CAP}{count:nat} .<count>.
@@ -424,13 +448,13 @@ fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
    text: !$A.borrow(byte, tl, tn), start: int start, stop: int stop,
    other: !$A.borrow(byte, ol, on), other_definitions: !definitions(other_len, count),
    other_path: !$A.borrow(byte, pl, pn), other_path_len: int other_path_len, same_file: bool,
-   out: !$B.sized_rope): int =
+   out: !$B.sized_rope, found: int): int =
   case+ other_definitions of
-  | Definitions_end() => 0
-  | @Definitions_more(other_start, other_stop, rest) => let
+  | Definitions_end() => found
+  | Definitions_more(other_start, other_stop, rest) => let
       val copied = ~(same_file && other_start = start)
         && same_tokens(text, start, stop, other, other_start, other_stop)
-      val found =
+      val here =
         (if copied then let
            var other_name : $B.builder(0) = $B.create()
            val () = put_range(other_path, 0, other_path_len, other_name)
@@ -439,12 +463,13 @@ fun _copies_of {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
              Copied_definition(line_of(text, start), name_array, name_len, line_of(other, other_start)))
          in 1 end
          else 0): int
-      val more = _copies_of(diff, path_start, path_stop, text, start, stop, other, rest, other_path,
-        other_path_len, same_file, out)
-      prval () = fold@(other_definitions)
-    in found + more end
+    in
+      _copies_of(diff, path_start, path_stop, text, start, stop, other, rest, other_path,
+        other_path_len, same_file, out, found + here)
+    end
 
-(* The copies of each changed definition of text among the definitions of other *)
+(* The copies of each changed definition of text among the definitions of other: found and how
+   many more (keyword: text-lint tail calls, #1213) *)
 fun _copies_in {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn}{len:nat | len <= tn}{other_len:nat | other_len <= on}
   {other_path_len:nat | other_path_len <= pn; other_path_len <= $B.BUILDER_CAP}{count,other_count:nat}
@@ -453,16 +478,13 @@ fun _copies_in {dl,tl,ol,pl:agz}{dn,tn,on,pn:pos}{path_start,path_stop:nat | pat
    text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
    other: !$A.borrow(byte, ol, on), other_definitions: !definitions(other_len, other_count),
    other_path: !$A.borrow(byte, pl, pn), other_path_len: int other_path_len, same_file: bool,
-   out: !$B.sized_rope): int =
+   out: !$B.sized_rope, found: int): int =
   case+ changed of
-  | Definitions_end() => 0
-  | @Definitions_more(start, stop, rest) => let
-      val found = _copies_of(diff, path_start, path_stop, text, start, stop, other, other_definitions,
-        other_path, other_path_len, same_file, out)
-      val more = _copies_in(diff, path_start, path_stop, text, rest, other, other_definitions,
-        other_path, other_path_len, same_file, out)
-      prval () = fold@(changed)
-    in found + more end
+  | Definitions_end() => found
+  | Definitions_more(start, stop, rest) =>
+    _copies_in(diff, path_start, path_stop, text, rest, other, other_definitions, other_path, other_path_len,
+      same_file, out, _copies_of(diff, path_start, path_stop, text, start, stop, other, other_definitions,
+        other_path, other_path_len, same_file, out, found))
 
 (* The copies of the changed definitions of text (the file at diff[path_start, path_stop)) in the
    file at the path other_path[0, other_path_len) *)
@@ -478,7 +500,7 @@ fn _copies_in_file {dl,tl,pl:agz}{dn,tn,pn:pos}{path_start,path_stop:nat | path_
     (if whole then let
        val other_definitions = definitions_of(other_view, other_len)
        val copies = _copies_in(diff, path_start, path_stop, text, changed, other_view, other_definitions,
-         other_path, other_path_len, spans_equal(diff, path_start, path_stop, other_path, 0, other_path_len), out)
+         other_path, other_path_len, spans_equal(diff, path_start, path_stop, other_path, 0, other_path_len), out, 0)
        val () = _free_definitions(other_definitions)
      in copies end
      else unread): int
@@ -487,7 +509,7 @@ fn _copies_in_file {dl,tl,pl:agz}{dn,tn,pn:pos}{path_start,path_stop:nat | path_
 in found end
 
 (* The copies in each .bats file of the directory directory[0, directory_len) but a test module:
-   entries i and after *)
+   entries i and after, found and how many more (keyword: text-lint tail calls, #1213) *)
 fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | path_start <= path_stop;
   path_stop <= dn; path_stop - path_start <= 4096}{len:nat | len <= tn}
   {directory_len:nat | directory_len <= yn; directory_len <= 8192}{count:nat}{entry_count:nat}
@@ -495,8 +517,9 @@ fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | p
   (diff: !$A.borrow(byte, dl, dn), path_start: int path_start, path_stop: int path_stop,
    text: !$A.borrow(byte, tl, tn), changed: !definitions(len, count),
    directory: !$A.borrow(byte, yl, yn), directory_len: int directory_len,
-   entries: !$F.entries(entry_count), entry_count: int entry_count, i: int i, out: !$B.sized_rope): int =
-  if i >= entry_count then 0
+   entries: !$F.entries(entry_count), entry_count: int entry_count, i: int i, out: !$B.sized_rope,
+   found: int): int =
+  if i >= entry_count then found
   else let
     val name = $A.alloc<byte>(1024)
     val name_len = $F.entries_name(entries, i, name, 1024)
@@ -510,13 +533,13 @@ fun _copies_in_entries {dl,tl,yl:agz}{dn,tn,yn:pos}{path_start,path_stop:nat | p
     val () = $A.free<byte>($A.thaw<byte>(name_frozen))
     val @(other_array, other_len) = $B.to_arr(other)
     val @(other_frozen, other_view) = $A.freeze<byte>(other_array)
-    val found =
+    val here =
       (if checked then _copies_in_file(diff, path_start, path_stop, text, changed, other_view, other_len, out)
        else 0): int
     val () = $A.drop<byte>(other_frozen, other_view)
     val () = $A.free<byte>($A.thaw<byte>(other_frozen))
-  in found + _copies_in_entries(diff, path_start, path_stop, text, changed, directory, directory_len,
-    entries, entry_count, i + 1, out) end
+  in _copies_in_entries(diff, path_start, path_stop, text, changed, directory, directory_len,
+    entries, entry_count, i + 1, out, found + here) end
 
 (* The copies in the directory below (src or src/bin) of the package of the file at
    diff[path_start, path_stop), whose src/ starts at source, named as that path names it (so the
@@ -539,7 +562,7 @@ fn _copies_in_directory {dl,tl:agz}{dn,tn:pos}{path_start,path_stop:nat | path_s
        (case+ list_directory(directory_view, directory_len) of
         | ~$R.ok(entries) => let
             val copies = _copies_in_entries(diff, path_start, path_stop, text, changed, directory_view,
-              directory_len, entries, $F.entries_count(entries), 0, out)
+              directory_len, entries, $F.entries_count(entries), 0, out, 0)
             val () = $F.entries_free(entries)
           in copies end
         | ~$R.err(_) => let
@@ -700,6 +723,16 @@ fn _in_package {kl:agz}{kn:pos}{package_len:nat | package_len <= kn; package_len
   val () = $A.barr_free($A.barr_thaw(frozen))
 in verdict_of(answer) end
 
+(* bats with the words and --repository repository[start, stop), in the package's directory *)
+fn _bats_with {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
+  {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
+  (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int, words: $L.listv($P.arg_entry),
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop): verdict =
+  _in_package(package, package_len, seconds, "bats",
+    $L.append<$P.arg_entry>(words,
+      $L.list_vt_cons(text_argument("--repository"),
+      $L.list_vt_cons(range_argument("", repository, start, stop), $L.list_vt_nil()))))
+
 (* bats with the command and --repository repository[start, stop), in the package's directory *)
 fn _bats {kl,rl:agz}{kn,rn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}{command_len:nat | command_len <= 4096}
@@ -741,8 +774,11 @@ fn _bats_filtered {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= 
    build refuses a library, whose C bats test builds), 2 bats test --filter with the name of the
    definition the change is in (text[name_start, name_stop), when it is not empty: the tests whose
    names hold it, which pass when they select nothing), 3 bats test (all the tests), 4
-   tests/static/run.sh, 5 tests/dynamic/run.sh (each when it is there). A step runs when the one before
-   passed, so a failure of step 2 is the catch and the run of all the tests does not follow it. *)
+   tests/static/run.sh (when it is there), 5 bats fixtures tests/static (when tests/static is there
+   and has no run.sh: the two forms of package-check.yml's Static tests steps, #523, so a library on
+   either is judged by its static tests, #1042), 6 tests/dynamic/run.sh (when it is there). A step
+   runs when the one before passed, so a failure of step 2 is the catch and the run of all the tests
+   does not follow it. *)
 fn _step {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
@@ -759,19 +795,33 @@ fn _step {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; packa
   else if step = 3 then _bats(package, package_len, seconds, "test", repository, start, stop)
   else if step = 4 then
     _script(package, package_len, seconds, "tests/static/run.sh", "/tests/static/run.sh", repository, start, stop)
+  else if step = 5 then
+    (if _is_there(package, package_len, "/tests/static")
+        && ~_is_there(package, package_len, "/tests/static/run.sh") then
+       _bats_with(package, package_len, seconds,
+         $L.list_vt_cons(text_argument("fixtures"), $L.list_vt_cons(text_argument("tests/static"), $L.list_vt_nil())),
+         repository, start, stop)
+     else Passed())
   else _script(package, package_len, seconds, "tests/dynamic/run.sh", "/tests/dynamic/run.sh", repository, start, stop)
 
-(* The package's steps from step to 5, each run when the one before passed: the verdict, and the
+(* The command of step step (2 to 6) of _step, which a baseline that fails there names *)
+fn _tests_command (step: int): tests_command =
+  if step <= 3 then Tests_unit()
+  else if step = 4 then Tests_static_script()
+  else if step = 5 then Tests_static_fixtures()
+  else Tests_dynamic_script()
+
+(* The package's steps from step to 6, each run when the one before passed: the verdict, and the
    step it is about (the first that did not pass) *)
 fun _steps {kl,rl,tl:agz}{kn,rn,tn:pos}{package_len:nat | package_len <= kn; package_len <= 4096}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096}
   {name_start,name_stop:nat | name_start <= name_stop; name_stop <= tn; name_stop - name_start <= 4096}
-  {step:nat | step <= 6} .<6 - step>.
+  {step:nat | step <= 7} .<7 - step>.
   (package: !$A.borrow(byte, kl, kn), package_len: int package_len, seconds: int,
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop,
    text: !$A.borrow(byte, tl, tn), name_start: int name_start, name_stop: int name_stop, step: int step)
   : @(verdict, int) =
-  if step >= 6 then @(Passed(), step)
+  if step >= 7 then @(Passed(), step)
   else
     (case+ _step(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step) of
      | Passed() => _steps(package, package_len, seconds, repository, start, stop, text, name_start, name_stop, step + 1)
@@ -806,7 +856,7 @@ in
   | Failed() =>
     if baseline then let
       val () = put_finding(out, package, 0, package_len,
-        (if step <= 1 then Package_not_built() else Package_tests_fail()): finding)
+        (if step <= 1 then Package_not_built() else Package_tests_fail(_tests_command(step))): finding)
     in @(1, false, true) end
     else if step <= 1 then let
       val () = put_finding(out, diff, path_start, path_stop, Mutant_never_built(line, kind))
@@ -935,7 +985,7 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
   val result =
     (case+ check of
      | Check_reporting() => let
-         val matches = _matches(diff, section_start, section_stop, path_start, path_stop, text, len, 0, out)
+         val matches = _matches(diff, section_start, section_stop, path_start, path_stop, text, len, 0, out, 0)
          val changed =
            (if _is_test_module(diff, path_start, path_stop) then Definitions_end()
             else _changed_definitions(diff, section_start, section_stop, text, definitions_of(text, len),
@@ -963,13 +1013,16 @@ fn _check_text {dl,tl,rl:agz}{dn,tn,rn:pos}{section_stop:nat | section_stop <= d
   val () = $A.free<byte>($A.thaw<byte>(package_frozen))
 in result end
 
+(* The check of the files of diff[i, limit): earlier and how many more findings, and whether the
+   check goes on (keyword: text-lint tail calls, #1213) *)
 fun _files {dl,rl:agz}{dn,rn:pos}{limit:nat | limit <= dn}{i:nat | i <= limit}
   {start,stop:nat | start <= stop; stop <= rn; stop - start <= 4096} .<limit - i>.
   (check: review_check, diff: !$A.borrow(byte, dl, dn), limit: int limit, i: int i, seconds: int,
-   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool) = let
+   repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope,
+   earlier: int): @(int, bool) = let
   val section_start = _file_start(diff, limit, i)
 in
-  if section_start >= limit then @(0, true)
+  if section_start >= limit then @(earlier, true)
   else let
     val section_stop = _file_start(diff, limit, _next_line(diff, limit, section_start))
     val @(path_start, path_stop) = _path_span(diff, section_stop, section_start)
@@ -989,10 +1042,8 @@ in
          val () = $A.free<byte>($A.thaw<byte>(text_frozen))
        in checked end): @(int, bool)
   in
-    if goes_on then let
-      val @(more, still) = _files(check, diff, limit, section_stop, seconds, repository, start, stop, out)
-    in @(found + more, still) end
-    else @(found, false)
+    if goes_on then _files(check, diff, limit, section_stop, seconds, repository, start, stop, out, earlier + found)
+    else @(earlier + found, false)
   end
 end
 
@@ -1007,4 +1058,4 @@ end
    repository: !$A.borrow(byte, rl, rn), start: int start, stop: int stop, out: !$B.sized_rope): @(int, bool)
 
 implement review (check, diff, limit, seconds, repository, start, stop, out) =
-  _files(check, diff, limit, 0, seconds, repository, start, stop, out)
+  _files(check, diff, limit, 0, seconds, repository, start, stop, out, 0)

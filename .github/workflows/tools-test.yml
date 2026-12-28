@@ -4,8 +4,8 @@
 # lint (tools/text-lint, #487: the checks of the form on fixture bodies and events), of the removed-input
 # check (tools/input-overlap, #544: the inputs of an action and a reusable workflow), of the program that
 # adopts a template in repositories (tools/adopt, #607: a stand-in gh, planted git repositories), of the program that
-# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh) and of the script that
-# verifies added archives (tests/verify-archives: scripts/verify-archives.sh on
+# cancels the merge-queue runs a requested group supersedes (tools/supersede, #522: a stand-in gh) and of the program that
+# verifies added archives (tools/verify-archives, #1056: verify_archives on
 # planted git repositories, with a stand-in bats). Each test package is built
 # first, since its tests run the binaries it builds. Last, the two checks of
 # #940 (keyword: text-lint review) on the bats the pull request adds: the diff
@@ -18,8 +18,6 @@ on:
   pull_request:
     paths:
       - 'tools/**'
-      - 'tests/verify-archives/**'
-      - 'scripts/verify-archives.sh'
       - '.github/workflows/tools-test.yml'
       - '.github/workflows/supersede-check.yml'
       - '.github/bats-version'
@@ -144,14 +142,14 @@ jobs:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
 
-      - name: Build the verify-archives test and its stand-in bats
-        working-directory: tests/verify-archives
+      - name: Build the verify-archives program and its stand-in bats
+        working-directory: tools/verify-archives
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats build --repository "$REPOSITORY"
 
-      - name: Test verify-archives.sh
-        working-directory: tests/verify-archives
+      - name: Test the verify-archives program
+        working-directory: tools/verify-archives
         env:
           REPOSITORY: ${{ github.workspace }}
         run: bats test --repository "$REPOSITORY"
