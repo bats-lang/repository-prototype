@@ -1,0 +1,70 @@
+# Nightly: every lemma of the proof modules has its false variant rejected
+# (tests/static/mutation_check.py, quire#594). A pull request runs only the
+# lemmas its change can have made vacuous (check.yml, the mutation-* groups);
+# what that cannot see (a locked package whose lemmas a proof calls, a
+# compiler or solver move that is not in the diff, a bug of the selection
+# itself) is found here within a day, on main, built from nothing.
+name: mutation
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+      # The groups' commands are a bats program of the lints (tests/static/lints, quire#919; keyword: static groups)
+      - name: Build the groups command
+        working-directory: tests/static/lints
+        run: bats build --only debug
+      - id: groups
+        run: tests/static/lints/dist/debug/ci_groups . mutation-groups
+
+  mutation:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    name: mutation (${{ matrix.group }})
+    steps:
+      - uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          fetch-depth: 2
+      - name: Set up bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+      - name: Build the groups command
+        working-directory: tests/static/lints
+        run: bats build --only debug
+      - name: Mutation check
+        env:
+          QUIRE_STATIC_WORK: ${{ runner.temp }}/quire-static
+        run: tests/static/run.sh $BATS_REPOSITORY $(tests/static/lints/dist/debug/ci_groups . members static ${{ matrix.group }})
+
+  report:
+    needs: mutation
+    if: failure()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Nightly mutation check failed (run ${{ github.run_id }})
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --label p2 \
+            --title "$TITLE" \
+            --body "A lemma's false variant was accepted, or the check broke: $RUN (quire#594). Read the ACCEPTED lines."
