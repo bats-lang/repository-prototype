@@ -62,6 +62,7 @@ jobs:
   screen-reader:
     name: ${{ matrix.reader }} (${{ matrix.image }})
     runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
