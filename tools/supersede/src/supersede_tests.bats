@@ -215,16 +215,21 @@ fn _joined {first_len,second_len:nat | first_len < 2048; second_len < 2048} (fir
   val @(cells, length) = $B.to_arr(out)
 in @(cells, length) end
 
+(* A fresh dir with the stand-in gh as bin/gh, and no listing *)
+fn _fresh_dir {dir_len:nat | dir_len < 200} (dir: string dir_len): bool = let
+  val removed = run_ok("rm", $L.list_vt_cons(arg_text("-rf"), $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(arg_text(dir), $L.list_vt_nil()))), false)
+  val made = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(_joined(dir, "/bin"), $L.list_vt_nil()))), false)
+  val copied = run_ok("cp", $L.list_vt_cons(arg_text("dist/debug/gh_stand_in"), $L.list_vt_cons(_joined(dir, "/bin/gh"), $L.list_vt_nil())), false)
+in removed && made && copied end
+
 (* A fresh dir with the stand-in gh as bin/gh, and the listings of the queued runs and of the
    runs in progress (none is written for a text "-") *)
 fn _fresh {dir_len,queued_len,in_progress_len:nat | dir_len < 200; queued_len <= 4096; in_progress_len <= 4096}
   (dir: string dir_len, queued: string queued_len, in_progress: string in_progress_len): bool = let
-  val removed = run_ok("rm", $L.list_vt_cons(arg_text("-rf"), $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(arg_text(dir), $L.list_vt_nil()))), false)
-  val made = run_ok("mkdir", $L.list_vt_cons(arg_text("-p"), $L.list_vt_cons(arg_text("--"), $L.list_vt_cons(_joined(dir, "/bin"), $L.list_vt_nil()))), false)
-  val copied = run_ok("cp", $L.list_vt_cons(arg_text("dist/debug/gh_stand_in"), $L.list_vt_cons(_joined(dir, "/bin/gh"), $L.list_vt_nil())), false)
+  val ready = _fresh_dir(dir)
   val queued_written = (if queued = "-" then true else _write(dir, "gh-runs-queued.json", queued)): bool
   val in_progress_written = (if in_progress = "-" then true else _write(dir, "gh-runs-in_progress.json", in_progress)): bool
-in removed && made && copied && queued_written && in_progress_written end
+in ready && queued_written && in_progress_written end
 
 (* The directory text with a zero after it, as the bytes of an array with the proof of that zero *)
 fn _directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
@@ -446,6 +451,22 @@ fn test_cancels_the_superseded_runs (): bool = let
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 0, true,
     "Cancelled superseded run 300 of pull request #7 (requested group run 500)\nCancelled superseded run 400 of pull request #7 (requested group run 500)\n", "-")
+end
+
+(* The group's run, whose status is changing, is in neither listing by status (#1251: 7 of 89 runs
+   in quire's queue said the group had no run while it was going); it is seen, and the older run is
+   cancelled *)
+fn test_a_run_whose_status_changes_between_listings_is_seen (): bool = let
+  val dir = "build/supersede-tests/status-changes"
+  val ready = _fresh_dir(dir)
+  val queued = _write(dir, "gh-runs-queued.json", "[]")
+  val in_progress = _write(dir, "gh-runs-in_progress.json",
+    "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"}]")
+  val every = _write(dir, "gh-runs.json",
+    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"in_progress\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"}]")
+in
+  ready && queued && in_progress && every && _judge(dir, _arguments(PR7, GROUP_SHA), 0, true,
+    "Cancelled superseded run 300 of pull request #7 (requested group run 500)\n", "-")
 end
 
 (* quire's shell, outcome a cancel that fails: the run finished; it is said, the other is still
