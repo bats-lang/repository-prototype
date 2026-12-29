@@ -5,8 +5,9 @@
    supersede REPOSITORY WORKFLOW QUEUE_REF GROUP_SHA is run when the merge queue requests the
    group whose ref is QUEUE_REF (refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>, the branch
    alone taken too) and whose head is
-   GROUP_SHA: the merge_group event's head_ref and head_sha. With gh it lists the runs of
-   WORKFLOW of event merge_group that are queued, then those in progress (100 of each), and
+   GROUP_SHA: the merge_group event's head_ref and head_sha. With gh it lists the newest 100 runs
+   of WORKFLOW of event merge_group, whatever their status, in one listing (one for each status can
+   both lack a run whose status is changing, #1251), and
    cancels a run when all of these hold: it is queued or in progress; its head branch is a
    queue ref of pull request N; its head is another commit than GROUP_SHA; and its id is lower
    than the id of the requested group's own run, the highest id of a listed run whose head is
@@ -18,7 +19,7 @@
    (run_head) and its head branch (queue_ref, a parse, never a cut); the choice is decide, a
    function of the parsed runs alone.
 
-   Exit status: 0 when both listings were read, whatever was cancelled; 1 when gh could not
+   Exit status: 0 when the listing was read, whatever was cancelled; 1 when gh could not
    list the runs or wrote what is not a listing of runs, or QUEUE_REF is not a queue ref (a line
    that says which, and a line with the next step); 2 for arguments it does not take. *)
 
@@ -95,7 +96,7 @@
   | Gh_failed
   | Gh_too_long
 
-(* The run of the requested group found in the listings: none, or the highest id of a run whose
+(* The run of the requested group found in the listing: none, or the highest id of a run whose
    head is the group's *)
 #pub datavtype found_run =
   | Found_no_run
@@ -597,33 +598,26 @@ fn _listing_of_answer {l,sha_l:agz}{len:nat | len <= 524288}{sha_c:pos}{sha_star
   | Gh_failed() => Listing_unreadable(Gh_could_not_list())
   | Gh_too_long() => Listing_unreadable(Listing_too_long())
 
-(* The listing of the runs of the status, read *)
+(* The listing of the runs, read *)
 fn _listing {l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |
     repository_start <= repository_stop; workflow_start <= workflow_stop; sha_start <= sha_stop;
-    repository_stop <= 4096; workflow_stop <= 4096; sha_stop <= 4096}{status_len:nat | status_len <= 4096}
+    repository_stop <= 4096; workflow_stop <= 4096; sha_stop <= 4096}
   (args: !arguments_of(l), repository_start: int repository_start, repository_stop: int repository_stop,
-   workflow_start: int workflow_start, workflow_stop: int workflow_stop, sha_start: int sha_start, sha_stop: int sha_stop,
-   status: string status_len): listing = let
+   workflow_start: int workflow_start, workflow_stop: int workflow_stop, sha_start: int sha_start, sha_stop: int sha_stop): listing = let
   val arguments =
     $L.list_vt_cons(arg_text("run"), $L.list_vt_cons(arg_text("list"),
     $L.list_vt_cons(arg_text("--repo"), $L.list_vt_cons(arg_cells("", args, repository_start, repository_stop),
     $L.list_vt_cons(arg_text("--workflow"), $L.list_vt_cons(arg_cells("", args, workflow_start, workflow_stop),
     $L.list_vt_cons(arg_text("--event"), $L.list_vt_cons(arg_text("merge_group"),
-    $L.list_vt_cons(arg_text("--status"), $L.list_vt_cons(arg_text(status),
     $L.list_vt_cons(arg_text("--limit"), $L.list_vt_cons(arg_text("100"),
     $L.list_vt_cons(arg_text("--json"), $L.list_vt_cons(arg_text("databaseId,headBranch,headSha,status"),
-    $L.list_vt_nil()))))))))))))))
+    $L.list_vt_nil()))))))))))))
   var out : $B.builder(0) = $B.create()
   val answer = _gh_into(arguments, out)
   val @(text, len) = $B.to_arr(out)
   val read = _listing_of_answer(answer, text, len, args, sha_start, sha_stop)
   val () = $A.free<byte>(text)
 in read end
-
-fun _append {j,k:nat} .<j>. (first: run_list(j), second: run_list(k)): run_list(j + k) =
-  case+ first of
-  | ~Runs_end() => second
-  | ~Run_cons(id, branch, head, status, rest) => Run_cons(id, branch, head, status, _append(rest, second))
 
 fn _print_group_run (pull_request: int, group_run: lint): void = let
   val () = print! ("of pull request #", pull_request, " (requested group run ")
@@ -653,7 +647,7 @@ fun _cancel_each {k:nat}{l:agz}{repository_start,repository_stop:nat | repositor
         in println! (" (already finished?)") end
     in _cancel_each(rest, args, repository_start, repository_stop, pull_request, group_run) end
 
-(* The rule on both listings, and its cancels *)
+(* The rule on the listing, and its cancels *)
 fn _act {k:nat}{l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |
     repository_start <= repository_stop; workflow_start <= workflow_stop; sha_start <= sha_stop;
     repository_stop <= 4096; workflow_stop <= 4096; sha_stop <= 4096}
@@ -674,41 +668,35 @@ fn _act {k:nat}{l:agz}{repository_start,repository_stop,workflow_start,workflow_
 
 (* A listing that is not one, said with what to do: when gh did not exit 0, process's message with
    gh's standard error and its next step are above *)
-fn _say_unreadable (which: string, reason: unreadable): void =
+fn _say_unreadable (reason: unreadable): void =
   case+ reason of
   | ~Gh_could_not_list() =>
-    println! ("supersede: ", which, ": gh could not list the runs, as its message above says: nothing is cancelled")
+    println! ("supersede: gh could not list the runs, as its message above says: nothing is cancelled")
   | ~Listing_too_long() => let
-      val () = println! ("supersede: ", which, ": gh run list wrote more than 524288 bytes: nothing is cancelled")
+      val () = println! ("supersede: gh run list wrote more than 524288 bytes: nothing is cancelled")
     in println! ("next step: run gh run list with the same arguments and see what it writes: 100 runs of four fields take far less") end
   | ~Listing_unexpected(first, shown) => let
-      val () = println! ("supersede: ", which, ": gh run list wrote what its --json listing of runs rules out: nothing is cancelled")
+      val () = println! ("supersede: gh run list wrote what its --json listing of runs rules out: nothing is cancelled")
       val () = print! ("its first bytes (at most 200): ")
       val () = print_text(first, 0, shown)
       val () = println! ()
       val () = $A.free<byte>(first)
     in println! ("next step: compare that with gh's --json databaseId,headBranch,headSha,status (a list of objects with those four fields, the id a number) and change supersede for the gh that wrote it") end
 
-(* Both listings read, then the rule: the exit status *)
+(* The listing read, then the rule: the exit status *)
 fn _with_queue_ref {l:agz}{repository_start,repository_stop,workflow_start,workflow_stop,sha_start,sha_stop:nat |
     repository_start <= repository_stop; workflow_start <= workflow_stop; sha_start <= sha_stop;
     repository_stop <= 4096; workflow_stop <= 4096; sha_stop <= 4096}
   (pull_request: int, args: !arguments_of(l), repository_start: int repository_start, repository_stop: int repository_stop,
    workflow_start: int workflow_start, workflow_stop: int workflow_stop, sha_start: int sha_start, sha_stop: int sha_stop): int =
-  case+ _listing(args, repository_start, repository_stop, workflow_start, workflow_stop, sha_start, sha_stop, "queued") of
+  case+ _listing(args, repository_start, repository_stop, workflow_start, workflow_stop, sha_start, sha_stop) of
   | ~Listing_unreadable(reason) => let
-      val () = _say_unreadable("the queued runs", reason)
+      val () = _say_unreadable(reason)
     in 1 end
-  | ~Listing_read(queued) =>
-    (case+ _listing(args, repository_start, repository_stop, workflow_start, workflow_stop, sha_start, sha_stop, "in_progress") of
-     | ~Listing_unreadable(reason) => let
-         val () = _free_runs(queued)
-         val () = _say_unreadable("the runs in progress", reason)
-       in 1 end
-     | ~Listing_read(in_progress) => let
-         val () = _act(_append(queued, in_progress), pull_request, args, repository_start, repository_stop,
-                       workflow_start, workflow_stop, sha_start, sha_stop)
-       in 0 end)
+  | ~Listing_read(runs) => let
+      val () = _act(runs, pull_request, args, repository_start, repository_stop,
+                    workflow_start, workflow_stop, sha_start, sha_stop)
+    in 0 end
 
 fn _usage (): int = let
   val () = println! ("usage: supersede REPOSITORY WORKFLOW QUEUE_REF GROUP_SHA")

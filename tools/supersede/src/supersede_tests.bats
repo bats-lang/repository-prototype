@@ -5,12 +5,12 @@
    writes (listing_of_text: every way it is not a listing of runs, each refused with its first bytes kept) and the
    rule (decide) on listings planted as JSON.
 
-   Run as a program: each case writes the listings gh is to print (gh-runs-queued.json,
-   gh-runs-in_progress.json) under build/supersede-tests/<case>, copies the package's own
+   Run as a program: each case writes the listing gh is to print (gh-runs.json)
+   under build/supersede-tests/<case>, copies the package's own
    gh_stand_in there as bin/gh, and runs the built dist/debug/supersede in that directory with
    bin first on PATH, for each outcome of quire's supersede.yml: no run for the requested group,
    no superseded run, runs cancelled, a cancel that fails because the run finished; and for each
-   way it stops: gh could not list the runs (the queued ones, then those in progress), a listing
+   way it stops: gh could not list the runs, a listing
    too long or not JSON, a ref that is not a queue ref, arguments it does not take. Its standard
    output and exit status are judged; a failing case prints what it saw. *)
 
@@ -222,14 +222,11 @@ fn _fresh_dir {dir_len:nat | dir_len < 200} (dir: string dir_len): bool = let
   val copied = run_ok("cp", $L.list_vt_cons(arg_text("dist/debug/gh_stand_in"), $L.list_vt_cons(_joined(dir, "/bin/gh"), $L.list_vt_nil())), false)
 in removed && made && copied end
 
-(* A fresh dir with the stand-in gh as bin/gh, and the listings of the queued runs and of the
-   runs in progress (none is written for a text "-") *)
-fn _fresh {dir_len,queued_len,in_progress_len:nat | dir_len < 200; queued_len <= 4096; in_progress_len <= 4096}
-  (dir: string dir_len, queued: string queued_len, in_progress: string in_progress_len): bool = let
+(* A fresh dir with the stand-in gh as bin/gh, and the listing of the runs *)
+fn _fresh {dir_len,runs_len:nat | dir_len < 200; runs_len <= 4096} (dir: string dir_len, runs: string runs_len): bool = let
   val ready = _fresh_dir(dir)
-  val queued_written = (if queued = "-" then true else _write(dir, "gh-runs-queued.json", queued)): bool
-  val in_progress_written = (if in_progress = "-" then true else _write(dir, "gh-runs-in_progress.json", in_progress)): bool
-in ready && queued_written && in_progress_written end
+  val written = _write(dir, "gh-runs.json", runs)
+in ready && written end
 
 (* The directory text with a zero after it, as the bytes of an array with the proof of that zero *)
 fn _directory_cells {n:nat | n < 524288} (directory: $B.builder(n))
@@ -441,16 +438,15 @@ fn test_no_superseded_run_is_said (): bool =
   | ~Nothing_superseded(group_run) => group_run = 500L
   | ~Superseded(_, ids) => let val () = _drop_ids(ids) in false end
 
-(* quire's shell, outcome some cancelled: the runs of both listings that the group supersedes are
-   cancelled, the queued first, each said *)
+(* quire's shell, outcome some cancelled: the queued and in-progress runs that the group
+   supersedes are cancelled, in the order listed, each said; the older run that ended (200) is not *)
 fn test_cancels_the_superseded_runs (): bool = let
   val dir = "build/supersede-tests/cancelled"
   val ready = _fresh(dir,
-    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"queued\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]",
-    "[{\"databaseId\":40365402990,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"},{\"databaseId\":400,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"}]")
+    "[{\"databaseId\":40365402990,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"},{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"queued\"},{\"databaseId\":400,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"},{\"databaseId\":200,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"completed\"}]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 0, true,
-    "Cancelled superseded run 300 of pull request #7 (requested group run 500)\nCancelled superseded run 400 of pull request #7 (requested group run 500)\n", "-")
+    "Cancelled superseded run 400 of pull request #7 (requested group run 500)\nCancelled superseded run 300 of pull request #7 (requested group run 500)\n", "-")
 end
 
 (* The group's run, whose status is changing, is in neither listing by status (#1251: 7 of 89 runs
@@ -474,20 +470,19 @@ end
 fn test_a_run_that_finished_is_said (): bool = let
   val dir = "build/supersede-tests/finished"
   val ready = _fresh(dir,
-    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"queued\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]",
-    "[{\"databaseId\":400,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"}]")
-  val finished = _write(dir, "gh-finished-300", "")
+    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"queued\"},{\"databaseId\":400,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"in_progress\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]")
+  val finished = _write(dir, "gh-finished-400", "")
 in
   ready && finished && _judge(dir, _arguments(PR7, GROUP_SHA), 0, false,
-    "gh stand-in: run 300 has already finished\nnext step: read its standard error above and fix what it names\nCould not cancel run 300 (already finished?)\nCancelled superseded run 400 of pull request #7 (requested group run 500)\n",
-    "gh run cancel 300 --repo example/repository failed: exited with status 1\n")
+    "gh stand-in: run 400 has already finished\nnext step: read its standard error above and fix what it names\nCould not cancel run 400 (already finished?)\nCancelled superseded run 300 of pull request #7 (requested group run 500)\n",
+    "gh run cancel 400 --repo example/repository failed: exited with status 1\n")
 end
 
 (* quire's shell, outcome no run for the group: nothing is cancelled *)
 fn test_no_run_for_the_group_cancels_nothing (): bool = let
   val dir = "build/supersede-tests/no-group-run"
   val ready = _fresh(dir,
-    "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]", "[]")
+    "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 0, true,
     "No check.yml run for the requested group aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: nothing is cancelled\n", "-")
@@ -496,58 +491,47 @@ end
 (* quire's shell, outcome no superseded run *)
 fn test_no_superseded_run_cancels_nothing (): bool = let
   val dir = "build/supersede-tests/none-superseded"
-  val ready = _fresh(dir, "[]",
-    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"in_progress\"}]")
+  val ready = _fresh(dir,
+    "[{\"databaseId\":500,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"in_progress\"},{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"completed\"}]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 0, true,
     "No superseded run of pull request #7 (requested group run 500)\n", "-")
 end
 
-(* gh could not list the queued runs: nothing is cancelled, exit 1 *)
-fn test_a_failed_listing_of_queued_runs_stops (): bool = let
-  val dir = "build/supersede-tests/queued-not-listed"
-  val ready = _fresh(dir, "-", "[]")
+(* gh could not list the runs: nothing is cancelled, exit 1 *)
+fn test_a_failed_listing_stops (): bool = let
+  val dir = "build/supersede-tests/not-listed"
+  val ready = _fresh_dir(dir)
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the queued runs: gh could not list the runs, as its message above says: nothing is cancelled\n",
-    "its standard error:\ngh stand-in: there is no gh-runs-queued.json\n")
-end
-
-(* gh could not list the runs in progress: nothing is cancelled, exit 1 *)
-fn test_a_failed_listing_of_runs_in_progress_stops (): bool = let
-  val dir = "build/supersede-tests/in-progress-not-listed"
-  val ready = _fresh(dir,
-    "[{\"databaseId\":300,\"headBranch\":\"gh-readonly-queue/main/pr-7-cccccccccccccccccccccccccccccccccccccccc\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"},{\"databaseId\":200,\"headBranch\":\"main\",\"headSha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"queued\"}]", "-")
-in
-  ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, false,
-    "supersede: the runs in progress: gh could not list the runs, as its message above says: nothing is cancelled\n",
-    "its standard error:\ngh stand-in: there is no gh-runs-in_progress.json\n")
+    "supersede: gh could not list the runs, as its message above says: nothing is cancelled\n",
+    "its standard error:\ngh stand-in: there is no gh-runs.json\n")
 end
 
 (* A listing that is not JSON stops it, with the words of the read *)
 fn test_a_listing_that_is_not_json_stops (): bool = let
   val dir = "build/supersede-tests/not-json"
-  val ready = _fresh(dir, "[{]", "[]")
+  val ready = _fresh(dir, "[{]")
 in
   ready && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote what its --json listing of runs rules out: nothing is cancelled\nits first bytes (at most 200): [{]\nnext step: compare that with gh's --json databaseId,headBranch,headSha,status (a list of objects with those four fields, the id a number) and change supersede for the gh that wrote it\n", "-")
+    "supersede: gh run list wrote what its --json listing of runs rules out: nothing is cancelled\nits first bytes (at most 200): [{]\nnext step: compare that with gh's --json databaseId,headBranch,headSha,status (a list of objects with those four fields, the id a number) and change supersede for the gh that wrote it\n", "-")
 end
 
 (* A listing of more than 524288 bytes stops it *)
 fn test_a_listing_too_long_stops (): bool = let
   val dir = "build/supersede-tests/too-long"
-  val ready = _fresh(dir, "-", "[]")
-  val written = run_ok("dd", $L.list_vt_cons(arg_text("if=/dev/zero"), $L.list_vt_cons(_joined("of=", "build/supersede-tests/too-long/gh-runs-queued.json"),
+  val ready = _fresh_dir(dir)
+  val written = run_ok("dd", $L.list_vt_cons(arg_text("if=/dev/zero"), $L.list_vt_cons(_joined("of=", "build/supersede-tests/too-long/gh-runs.json"),
     $L.list_vt_cons(arg_text("bs=1000"), $L.list_vt_cons(arg_text("count=600"), $L.list_vt_nil())))), false)
 in
   ready && written && _judge(dir, _arguments(PR7, GROUP_SHA), 1, true,
-    "supersede: the queued runs: gh run list wrote more than 524288 bytes: nothing is cancelled\nnext step: run gh run list with the same arguments and see what it writes: 100 runs of four fields take far less\n", "-")
+    "supersede: gh run list wrote more than 524288 bytes: nothing is cancelled\nnext step: run gh run list with the same arguments and see what it writes: 100 runs of four fields take far less\n", "-")
 end
 
 (* A ref that is not a queue ref stops it before gh is called *)
 fn test_a_ref_that_is_not_a_queue_ref_stops (): bool = let
   val dir = "build/supersede-tests/not-a-queue-ref"
-  val ready = _fresh(dir, "-", "-")
+  val ready = _fresh_dir(dir)
 in
   ready && _judge(dir, _arguments("main", GROUP_SHA), 1, true,
     "supersede: main is not a merge-queue ref (refs/heads/gh-readonly-queue/<base>/pr-<number>-<40 hex>, or the branch alone): nothing is cancelled\nnext step: pass the merge_group event's head_ref (github.event.merge_group.head_ref) as QUEUE_REF\n", "-")
@@ -556,7 +540,7 @@ end
 (* Three arguments, or five, are not taken *)
 fn test_other_arguments_are_not_taken (): bool = let
   val dir = "build/supersede-tests/usage"
-  val ready = _fresh(dir, "-", "-")
+  val ready = _fresh_dir(dir)
   val three = _judge(dir, $L.list_vt_cons(arg_text("example/repository"), $L.list_vt_cons(arg_text("check.yml"), $L.list_vt_cons(arg_text(PR7), $L.list_vt_nil()))),
     2, true, "usage: supersede REPOSITORY WORKFLOW QUEUE_REF GROUP_SHA\n", "-")
   val five = _judge(dir, $L.list_vt_cons(arg_text("extra"), _arguments(PR7, GROUP_SHA)),
@@ -567,7 +551,7 @@ in ready && three && five end
    of another repository *)
 fn test_the_stand_in_refuses_other_calls (): bool = let
   val dir = "build/supersede-tests/stand-in"
-  val ready = _fresh(dir, "-", "-")
+  val ready = _fresh_dir(dir)
   var view_out : $B.builder(0) = $B.create()
   val view = _run_in(dir, "bin/gh", $L.list_vt_cons(arg_text("run"), $L.list_vt_cons(arg_text("view"), $L.list_vt_cons(arg_text("300"), $L.list_vt_nil()))), view_out)
   val @(view_text, _) = $B.to_arr(view_out)
