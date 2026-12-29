@@ -449,10 +449,10 @@ in
     "Cancelled superseded run 400 of pull request #7 (requested group run 500)\nCancelled superseded run 300 of pull request #7 (requested group run 500)\n", "-")
 end
 
-(* The group's run, whose status is changing, is in neither listing by status (#1251: 7 of 89 runs
-   in quire's queue said the group had no run while it was going); it is seen, and the older run is
-   cancelled *)
-fn test_a_run_whose_status_changes_between_listings_is_seen (): bool = let
+(* For some seconds after a run's status changes, neither --status listing has it (#1251: 7 of 89
+   runs in quire's queue said the group had no run while it was going); the listing without --status
+   has it, so the group's run is seen and the older run is cancelled *)
+fn test_a_run_in_neither_status_listing_is_seen (): bool = let
   val dir = "build/supersede-tests/status-changes"
   val ready = _fresh_dir(dir)
   val queued = _write(dir, "gh-runs-queued.json", "[]")

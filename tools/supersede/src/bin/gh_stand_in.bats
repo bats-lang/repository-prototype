@@ -7,7 +7,7 @@
    --limit 100 --json databaseId,headBranch,headSha,status: prints the file gh-runs.json of its
    current directory (with cat), or fails when there is none; with --status S before --limit (S
    queued or in_progress) the file gh-runs-S.json, so a case can plant two listings by status
-   that both lack a run whose status is changing (#1251).
+   that both lack a run, as GitHub's do for some seconds after its status changes (#1251).
 
    run cancel ID --repo example/repository: exits 0, or 1 when the file gh-finished-ID exists
    (the run finished before it could be cancelled).

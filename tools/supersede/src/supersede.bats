@@ -6,8 +6,9 @@
    group whose ref is QUEUE_REF (refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>, the branch
    alone taken too) and whose head is
    GROUP_SHA: the merge_group event's head_ref and head_sha. With gh it lists the newest 100 runs
-   of WORKFLOW of event merge_group, whatever their status, in one listing (one for each status can
-   both lack a run whose status is changing, #1251), and
+   of WORKFLOW of event merge_group, whatever their status, in one listing without --status (for some
+   seconds after a run's status changes, neither the queued nor the in_progress --status listing has
+   it; one listing without --status has no such gap, #1251), and
    cancels a run when all of these hold: it is queued or in progress; its head branch is a
    queue ref of pull request N; its head is another commit than GROUP_SHA; and its id is lower
    than the id of the requested group's own run, the highest id of a listed run whose head is
