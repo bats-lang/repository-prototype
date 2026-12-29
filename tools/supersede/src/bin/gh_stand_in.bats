@@ -3,9 +3,11 @@
    directory first on PATH. It answers the calls supersede makes for the repository
    example/repository and the workflow check.yml, with these arguments exactly:
 
-   run list --repo example/repository --workflow check.yml --event merge_group --status S
-   --limit 100 --json databaseId,headBranch,headSha,status (S queued or in_progress): prints the
-   file gh-runs-S.json of its current directory (with cat), or fails when there is none.
+   run list --repo example/repository --workflow check.yml --event merge_group
+   --limit 100 --json databaseId,headBranch,headSha,status: prints the file gh-runs.json of its
+   current directory (with cat), or fails when there is none; with --status S before --limit (S
+   queued or in_progress) the file gh-runs-S.json, so a case can plant two listings by status
+   that both lack a run, as GitHub's do for some seconds after its status changes (#1251).
 
    run cancel ID --repo example/repository: exits 0, or 1 when the file gh-finished-ID exists
    (the run finished before it could be cancelled).
@@ -32,18 +34,13 @@ fun _spaced {l:agz}{stop:nat | stop <= 4096}{at:nat | at <= stop}{m:nat | m + (s
     val () = $B.put_char(out, $AR.low_byte(if byte_value = 0 then 32 else byte_value))
   in _spaced(args, stop, at + 1, out) end
 
-(* The listing of the status: the file gh-runs-<status>.json printed *)
-fn _list {status_len:nat | status_len <= 100} (status: string status_len): int = let
-  var path : $B.builder(0) = $B.create()
-  val () = $B.bput(path, "gh-runs-")
-  val () = $B.bput(path, status)
-  val () = $B.bput(path, ".json")
-  val @(path_cells, path_len) = $B.to_arr(path)
-  val listed = run_ok("cat", $L.list_vt_cons(@(path_cells, path_len), $L.list_vt_nil()), true)
+(* A listing: the file of the name printed *)
+fn _list {name_len:nat | name_len <= 100} (name: string name_len): int = let
+  val listed = run_ok("cat", $L.list_vt_cons(arg_text(name), $L.list_vt_nil()), true)
 in
   if listed then 0
   else let
-    val () = prerrln! ("gh stand-in: there is no gh-runs-", status, ".json")
+    val () = prerrln! ("gh stand-in: there is no ", name)
   in 1 end
 end
 
@@ -84,8 +81,9 @@ end
 
 (* The call whose arguments are text[0, len), joined by spaces, answered: the exit status *)
 fn _status_of {l:agz}{len:nat | len <= 524288} (text: !$A.arr(byte, l, 524288), len: int len): int =
-  if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status queued --limit 100 --json databaseId,headBranch,headSha,status") then _list("queued")
-  else if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status in_progress --limit 100 --json databaseId,headBranch,headSha,status") then _list("in_progress")
+  if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --limit 100 --json databaseId,headBranch,headSha,status") then _list("gh-runs.json")
+  else if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status queued --limit 100 --json databaseId,headBranch,headSha,status") then _list("gh-runs-queued.json")
+  else if text_is(text, len, "run list --repo example/repository --workflow check.yml --event merge_group --status in_progress --limit 100 --json databaseId,headBranch,headSha,status") then _list("gh-runs-in_progress.json")
   else
     (case+ literal_at(text, len, 0, "run cancel ") of
      | ~Place_at(cancel_start) => _cancel_call(text, len, cancel_start)
