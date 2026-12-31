@@ -1739,13 +1739,15 @@ fn _template_has_lacks {path_len,has_len,lacks_len:nat | path_len < 4096}
 in good end
 
 (* Quire's guidelines-lint.yml runs when the body of a pull request is edited (quire#1617), not when only its title or base is, in the group of the pull request's
-   comments, and takes the script from the default branch, as a comment's run does: a pull_request run would else check out the pull request's own *)
+   comments, and takes the script from the default branch, as a comment's run does: a pull_request run would else check out the pull request's own. A comment does
+   not cancel the edit's run in progress, whose cancelled `lint` would stay on the pull request's head: a comment's own run is on the default branch's *)
 fn test_quire_guidelines_lint_runs_on_body_edit (): bool = let
   val trigger = _template_has_lacks("templates/guidelines-lint-quire.yml", "  pull_request:\n    types: [edited]\n", "pull_request_target")
   val condition = _template_has_lacks("templates/guidelines-lint-quire.yml", "github.event.issue.pull_request || (github.event_name == 'pull_request' && github.event.changes.body))\n", "github.event.issue.pull_request)\n")
   val group = _template_has_lacks("templates/guidelines-lint-quire.yml", "'pull' }}-${{ github.event.issue.number || github.event.pull_request.number }}\n", "'pull' }}-${{ github.event.issue.number }}\n")
   val script = _template_has_lacks("templates/guidelines-lint-quire.yml", " # @@COMMENT@@\n        with:\n          ref: ${{ github.event.repository.default_branch }}\n", "github.event.pull_request.head")
-in trigger && condition && group && script end
+  val waits = _template_has_lacks("templates/guidelines-lint-quire.yml", "      cancel-in-progress: ${{ github.event_name != 'issue_comment' }}\n", "cancel-in-progress: true")
+in trigger && condition && group && script && waits end
 
 (* Quire's check.yml with the e2e-setup calls of quire#1152 (quire#1257) on the matrix-jobs form of quire's main: neither
    call has `playwright-minimum`, and today's form (check-quire-matrix-jobs-before-e2e-tool-built.yml) still has it, kept
