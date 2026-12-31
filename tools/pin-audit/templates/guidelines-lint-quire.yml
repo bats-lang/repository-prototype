@@ -16,7 +16,7 @@ jobs:
     if: github.event.comment.user.type != 'Bot' && (github.event_name == 'issues' || github.event.issue.pull_request || (github.event_name == 'pull_request' && github.event.changes.body))
     concurrency:
       group: guidelines-lint-${{ github.event_name == 'issues' && 'ticket' || 'pull' }}-${{ github.event.issue.number || github.event.pull_request.number }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name != 'issue_comment' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
