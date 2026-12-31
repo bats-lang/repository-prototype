@@ -3428,6 +3428,29 @@ fn test_quire_check_ready_own_workflow_one_byte_changed_fails (): bool = let
   val () = _names(dir, "changed\n")
 in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "::error title=pin audit::changed: .github/workflows/check-ready.yml: not canonical", "2 not canonical", "pass, equal") end
 
+(* Quire's check.yml that tests tools/test-books and builds its command for the specs (quire#1623) passes, and so does check.yml without the two steps, quire's main, kept beside it for one cycle by the overlap rule, each by its own template's name *)
+fn test_quire_check_test_books_forms_pass (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-test-books-forms"
+  val () = _fresh(dir)
+  val () = _plant(dir, "new-form")
+  val () = _fill(dir, "new-form", "check.yml", "templates/check-quire-test-books.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _plant(dir, "old-form")
+  val () = _fill(dir, "old-form", "check.yml", "templates/check-quire-check-ready-own-workflow.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", ~1)
+  val () = _commit(dir, "new-form")
+  val () = _commit(dir, "old-form")
+  val () = _names(dir, "new-form\nold-form\n")
+in _judge(dir, 0, ".github/workflows/check.yml: pass, equal to the template check-quire-test-books.yml", ".github/workflows/check.yml: pass, equal to the template check-quire-check-ready-own-workflow.yml", "0 not canonical", "::error") end
+
+(* The nearest refused input for the new form: one byte changed inside it is not canonical *)
+fn test_quire_check_test_books_one_byte_changed_fails (): bool = let
+  val dir = "build/pin-audit-tests/quire-check-test-books-changed"
+  val () = _fresh(dir)
+  val () = _plant(dir, "changed")
+  val () = _fill(dir, "changed", "check.yml", "templates/check-quire-test-books.yml", "89abcdef0123456789abcdef0123456789abcdef", "v1.0.0", "7", 5)
+  val () = _commit(dir, "changed")
+  val () = _names(dir, "changed\n")
+in _judge(dir, 1, "::error title=pin audit::changed: .github/workflows/check.yml: not canonical", "1 not canonical", "", "pass, equal") end
+
 (* A relock of quire that moves only pins passes with no allowlist line (repository-prototype#1243): quire main's files with every pin
    at another commit pass, each by a template and none by a hash *)
 fn test_check_quire_main_with_moved_pins_passes (): bool = let
@@ -3663,6 +3686,16 @@ fn test_refresh_leaves_a_caller_without_a_path_its_successor_names (): bool = le
     _file_arg(dir, "expected", ".github/workflows/", "check.yml")))
   val () = (if same then () else println! ("FAIL ", dir, ": the file of a caller without tests/e2e-waits was changed"))
 in left && same end
+
+(* The relock leaves quire's check.yml without the steps of tools/test-books as it is while quire has no tools/test-books (quire#1623): successors.txt names its successor, and a rewrite would fail at the first step in that directory *)
+fn test_refresh_leaves_quire_without_test_books (): bool = let
+  val dir = "build/pin-audit-tests/refresh-quire-test-books"
+  val () = _fresh(dir)
+  val () = _plant(dir, "caller")
+  val () = _fill(dir, "caller", "check.yml", "templates/check-quire-check-ready-own-workflow.yml", "x", "x", "7", ~2)
+in _judge_run(dir, _refresh_options("caller", "planted/caller.git"), "GH_TOKEN=", 0,
+     ".github/workflows/check.yml: left alone, its successor check-quire-test-books.yml names tools/test-books, which the checkout has not",
+     "1 files: 0 rewritten, 0 unchanged, 1 left alone", "", "rewritten, from") end
 
 (* Every name of successors.txt is a template file: the refresh reads the list first, and a name that is not one fails it before any file is
    changed. The real list passes in each refresh test above (the case's templates directory is a copy of the real one, successors.txt too) *)
