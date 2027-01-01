@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   relock:
-    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@e30297cdeb7c3cf133b3fdf8b2e1a2d54552c190 # repository-prototype main e30297c
+    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@6f8279cad481b406937ea558248cc0bea992a025 # repository-prototype main 6f8279c
     secrets: inherit
     with:
       workflow-pins: |
