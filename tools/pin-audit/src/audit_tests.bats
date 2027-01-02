@@ -3376,11 +3376,13 @@ fun _repin_loop {l:agz}{len:nat | len <= 524288}{at:nat | at <= len}{commit_len,
     in _repin_loop(text, len, at + 1, out, commit, comment, mutate) end
   end
 
-(* The copy of quire main's workflow file (cases/quire-main/, quire 70a6831) as that file of the planted repository, its pins moved *)
-fn _plant_quire_file {dir_len,file_len,commit_len,comment_len:nat | dir_len < 200; file_len < 300}
-  (dir: string dir_len, file: string file_len, commit: string commit_len, comment: string comment_len, mutate: int): void = let
+(* The copy of a repository main's workflow file (cases/<repository>-main/: quire 70a6831, pwa 18b7b24) as that file of the planted repository, its pins moved *)
+fn _plant_main_file {dir_len,repository_len,file_len,commit_len,comment_len:nat | dir_len < 200; repository_len < 100; file_len < 300}
+  (dir: string dir_len, repository: string repository_len, file: string file_len, commit: string commit_len, comment: string comment_len, mutate: int): void = let
   var path : $B.builder(0) = $B.create()
-  val () = $B.bput(path, "cases/quire-main/")
+  val () = $B.bput(path, "cases/")
+  val () = $B.bput(path, repository)
+  val () = $B.bput(path, "-main/")
   val () = $B.bput(path, file)
   val @(path_array, path_len) = $B.to_arr(path)
   val @(path_frozen, path_view) = $A.freeze<byte>(path_array)
@@ -3394,7 +3396,7 @@ fn _plant_quire_file {dir_len,file_len,commit_len,comment_len:nat | dir_len < 20
   val () = _repin_loop(content_view, content_len, 0, text, commit, comment, mutate)
   val () = $A.drop<byte>(content_frozen, content_view)
   val () = $A.free<byte>($A.thaw<byte>(content_frozen))
-in _put_rope(dir, "quire", ".github/workflows/", file, text) end
+in _put_rope(dir, repository, ".github/workflows/", file, text) end
 
 (* A case with this repository's own allowlist and quire's eight workflow files that the relock moves pins in, all of them changed *)
 fn _plant_quire_main {dir_len,commit_len,comment_len:nat | dir_len < 200}
@@ -3402,14 +3404,14 @@ fn _plant_quire_main {dir_len,commit_len,comment_len:nat | dir_len < 200}
   val () = _fresh(dir)
   val _ = run_ok("cp", args2(arg_text("allowlist.txt"), join_text2(dir, "/tools/pin-audit/allowlist.txt")))
   val () = _plant(dir, "quire")
-  val () = _plant_quire_file(dir, "check.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "deploy.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "mutation.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "plan-gate.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "relock.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "supersede.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "sync-identity.yml", commit, comment, mutate)
-  val () = _plant_quire_file(dir, "text-lint.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "check.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "deploy.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "mutation.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "plan-gate.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "relock.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "supersede.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "sync-identity.yml", commit, comment, mutate)
+  val () = _plant_main_file(dir, "quire", "text-lint.yml", commit, comment, mutate)
 in
   _changes(dir, ".github/workflows/check.yml\n.github/workflows/deploy.yml\n.github/workflows/mutation.yml\n.github/workflows/plan-gate.yml\n.github/workflows/relock.yml\n.github/workflows/supersede.yml\n.github/workflows/sync-identity.yml\n.github/workflows/text-lint.yml\n")
 end
@@ -3478,6 +3480,32 @@ fn test_check_quire_main_one_byte_changed_is_refused (): bool = let
 in _judge_run(dir, _check_options("quire", "planted/quire.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::quire: .github/workflows/check.yml: not canonical",
      "0 passed by an allowlisted hash, 0 passed by a template, 8 not canonical", "", "pass, equal") end
+
+(* A case with this repository's own allowlist and pwa main's play-release.yml, the one file changed *)
+fn _plant_pwa_play_release {dir_len,commit_len,comment_len:nat | dir_len < 200}
+  (dir: string dir_len, commit: string commit_len, comment: string comment_len, mutate: int): void = let
+  val () = _fresh(dir)
+  val _ = run_ok("cp", args2(arg_text("allowlist.txt"), join_text2(dir, "/tools/pin-audit/allowlist.txt")))
+  val () = _plant(dir, "pwa")
+  val () = _plant_main_file(dir, "pwa", "play-release.yml", commit, comment, mutate)
+in _changes(dir, ".github/workflows/play-release.yml\n") end
+
+(* A relock of pwa that moves only pins passes with no allowlist line (repository-prototype#1276): pwa main's play-release.yml with
+   every `uses:` commit and comment moved passes by its template, not by a hash *)
+fn test_check_pwa_play_release_with_moved_pins_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-pwa-play-release-moved"
+  val () = _plant_pwa_play_release(dir, "0123456789abcdef0123456789abcdef01234567", "v3.1.0", ~1)
+in _judge_run(dir, _check_options("pwa", "planted/pwa.git"), "GH_TOKEN=", 0,
+     ".github/workflows/play-release.yml: pass, equal to the template play-release.yml with its holes filled",
+     "0 passed by an allowlisted hash, 1 passed by a template, 0 not canonical", "", "::error") end
+
+(* ... and with one byte that is no pin changed (offset 5, inside the first comment) it is refused *)
+fn test_check_pwa_play_release_one_byte_changed_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-pwa-play-release-changed"
+  val () = _plant_pwa_play_release(dir, "0123456789abcdef0123456789abcdef01234567", "v3.1.0", 5)
+in _judge_run(dir, _check_options("pwa", "planted/pwa.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::pwa: .github/workflows/play-release.yml: not canonical",
+     "0 passed by an allowlisted hash, 0 passed by a template, 1 not canonical", "", "pass, equal") end
 
 (* ... the same file with one byte changed is refused *)
 fn test_check_template_one_byte_changed_is_refused (): bool = let

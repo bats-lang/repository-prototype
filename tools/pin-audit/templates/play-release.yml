@@ -79,6 +79,7 @@ on:
 jobs:
   play-release:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     # One release at a time: two edits committed together would conflict
     concurrency:
       group: play-release-${{ inputs.package }}-${{ inputs.track }}
