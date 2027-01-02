@@ -390,13 +390,15 @@ in out end
 
 (* The class of a run of bytes: a decimal digit, a character of a
    repository's name (letters, digits, '.', '_', '-'), a character of a path
-   (those and '/'), printable ASCII (space to '~'). Every caller matches all
-   four (case+). *)
+   (those and '/'), printable ASCII (space to '~'), a character of the comment of a
+   pinned `uses:` line (those of a path, space, ',', '#', '(' and ')'; none a shell
+   expands, keyword: pin-audit blanked pins). Every caller matches all five (case+). *)
 #pub datatype byte_class =
   | Class_digit
   | Class_name
   | Class_path
   | Class_printable
+  | Class_pin_comment
 
 (* Whether the byte byte_value is in the class *)
 fn _in_class (byte_value: int, kind: byte_class): bool = let
@@ -409,6 +411,8 @@ in
   | Class_name() => digit || letter || mark
   | Class_path() => digit || letter || mark || byte_value = 47
   | Class_printable() => byte_value >= 32 && byte_value <= 126
+  | Class_pin_comment() =>
+      digit || letter || mark || byte_value = 47 || byte_value = 32 || byte_value = 44 || byte_value = 35 || byte_value = 40 || byte_value = 41
 end
 
 fun _class_end {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k} .<k - i>.

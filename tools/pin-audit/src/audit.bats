@@ -6,8 +6,9 @@
    tools/pin-audit/templates/ISSUE_TEMPLATE (files ending in .md, no holes, so equal byte for byte).
 
    A workflow file passes when exactly one holds, and is "not canonical"
-   otherwise: its sha256 is listed with its repository and path in
-   tools/pin-audit/allowlist.txt (allowlist.bats), or its bytes are a
+   otherwise: its sha256, taken with the commit and the comment of each pinned
+   `uses:` line blanked (pins.bats, keyword: pin-audit blanked pins), is listed with
+   its repository and path in tools/pin-audit/allowlist.txt (allowlist.bats), or its bytes are a
    template of tools/pin-audit/templates with the holes filled
    (template.bats). No line rule, no per-job rule, no YAML.
 
@@ -27,6 +28,7 @@
 
 staload "support.sats"
 staload "allowlist.sats"
+staload "pins.sats"
 staload "template.sats"
 staload "ticket.sats"
 staload "skiplist.sats"
@@ -272,7 +274,7 @@ fn _file_pass {path_loc:agz}{path_start,path_end:nat | path_start <= path_end; p
   val () = print_range(path_text, path_start, path_end)
 in print! (": pass, ") end
 
-(* The file whose bytes are content_text[0, content_len) and whose sha256 is hash_text[0, 64): its
+(* The file whose bytes are content_text[0, content_len) and whose sha256 with its pins blanked is hash_text[0, 64): its
    verdict is printed and its column returned *)
 fn _verdict {repository_loc,path_loc,content_loc,hash_loc,allowlist_loc:agz}{repository_start,repository_end,path_start,path_end,content_len,allowlist_len:nat | repository_start <= repository_end; repository_end <= 524288; path_start <= path_end; path_end <= 524288; content_len <= 524288; allowlist_len <= 524288}
   (repository_text: !$A.borrow(byte, repository_loc, 524288), repository_start: int repository_start, repository_end: int repository_end,
@@ -320,7 +322,7 @@ fn _verdict {repository_loc,path_loc,content_loc,hash_loc,allowlist_loc:agz}{rep
            val () = print! ("   sha256 ")
            val () = print_range(hash_text, 0, 64)
            val () = println! ()
-           val () = println! ("   the line to put in tools/pin-audit/allowlist.txt of bats-lang/repository-prototype first (a pull request there, merged before this one), the hash of this file as the next hash:")
+           val () = println! ("   the line to put in tools/pin-audit/allowlist.txt of bats-lang/repository-prototype first (a pull request there, merged before this one), the hash of this file (the commit and the comment of each pinned uses: line blanked, so not what sha256sum prints for a file with pins) as the next hash:")
            val () = print! ("   ")
          in allowlist_print_next(allowlist_text, allowlist_len, repository_text, repository_start, repository_end, path_text, path_start, path_end, hash_text) end
          else ()
@@ -344,9 +346,12 @@ fn _read_judge {repository_loc,path_loc,full_loc,allowlist_loc:agz}{repository_s
 in
   case+ ended of
   | Read_whole() => let
-      val hex = sha256_hex(content_array, content_len)
-      val @(hash_frozen, hash_view) = $A.freeze<byte>(hex)
       val @(content_frozen, content_view) = $A.freeze<byte>(content_array)
+      (* a relock moves only pins, so the hash is of the file with its pins blanked (keyword: pin-audit blanked pins) *)
+      val @(blanked_array, blanked_len) = pins_blanked(content_view, content_len)
+      val hex = sha256_hex(blanked_array, blanked_len)
+      val () = $A.free<byte>(blanked_array)
+      val @(hash_frozen, hash_view) = $A.freeze<byte>(hex)
       val file_column = _verdict(repository_text, repository_start, repository_end, path_text, path_start, path_end, content_view, content_len, hash_view, allowlist_text, allowlist_len, hints, offenders)
       val () = $A.drop<byte>(content_frozen, content_view)
       val () = $A.free<byte>($A.thaw<byte>(content_frozen))
