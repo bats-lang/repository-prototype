@@ -3481,6 +3481,32 @@ in _judge_run(dir, _check_options("quire", "planted/quire.git"), "GH_TOKEN=", 1,
      "::error title=pin audit::quire: .github/workflows/check.yml: not canonical",
      "0 passed by an allowlisted hash, 0 passed by a template, 8 not canonical", "", "pass, equal") end
 
+(* A case with this repository's own allowlist and pwa main's android.yml, the one file changed *)
+fn _plant_pwa_android {dir_len,commit_len,comment_len:nat | dir_len < 200}
+  (dir: string dir_len, commit: string commit_len, comment: string comment_len, mutate: int): void = let
+  val () = _fresh(dir)
+  val _ = run_ok("cp", args2(arg_text("allowlist.txt"), join_text2(dir, "/tools/pin-audit/allowlist.txt")))
+  val () = _plant(dir, "pwa")
+  val () = _plant_main_file(dir, "pwa", "android.yml", commit, comment, mutate)
+in _changes(dir, ".github/workflows/android.yml\n") end
+
+(* A relock of pwa that moves only pins passes with no allowlist line (repository-prototype#1281): pwa main's android.yml with
+   every `uses:` commit and comment moved passes by its template, not by a hash *)
+fn test_check_pwa_android_with_moved_pins_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-pwa-android-moved"
+  val () = _plant_pwa_android(dir, "0123456789abcdef0123456789abcdef01234567", "v3.1.0", ~1)
+in _judge_run(dir, _check_options("pwa", "planted/pwa.git"), "GH_TOKEN=", 0,
+     ".github/workflows/android.yml: pass, equal to the template android.yml with its holes filled",
+     "0 passed by an allowlisted hash, 1 passed by a template, 0 not canonical", "", "::error") end
+
+(* ... and with one byte that is no pin changed (offset 5, inside the first comment) it is refused *)
+fn test_check_pwa_android_one_byte_changed_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-pwa-android-changed"
+  val () = _plant_pwa_android(dir, "0123456789abcdef0123456789abcdef01234567", "v3.1.0", 5)
+in _judge_run(dir, _check_options("pwa", "planted/pwa.git"), "GH_TOKEN=", 1,
+     "::error title=pin audit::pwa: .github/workflows/android.yml: not canonical",
+     "0 passed by an allowlisted hash, 0 passed by a template, 1 not canonical", "", "pass, equal") end
+
 (* A case with this repository's own allowlist and pwa main's play-release.yml, the one file changed *)
 fn _plant_pwa_play_release {dir_len,commit_len,comment_len:nat | dir_len < 200}
   (dir: string dir_len, commit: string commit_len, comment: string comment_len, mutate: int): void = let
