@@ -1,0 +1,924 @@
+# Builds the Android app of a Capacitor project written by this
+# package's create_android, taken from an artifact of the calling
+# workflow (the project's directory and its PWA's), into a release AAB
+# and APK, uploaded as the artifacts release-aab and release-apk.
+#
+# Call it after the job that uploads the artifact:
+#
+#   android:
+#     needs: build
+#     uses: bats-lang/pwa/.github/workflows/android.yml@main
+#     secrets: inherit
+#     with:
+#       artifact: my-app-android
+#       project-dir: android
+#
+# With smoke-test-text set, a second job installs the APK on an Android
+# emulator (API 34, AOSP's image without Google Play services,
+# hardware-accelerated on the Linux runner, a screen 320 dp wide at 3x),
+# launches
+# it and waits for that text, which should be one only the app's wasm
+# renders; it fails when the text never shows, the app crashes or the
+# page logs a console error, and uploads a screenshot, the UI dump, the
+# logcat and, when the text never showed, the page's DOM (dom.html; area
+# keyword android-smoke, pwa#166) as the artifact android-smoke-test.
+# The emulator step runs again when the action's SDK install failed before an
+# emulator started (bats-lang/pwa#214, area keyword android-smoke).
+# emulator-extra-options adds options to the emulator's (a throttled one, pwa#207). With smoke-share-file
+# (a path in the artifact), smoke-share-type and smoke-share-text set,
+# it then starts the app anew with that file (VIEW) and waits for that
+# text too, turns and recreates the app, and opens and shares the file
+# with it while it is open (VIEW, SEND): each intent's file must be
+# handed to the page once, and none again as the app is turned or
+# recreated (bats-lang/quire#247).
+#
+# Signing uses the caller's secrets (passed with `secrets: inherit`):
+# KEYSTORE_BASE64 (the keystore file, base64-encoded), KEYSTORE_PASSWORD,
+# KEY_ALIAS and KEY_PASSWORD. Without KEYSTORE_BASE64 the build is
+# unsigned, unless require-signed is set, which fails it instead. When
+# the build is signed, the AAB and the APK are checked to be signed by
+# that key: each one's signer certificate must have the SHA-256
+# fingerprint of the keystore's KEY_ALIAS certificate. The version code
+# is the caller's run number plus version-code-offset: each upload to
+# Google Play needs a higher one.
+#
+# With pwa-ref set (the commit this workflow was called at: a reusable
+# workflow cannot read it, so the caller says it, as for play-release.yml)
+# and a signing key, the key's SHA-1 and SHA-256 fingerprints are printed
+# in the job log and summary (scripts/key-fingerprints.sh; keytool, no
+# password or key material). With play-signing-sha1 too (Play Console,
+# Protected with Play, Play app signing certificate) the job fails when
+# that is the upload key's SHA-1 or not a SHA-1 fingerprint: Play re-signs
+# with its own key, so an Android OAuth client registered with the upload
+# key's SHA-1 fails only on the app installed from Play (bats-lang/pwa#96).
+#
+# With publish false (a branch or pull request, say) the AAB and APK are
+# built, signed and checked the same way, but not uploaded as artifacts:
+# the smoke test gets the APK through an artifact that it deletes once
+# it passes (a failed one keeps it for its day, so the test alone can be
+# re-run). So a branch shows that the signed release will build,
+# without publishing one.
+#
+# The build keeps its pnpm and Maven downloads between runs (the cache
+# android-downloads-*); a build that fails resolving a Gradle dependency
+# runs again, twice at most, with a warning for each (bats-lang/pwa#276).
+# The JDK is cached by setup-java (cache-jdk, bats-lang/pwa#292).
+# A failed build or smoke test prints why into the job log itself:
+# Gradle's cause, or the app's processes, threads, screen, page and
+# logcat, and the emulator's own log (bats-lang/quire#258).
+name: android
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: The artifact holding the Capacitor project and its PWA
+        required: true
+        type: string
+      project-dir:
+        description: The Capacitor project's directory inside the artifact
+        required: true
+        type: string
+      version-code-offset:
+        description: Added to the run number to give the version code
+        required: false
+        type: number
+        default: 0
+      smoke-test-text:
+        description: Text the app shows once it runs; empty for no emulator test
+        required: false
+        type: string
+        default: ''
+      smoke-share-file:
+        description: A file in the artifact to open the app with, and share with it, after it runs; empty for none
+        required: false
+        type: string
+        default: ''
+      smoke-share-type:
+        description: The shared file's MIME type
+        required: false
+        type: string
+        default: ''
+      smoke-share-text:
+        description: Text the app shows once it has taken the file
+        required: false
+        type: string
+        default: ''
+      pwa-ref:
+        description: The commit of bats-lang/pwa this workflow was called at; with it, the signing key's fingerprints are printed (its script is taken from it)
+        required: false
+        type: string
+        default: ''
+      play-signing-sha1:
+        description: Play's app signing certificate SHA-1 (AA:BB:..., 20 bytes); the job fails when it is the signing key's own SHA-1. Needs pwa-ref
+        required: false
+        type: string
+        default: ''
+      require-signed:
+        description: Fail when there is no signing key, instead of building unsigned
+        required: false
+        type: boolean
+        default: false
+      publish:
+        description: Upload the AAB and APK as the artifacts release-aab and release-apk
+        required: false
+        type: boolean
+        default: true
+      emulator-extra-options:
+        description: Options added to the emulator's own, for a run on a throttled emulator (android-smoke, pwa#207), say "-cores 1"
+        required: false
+        type: string
+        default: ''
+    secrets:
+      KEYSTORE_BASE64:
+        required: false
+      KEYSTORE_PASSWORD:
+        required: false
+      KEY_ALIAS:
+        required: false
+      KEY_PASSWORD:
+        required: false
+
+jobs:
+  build-android:
+    needs: sdk-pins-tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The job's clock, read by the last step (bats-lang/pwa#319; area: job-took)
+      - name: Start the clock
+        run: echo "JOB_TOOK_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ inputs.artifact }}
+          path: app
+
+      # Node's installation, restored into the runner's tool cache before
+      # setup-node asks for it (bats-lang/pwa#298; area: node-cache).
+      # setup-node looks for node/<version>/x64 and its marker x64.complete
+      # in RUNNER_TOOL_CACHE first and downloads from github.com only when
+      # they are not there; the cache of a job before holds that directory
+      # after a job that passed, so a warm cache downloads nothing. The
+      # key is the version of .nvmrc (a workflow expression cannot read a
+      # file, hence the one line that does)
+      - name: Name the Node installation
+        id: node
+        env:
+          NVMRC: app/${{ inputs.project-dir }}/.nvmrc
+        run: echo "version=$(cat "$NVMRC")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Node installation of an earlier job
+        id: restore-node
+        uses: actions/cache/restore@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ runner.tool_cache }}/node/${{ steps.node.outputs.version }}
+          key: node-tool-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.version }}
+
+      - uses: actions/setup-node@@@COMMIT@@ # @@COMMENT@@
+        with:
+          node-version-file: app/${{ inputs.project-dir }}/.nvmrc
+
+      # The JDK comes from setup-java's own cache of it when the download
+      # fails (bats-lang/pwa#292; area: jdk-cache): cache-jdk saves the
+      # installation of the pinned version after a job that passed and
+      # restores it before any download, and a miss downloads, so a failed
+      # download with nothing cached still fails this step
+      - uses: actions/setup-java@@@COMMIT@@ # @@COMMENT@@
+        with:
+          distribution: temurin
+          java-version-file: app/${{ inputs.project-dir }}/.java-version
+          cache-jdk: true
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          REQUIRE_SIGNED: ${{ inputs.require-signed }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            # The key's certificate fingerprint, which the AAB and APK must
+            # be signed with (keytool fails here on a wrong password or alias)
+            FP=$(keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+              | sed -n 's/^[[:space:]]*SHA256: *//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+            test -n "$FP" || { echo "::error::No SHA-256 fingerprint for alias KEY_ALIAS in the keystore"; exit 1; }
+            echo "SIGNING_SHA256=$FP" >> "$GITHUB_ENV"
+          elif [ "$REQUIRE_SIGNED" = "true" ]; then
+            echo "::error::No KEYSTORE_BASE64 secret, and require-signed is set"
+            exit 1
+          else
+            echo "No KEYSTORE_BASE64 secret: the build is unsigned"
+          fi
+
+      # The fingerprints of the signing key, from the script of the commit
+      # the caller names (the caller's own repository is not checked out
+      # here), and Play's app signing SHA-1 refused when it is the key's
+      # a commit, not a branch or tag, and nothing else for the checkout
+      - name: Check pwa-ref
+        if: env.ANDROID_KEYSTORE != '' && inputs.pwa-ref != ''
+        env:
+          PWA_REF: ${{ inputs.pwa-ref }}
+        run: |
+          # (a case, not grep -x, which judges one line of a value at a time)
+          case $PWA_REF in
+            *[!0-9a-f]*) ;;
+            ????????????????????????????????????????) exit 0 ;;
+          esac
+          echo "::error::pwa-ref is not a 40-digit lower case commit"
+          exit 1
+
+      - name: Get the fingerprint script
+        if: env.ANDROID_KEYSTORE != '' && inputs.pwa-ref != ''
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: bats-lang/pwa
+          ref: ${{ inputs.pwa-ref }}
+          path: pwa
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Signing key fingerprints
+        if: env.ANDROID_KEYSTORE != '' && inputs.pwa-ref != ''
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PLAY_SIGNING_SHA1: ${{ inputs.play-signing-sha1 }}
+        run: sh pwa/scripts/key-fingerprints.sh "$ANDROID_KEYSTORE"
+
+      - name: A Play signing SHA-1 needs pwa-ref
+        if: inputs.play-signing-sha1 != '' && inputs.pwa-ref == ''
+        run: |
+          echo "::error::play-signing-sha1 is checked by a script taken from pwa-ref, which is not set"
+          exit 1
+
+      - name: A Play signing SHA-1 needs a signing key
+        if: inputs.play-signing-sha1 != '' && env.ANDROID_KEYSTORE == ''
+        run: |
+          echo "::error::play-signing-sha1 is given but the build has no signing key (no KEYSTORE_BASE64 secret) to compare it with"
+          exit 1
+
+      # The pnpm packages and Maven artifacts the build downloads, kept
+      # between runs: a build that fetched all of them from the network
+      # each time failed whenever one fetch timed out (dl.google.com's
+      # "Read timed out", bats-lang/quire#258). One set per month and per
+      # project (its package.json, the Gradle file and the two scripts pwa
+      # writes), saved under that exact key only when it was not there. A
+      # key that misses restores the newest earlier set of the month and
+      # then of the os (restore-keys, bats-lang/pwa#296), so a build that
+      # changed one of those files, or the first of a month, does not start
+      # with nothing when github.com answers 504 (GitHub drops a set unused
+      # for 7 days). What the build resolves is still
+      # what package.json and the Gradle files say; anything missing is
+      # downloaded; a Gradle dependency that cannot be resolved runs the
+      # build again (bats-lang/pwa#276), and any other download that
+      # fails fails the build
+      - name: Name the downloads
+        id: downloads
+        env:
+          PROJECT: app/${{ inputs.project-dir }}
+        run: |
+          SET=$(cat "$PROJECT/package.json" "$PROJECT/android-release.gradle" "$PROJECT/build-android.sh" "$PROJECT/fetch-pnpm.sh" | sha256sum | cut -c1-32)
+          MONTH=$(date -u +%Y-%m)
+          echo "month=$MONTH" >> "$GITHUB_OUTPUT"
+          echo "key=android-downloads-${{ runner.os }}-$MONTH-$SET" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the downloads of an earlier build
+        id: restore-downloads
+        uses: actions/cache/restore@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: |
+            ~/.cache/node/corepack
+            ~/.local/share/pnpm/store
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.downloads.outputs.key }}
+          restore-keys: |
+            android-downloads-${{ runner.os }}-${{ steps.downloads.outputs.month }}-
+            android-downloads-${{ runner.os }}-
+
+      # Gradle prints a failed build's stack trace, for its cause
+      # (bats-lang/quire#258)
+      - name: Configure Gradle
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat >> "$HOME/.gradle/gradle.properties" <<'PROPERTIES'
+          org.gradle.logging.stacktrace=all
+          PROPERTIES
+
+      - name: Get the build's retry tool
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: android-sdk-pins
+          path: sdk-pins-bin
+
+      - name: Make the build's retry tool runnable
+        run: chmod +x sdk-pins-bin/android-sdk-pins
+
+      # Runs the build at most 3 times in all, when it failed resolving a
+      # Gradle dependency (bats-lang/pwa#276; area: android-gradle-retry)
+      - name: Build release AAB and APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RUN_NUMBER: ${{ github.run_number }}
+          VERSION_CODE_OFFSET: ${{ inputs.version-code-offset }}
+          GRADLE_PROJECT: app/${{ inputs.project-dir }}/android
+        run: |
+          export ANDROID_VERSION_CODE=$((RUN_NUMBER + VERSION_CODE_OFFSET))
+          echo "Version code: $ANDROID_VERSION_CODE"
+          "$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins" build-again "$RUNNER_TEMP/build-android.log" sh "app/${{ inputs.project-dir }}/build-android.sh"
+
+      # The Gradle daemon is stopped first, so that no file of the
+      # cache is still being written while it is saved
+      - name: Stop Gradle
+        if: steps.restore-downloads.outputs.cache-hit != 'true'
+        run: cd "app/${{ inputs.project-dir }}/android" && ./gradlew --stop
+
+      - name: Keep the downloads
+        if: steps.restore-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: |
+            ~/.cache/node/corepack
+            ~/.local/share/pnpm/store
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.downloads.outputs.key }}
+
+      # Why a build failed, in the job log itself (bats-lang/quire#258):
+      # Gradle's or pnpm's cause, the Gradle daemons' own logs, and the
+      # runner's memory and disk
+      - name: Say why the build failed
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/build-android.log"
+          # a step before the build failed: the build never ran
+          touch "$LOG"
+          echo "== The failure's cause"
+          sed -n '/^\* What went wrong:/,/^\* Try:/p' "$LOG"
+          grep -E '^(Caused by: | *ERR_PNPM_)' "$LOG" | sort | uniq -c | sort -rn | head -40 || true
+          while read -r line; do echo "::error::$line"; done <<CAUSES
+          $(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$LOG" | grep -E '^ *> ' | head -8)
+          CAUSES
+          echo "== The Gradle daemons' logs (last 60 lines each)"
+          for f in "$HOME"/.gradle/daemon/*/daemon-*.out.log; do
+            [ -f "$f" ] || continue
+            echo "-- $f"; tail -60 "$f"
+          done
+          echo "== Memory and disk"
+          free -m; df -h / "$HOME"
+          sudo dmesg | grep -iE 'out of memory|killed process' | tail -20 || true
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" "app/${{ inputs.project-dir }}/android/app/release.jks"
+
+      - name: Verify AAB and APK
+        run: |
+          OUT="app/${{ inputs.project-dir }}/android/app/build/outputs"
+          AAB=$(find "$OUT/bundle/release" -name "*.aab" | head -1)
+          APK=$(find "$OUT/apk/release" -name "*.apk" | head -1)
+          test -n "$AAB" && test -s "$AAB"
+          test -n "$APK" && test -s "$APK"
+          echo "AAB: $AAB ($(stat -c%s "$AAB") bytes)"
+          echo "APK: $APK ($(stat -c%s "$APK") bytes)"
+          echo "AAB=$AAB" >> "$GITHUB_ENV"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      # The APK registers exactly the plugins the project installs (its
+      # package.json, which pwa writes from bridge's table), and holds
+      # each one's class: a plugin that pnpm put where Capacitor does not
+      # look would otherwise be left out without an error (quire#321)
+      - name: Verify the APK's plugins
+        env:
+          PROJECT: app/${{ inputs.project-dir }}
+        run: |
+          unzip -p "$APK" assets/capacitor.plugins.json > "$RUNNER_TEMP/plugins.json"
+          unzip -p "$APK" 'classes*.dex' > "$RUNNER_TEMP/classes.dex"
+          python3 - "$PROJECT/package.json" "$RUNNER_TEMP/plugins.json" "$RUNNER_TEMP/classes.dex" <<'PLUGINS'
+          import json, sys
+          package_json, plugins_json, dex = sys.argv[1:4]
+          installed = set(json.load(open(package_json))["dependencies"]) - {"@capacitor/core", "@capacitor/android"}
+          plugins = json.load(open(plugins_json))
+          registered = [p["pkg"] for p in plugins]
+          print("The APK's plugins: " + ", ".join("%s (%s)" % (p["pkg"], p["classpath"]) for p in plugins))
+          failed = False
+          if len(registered) != len(set(registered)) or set(registered) != installed:
+              failed = True
+              for name in sorted(installed - set(registered)):
+                  print("::error::%s is installed but not in the APK's capacitor.plugins.json" % name)
+              for name in sorted(set(registered) - installed):
+                  print("::error::%s is in the APK's capacitor.plugins.json but not installed" % name)
+              if len(registered) != len(set(registered)):
+                  print("::error::the APK's capacitor.plugins.json names a plugin twice")
+          classes = open(dex, "rb").read()
+          for p in plugins:
+              if ("L" + p["classpath"].replace(".", "/") + ";").encode() not in classes:
+                  failed = True
+                  print("::error::%s's class %s is not in the APK's dex" % (p["pkg"], p["classpath"]))
+          if failed:
+              sys.exit(1)
+          print("The APK registers the %d plugins the project installs, each with its class" % len(installed))
+          PLUGINS
+
+      - name: Verify the signatures
+        if: env.SIGNING_SHA256 != ''
+        run: |
+          # The AAB is JAR-signed: every entry verified, and signed by the key
+          jarsigner -verify -strict "$AAB" | tee "$RUNNER_TEMP/jarsigner.txt"
+          grep -q '^jar verified' "$RUNNER_TEMP/jarsigner.txt" || { echo "::error::The AAB is not signed"; exit 1; }
+          AAB_FP=$(keytool -printcert -jarfile "$AAB" | sed -n 's/^[[:space:]]*SHA256: *//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          echo "AAB signer SHA-256: $AAB_FP"
+          [ "$AAB_FP" = "$SIGNING_SHA256" ] || { echo "::error::The AAB is signed with another key"; exit 1; }
+          # The APK is APK-signed (v2+): apksigner checks it, and names its signer
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/apksigner.txt"
+          # apksigner names the signer "Signer #1" or, for a v2-only
+          # signature, "V2 Signer"
+          APK_FP=$(sed -n 's/^.*Signer.* certificate SHA-256 digest: *//p' "$RUNNER_TEMP/apksigner.txt" | head -1 | tr 'A-F' 'a-f')
+          echo "APK signer SHA-256: $APK_FP"
+          [ "$APK_FP" = "$SIGNING_SHA256" ] || { echo "::error::The APK is signed with another key"; exit 1; }
+          echo "The AAB and APK are signed with the release key"
+
+      - name: Upload AAB
+        if: inputs.publish
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: release-aab
+          path: app/${{ inputs.project-dir }}/android/app/build/outputs/bundle/release/*.aab
+
+      - name: Upload APK
+        if: inputs.publish
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: release-apk
+          path: app/${{ inputs.project-dir }}/android/app/build/outputs/apk/release/*.apk
+
+      # Not published: the smoke test's copy of the APK, which it deletes
+      # once it passes
+      - name: Hand the APK to the smoke test
+        if: ${{ !inputs.publish && inputs.smoke-test-text != '' }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: smoke-apk
+          path: app/${{ inputs.project-dir }}/android/app/build/outputs/apk/release/*.apk
+          retention-days: 1
+
+      # Last but the job's duration, so that only a job that passed saves (bats-lang/pwa#298; area: node-cache)
+      - name: Keep the Node installation
+        if: steps.restore-node.outputs.cache-hit != 'true'
+        uses: actions/cache/save@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: ${{ runner.tool_cache }}/node/${{ steps.node.outputs.version }}
+          key: node-tool-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.version }}
+
+      - name: Job duration
+        if: always()
+        run: echo "job took $(( $(date +%s) - JOB_TOOK_START )) s"
+
+  # The tool that installs the smoke test's SDK packages at their pins
+  # (tools/android-sdk-pins, bats-lang/pwa#137), built in a job of its own
+  # that the build and the smoke test wait for (build-android runs the build
+  # through it, bats-lang/pwa#276). Its source is read from the commit this
+  # workflow runs at (job.workflow_sha).
+  sdk-pins-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Start the clock
+        run: echo "JOB_TOOK_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Check this workflow's commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          # a value that is not a commit stops the job before the checkout,
+          # which would otherwise read the default branch
+          case $WORKFLOW_SHA in
+            *[!0-9a-f]*) ;;
+            ????????????????????????????????????????) exit 0 ;;
+          esac
+          echo "::error::job.workflow_sha is not a 40-digit lower case commit: $WORKFLOW_SHA"
+          exit 1
+
+      - name: Get the tool's source
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pwa
+          sparse-checkout: |
+            tools/android-sdk-pins
+            .github/bats-version
+            .github/repository-version
+          persist-credentials: false
+
+      # The compiler pwa pins (.github/bats-version) and the package
+      # repository at .github/repository-version, as pwa's own check job
+      # sets them up, called by commit
+      - name: Set up bats
+        id: bats
+        uses: bats-lang/bats/.github/actions/setup@@@COMMIT@@ # @@COMMENT@@
+        with:
+          working-directory: pwa/tools/android-sdk-pins
+          bats-version-file: ../../.github/bats-version
+          repository-version-file: ../../.github/repository-version
+          commit: ${{ job.workflow_sha }}
+
+      - name: Build the tool
+        working-directory: pwa/tools/android-sdk-pins
+        run: |
+          # `bats build --release` is not a flag: bats prints its usage and exits 0
+          bats build --only release --repository "$HOME/repository"
+          test -f dist/release/android-sdk-pins
+
+      - name: Hand the tool to the jobs that wait for it
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: android-sdk-pins
+          path: pwa/tools/android-sdk-pins/dist/release/android-sdk-pins
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Job duration
+        if: always()
+        run: echo "job took $(( $(date +%s) - JOB_TOOK_START )) s"
+
+  smoke-test:
+    needs: [build-android, sdk-pins-tool]
+    if: inputs.smoke-test-text != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Start the clock
+        run: echo "JOB_TOOK_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ inputs.artifact }}
+          path: app
+
+      - uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: ${{ inputs.publish && 'release-apk' || 'smoke-apk' }}
+          path: apk
+
+      - name: Get the SDK pins tool
+        uses: actions/download-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: android-sdk-pins
+          path: sdk-pins-bin
+
+      # (bats-lang/pwa#292; area: jdk-cache, as in build-android)
+      - uses: actions/setup-java@@@COMMIT@@ # @@COMMENT@@
+        with:
+          distribution: temurin
+          java-version-file: app/${{ inputs.project-dir }}/.java-version
+          cache-jdk: true
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Find the APK
+        run: echo "SMOKE_APK=$(find apk -name '*.apk' | head -1)" >> "$GITHUB_ENV"
+
+      - name: Check this workflow's commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          # the pins are read from the commit this workflow runs at
+          # (job.workflow_sha: the called file's own commit, as the caller's
+          # pin says); a value that is not one stops the job before the
+          # checkout, which would otherwise read the default branch
+          case $WORKFLOW_SHA in
+            *[!0-9a-f]*) ;;
+            ????????????????????????????????????????) exit 0 ;;
+          esac
+          echo "::error::job.workflow_sha is not a 40-digit lower case commit: $WORKFLOW_SHA"
+          exit 1
+
+      - name: Get the SDK pins
+        uses: actions/checkout@@@COMMIT@@ # @@COMMENT@@
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pwa
+          sparse-checkout: tools/android-sdk-pins
+          persist-credentials: false
+
+      # The digest of pins.txt that the system image's cache key ends with,
+      # computed by the tool (`android-sdk-pins key`, SHA-256 of the file),
+      # which tests/android-sdk-pins/check.sh tests: a pin that moves changes
+      # it (bats-lang/pwa#138; area keyword android-smoke). A tool that
+      # fails fails the step: no key is made with an empty digest
+      - name: Name the system image's cache
+        id: image-pins
+        working-directory: pwa/tools/android-sdk-pins
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins"
+          DIGEST=$("$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins" key)
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      # The system image, kept between runs: its download is large. Keyed on
+      # the pins, so a pin that moves is a new key; what a hit restores is
+      # used only if its package.xml is the pinned one (android-sdk-pins
+      # replaces it otherwise). The cache is saved only by a run that passed
+      - name: Keep the system image
+        uses: actions/cache@@@COMMIT@@ # @@COMMENT@@
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-34/default/x86_64
+          key: system-image-android-34-default-x86_64-${{ steps.image-pins.outputs.digest }}
+
+      # The four SDK packages the emulator runs on (platform-tools,
+      # platforms;android-34, the emulator, the system image) at the
+      # revisions tools/android-sdk-pins/pins.txt names, each download
+      # checked against the SHA-1 of Google's repository XML, tried again
+      # on a dropped or cut-short download and refused on a mismatch
+      # (bats-lang/pwa#137; area keyword android-smoke, .claude/rules/android-smoke.md).
+      # The emulator action installs the newest of the same packages
+      # after this: a no-op while the pins are the newest, and replaced by
+      # the pins again just before the emulator starts (its
+      # pre-emulator-launch-script) when Google has published newer ones
+      - name: Install the emulator's SDK packages at their pins
+        env:
+          SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo "::error::No sdkmanager at $SDKMANAGER"; exit 1; }
+          # The licences, as the emulator action accepts them (the image has
+          # them accepted already)
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          chmod +x sdk-pins-bin/android-sdk-pins
+          cd pwa/tools/android-sdk-pins
+          "$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins" install "$SDK_ROOT"
+
+      # What a failed smoke test prints into the job log while the
+      # emulator still runs (bats-lang/quire#258): the app's processes and
+      # threads, dumpsys activity, window and gfxinfo for the app, the
+      # screen as text (uiautomator), and the logcat: the app's tail,
+      # every process's warnings and errors, and the graphics stack's
+      - name: Write what a failed smoke test prints
+        run: |
+          cat > "$RUNNER_TEMP/smoke-evidence.sh" <<'EVIDENCE'
+          #!/bin/sh
+          # usage: smoke-evidence.sh <capacitor.config.json>
+          APP_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["appId"])' "$1")
+          section() { echo; echo "======== $1"; }
+          section "Processes (the app, its WebView, graphics)"
+          adb shell ps -A -o PID,PPID,S,WCHAN,TIME,RSS,NAME | grep -iE "PID|$APP_ID|webview|sandboxed|surfaceflinger|composer|allocator" || true
+          PID=$(adb shell pidof "$APP_ID" | tr -d '\r')
+          echo "The app's pid: ${PID:-none}"
+          section "dumpsys activity (the app's activities and process)"
+          adb shell dumpsys activity -p "$APP_ID" activities | head -120
+          adb shell dumpsys activity -p "$APP_ID" processes | head -80
+          section "dumpsys window (focus)"
+          adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow|mDisplayFrozen|mScreenOn|mAwake' | head -20
+          section "dumpsys gfxinfo (the app's frames)"
+          adb shell dumpsys gfxinfo "$APP_ID" | head -70
+          section "The screen (uiautomator dump): each node's text and description"
+          if adb shell uiautomator dump /sdcard/evidence.xml >/dev/null 2>&1; then
+            adb shell cat /sdcard/evidence.xml > "$RUNNER_TEMP/evidence.xml"
+            python3 - "$RUNNER_TEMP/evidence.xml" <<'NODES'
+          import sys, xml.etree.ElementTree as E
+          for n in E.parse(sys.argv[1]).iter('node'):
+              t, d = n.get('text', ''), n.get('content-desc', '')
+              print(n.get('class', '').split('.')[-1], n.get('bounds', ''), repr(t) if t else '', ('desc=' + repr(d)) if d else '')
+          NODES
+          else
+            echo "uiautomator could not dump the screen"
+          fi
+          if [ -n "$PID" ]; then
+            section "The app's threads: main (the first), RenderThread and the WebView's (debuggerd -b)"
+            adb root >/dev/null 2>&1; adb wait-for-device
+            for p in $PID $(adb shell pidof com.android.webview:sandboxed_process0 2>/dev/null | tr -d '\r'); do
+              adb shell debuggerd -b "$p" 2>/dev/null | awk '
+                /^"/ { keep = (++threads == 1 || $0 ~ /"(main|RenderThread|hwuiTask[0-9]*|CrRendererMain|CrGpuMain|Chrome_InProcGpu|VizCompositorTh|Compositor|GLThread)/); n = 0 }
+                /^(----- pid|Cmd line)/ { print }
+                keep && n < 18 { print; n++ }'
+            done
+            section "logcat: the app (last 300 lines)"
+            adb logcat -d --pid="$PID" | tail -300
+          fi
+          section "The page, through the WebView's DevTools (on a debuggable image, every app's)"
+          SOCKET=$(adb shell cat /proc/net/unix | grep -o "webview_devtools_remote_${PID:-none}" | head -1)
+          if [ -n "$SOCKET" ] && adb forward tcp:9222 "localabstract:$SOCKET" >/dev/null; then
+            timeout 60 python3 "$RUNNER_TEMP/page-state.py" 9222 || echo "DevTools did not answer"
+            adb forward --remove tcp:9222
+          else
+            echo "No DevTools socket for the app"
+          fi
+          section "Graphics properties"
+          adb shell getprop | grep -iE 'gles|opengl|vulkan|gfx|hwui|renderer|egl' || true
+          section "logcat: every process's warnings and errors (last 150 lines)"
+          adb logcat -d '*:W' | tail -150
+          section "logcat: the graphics stack (last 120 lines)"
+          adb logcat -d | grep -iE 'OpenGLRenderer|EGL|gralloc|goldfish|gfxstream|vulkan|SurfaceFlinger|HWComposer|chromium.*(gpu|GPU|viz|compositor)' | tail -120
+          EVIDENCE
+          cat > "$RUNNER_TEMP/page-state.py" <<'PAGE'
+          # usage: page-state.py <port>: through the WebView's DevTools (forwarded
+          # to localhost:<port>), what each page's document holds and whether it
+          # still gets animation frames
+          import base64, json, os, socket, struct, sys, urllib.request
+          port = int(sys.argv[1])
+          direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          pages = json.load(direct.open(f"http://127.0.0.1:{port}/json", timeout=10))
+          EXPRESSION = """(async () => {
+            const frame = new Promise(r => requestAnimationFrame(() => r('yes')));
+            const late = new Promise(r => setTimeout(() => r('no, none in 3 s'), 3000));
+            return JSON.stringify({
+              url: location.href, readyState: document.readyState,
+              visibility: document.visibilityState, focus: document.hasFocus(),
+              elements: document.getElementsByTagName('*').length,
+              text: (document.body ? document.body.innerText : '').slice(0, 600),
+              animationFrame: await Promise.race([frame, late]),
+            });
+          })()"""
+          def frame(sock, text):
+              data = text.encode()
+              head = bytes([0x81])
+              n = len(data)
+              head += bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack('>H', n) if n < 65536 else bytes([0x80 | 127]) + struct.pack('>Q', n)
+              mask = os.urandom(4)
+              sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+          def read_exact(sock, n):
+              b = b''
+              while len(b) < n:
+                  c = sock.recv(n - len(b))
+                  if not c: raise EOFError
+                  b += c
+              return b
+          def receive(sock):
+              b0, b1 = read_exact(sock, 2)
+              n = b1 & 0x7f
+              if n == 126: n = struct.unpack('>H', read_exact(sock, 2))[0]
+              elif n == 127: n = struct.unpack('>Q', read_exact(sock, 8))[0]
+              return read_exact(sock, n).decode(errors='replace')
+          for page in pages:
+              print(f"page: {page.get('type')} {page.get('url')} attached={page.get('attached')}")
+              ws = page.get('webSocketDebuggerUrl')
+              if not ws: continue
+              path = ws.split(str(port), 1)[1]
+              sock = socket.create_connection(('127.0.0.1', port), timeout=15)
+              key = base64.b64encode(os.urandom(16)).decode()
+              sock.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+              reply = b''
+              while b'\r\n\r\n' not in reply: reply += sock.recv(1)
+              frame(sock, json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                      "params": {"expression": EXPRESSION, "awaitPromise": True, "returnByValue": True}}))
+              try:
+                  while True:
+                      m = json.loads(receive(sock))
+                      if m.get('id') == 1:
+                          r = m.get('result', {}).get('result', {})
+                          print(r.get('value', m))
+                          break
+              except (socket.timeout, EOFError) as e:
+                  print(f"the page did not answer: {e!r}")
+              sock.close()
+          PAGE
+
+      # The action installs the SDK packages itself (sdkmanager, which fetches
+      # Google's repository manifests again) and has no retry and no input to skip
+      # that install; a manifest cut short failed the job before any emulator
+      # started (bats-lang/pwa#214; area keyword android-smoke). So the step runs
+      # again when the first attempt failed before an emulator started (the marker
+      # is made by the pre-emulator-launch-script, which runs after the install;
+      # `android-sdk-pins decide` decides and the log says which attempt runs). A
+      # failure after the emulator started is the test's verdict and is not run
+      # again. The first attempt's log stays in the job log as its own step; the
+      # second attempt repeats its env and with by alias
+      - name: Run the app on an emulator (attempt 1 of 2)
+        id: emulator1
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@@@COMMIT@@ # @@COMMENT@@
+        env: &emulator-env
+          SMOKE_TEXT: ${{ inputs.smoke-test-text }}
+          SMOKE_SHARE_FILE: ${{ inputs.smoke-share-file }}
+          SMOKE_SHARE_TYPE: ${{ inputs.smoke-share-type }}
+          SMOKE_SHARE_TEXT: ${{ inputs.smoke-share-text }}
+        with: &emulator-with
+          api-level: 34
+          arch: x86_64
+          # AOSP's image, without Google Play services: on a fresh boot
+          # they restart their process once a module is updated, at no set
+          # time, and Android then kills every app holding a connection to
+          # one of their providers. Android System WebView holds one to
+          # their FontsProvider (its emoji font) for as long as it runs, so
+          # the app under test was killed whenever the restart came during
+          # the test (bats-lang/quire#220). The app uses nothing of Play
+          # services
+          target: default
+          disable-animations: true
+          # The screen: 320 dp wide, the narrowest width WCAG's Reflow
+          # asks for (bats-lang/quire#265 was found at it), at a phone's
+          # density of today: 960x1920 pixels at 480 dpi (3x), not the
+          # AVD's default 320x640 at 160 dpi, whose screenshots are
+          # blurred. The action has no input for the screen (`profile`
+          # names only a hardware profile, and none is 320 dp at 3x), so
+          # -skin sets the size and the AVD's config.ini, written after
+          # the action makes it, the density
+          # The action's own options, but the emulator's output goes to a
+          # file, which is printed after the test (bats-lang/quire#258)
+          # (the file is made first: the emulator does not create it)
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -skin 960x1920
+            ${{ inputs.emulator-extra-options }}
+            -stdouterr-file ${{ runner.temp }}/emulator.log
+          # The SDK pins again (android-sdk-pins, pwa#137): the action installed
+          # the newest packages first, which replaced the pins if Google has
+          # published newer ones
+          pre-emulator-launch-script: |
+            touch "$RUNNER_TEMP/emulator-installed"
+            cd "$GITHUB_WORKSPACE/pwa/tools/android-sdk-pins" && "$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins" install /usr/local/lib/android/sdk
+            touch "$RUNNER_TEMP/emulator.log"
+            config="${ANDROID_AVD_HOME:-$HOME/.android/avd}/test.avd/config.ini" && sed -i '/^hw\.lcd\.\(width\|height\|density\)=/d' "$config" && printf 'hw.lcd.width=960\nhw.lcd.height=1920\nhw.lcd.density=480\n' >> "$config" && grep -E '^(hw\.lcd|skin)\.' "$config"
+          # The screen is checked first, and named in a notice: a screen
+          # other than 960x1920 at 480 dpi fails the job. A failed test
+          # prints, while the emulator still runs, what the
+          # app, Android and the screen were doing (smoke-evidence.sh, for
+          # at most 10 minutes: an adb call that hangs does not hold the
+          # job to its 6-hour limit)
+          script: >-
+            screen="$(adb shell wm size | tr -d '\r' | tr '\n' ' ')$(adb shell wm density | tr -d '\r' | tr '\n' ' ')";
+            case "$screen" in *"Physical size: 960x1920"*"Physical density: 480"*) echo "::notice::The emulator's screen: $screen";;
+            *) echo "::error::The emulator's screen is not 960x1920 at 480 dpi: $screen"; exit 1;; esac;
+            if [ -n "$SMOKE_SHARE_FILE" ];
+            then sh "app/${{ inputs.project-dir }}/smoke-test.sh" "$SMOKE_APK" "$SMOKE_TEXT" smoke "app/$SMOKE_SHARE_FILE" "$SMOKE_SHARE_TYPE" "$SMOKE_SHARE_TEXT";
+            else sh "app/${{ inputs.project-dir }}/smoke-test.sh" "$SMOKE_APK" "$SMOKE_TEXT" smoke;
+            fi
+            || { timeout 600 sh "$RUNNER_TEMP/smoke-evidence.sh" "app/${{ inputs.project-dir }}/capacitor.config.json"; exit 1; }
+
+      # The whole decision is the tool's (`android-sdk-pins decide`, which prints
+      # again=true or again=false) and the second attempt runs on that output
+      # alone; the step fails the job when the first attempt failed and is not
+      # run again
+      - name: Whether the emulator step runs again
+        id: decide
+        env:
+          ANDROID_SMOKE_OUTCOME: ${{ steps.emulator1.outcome }}
+          ANDROID_SMOKE_ATTEMPT: '1'
+          ANDROID_SMOKE_ATTEMPTS: '2'
+        run: |
+          "$GITHUB_WORKSPACE/sdk-pins-bin/android-sdk-pins" decide "$RUNNER_TEMP/emulator-installed" >> "$GITHUB_OUTPUT"
+
+      - name: Run the app on an emulator (attempt 2 of 2)
+        id: emulator2
+        if: ${{ steps.decide.outputs.again == 'true' }}
+        uses: reactivecircus/android-emulator-runner@@@COMMIT@@ # @@COMMENT@@
+        env: *emulator-env
+        with: *emulator-with
+
+      # The emulator's own log: its graphics lines always (so a passing
+      # run can be told from a failing one), all of it when the test failed
+      - name: The emulator's log
+        if: always()
+        env:
+          OUTCOME: ${{ steps.emulator2.outcome != 'skipped' && steps.emulator2.outcome || steps.emulator1.outcome }}
+        run: |
+          LOG="$RUNNER_TEMP/emulator.log"
+          [ -f "$LOG" ] || { echo "No emulator log"; exit 0; }
+          echo "== Graphics lines of the emulator's log"
+          grep -nE 'ColorBuffer|GPU|gpu|[Gg]fxstream|[Vv]ulkan|GLES|EGL|OpenGL|SwiftShader|[Rr]ender' "$LOG" | tail -150 || true
+          echo "ColorBuffer errors: $(grep -c 'ColorBuffer' "$LOG" || true)"
+          if [ "$OUTCOME" != success ]; then
+            echo "== The emulator's log (last 400 lines)"
+            tail -400 "$LOG"
+          fi
+
+      - name: Upload screenshot, UI dump and logcat
+        if: always()
+        uses: actions/upload-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: android-smoke-test
+          path: |
+            smoke/screenshot.png
+            smoke/ui.xml
+            smoke/logcat.txt
+            smoke/dom.html
+            smoke/select-point-*.txt
+            smoke/tap-points-*.txt
+            smoke/tap-result-*.txt
+          if-no-files-found: ignore
+
+      # Only once the test passed: a failed test keeps the APK (for a
+      # day), so a re-run of this job alone can install it again
+      - name: Delete the smoke test's copy of the APK
+        if: ${{ success() && !inputs.publish }}
+        uses: geekyeggo/delete-artifact@@@COMMIT@@ # @@COMMENT@@
+        with:
+          name: smoke-apk
+
+      - name: Job duration
+        if: always()
+        run: echo "job took $(( $(date +%s) - JOB_TOOK_START )) s"

@@ -15,7 +15,6 @@
 bats/.github/workflows/relock.yml 0a9694b116fb154564aa7a91c673a5d5b96e941f18413112210e152cf540e4f9 9b014601af94b87f7994cd3be7dbd7dd8c53727321bf4db9f7ee62c746f5bb5a # bats#499
 quire/.github/workflows/guidelines-lint.yml 22ad848041069432ca079cc82d9a13ed52e53593a486a5cbb8d285385fd3ca0d # quire#728
 quire/.github/workflows/sync-providers.yml b3b257a65cac9bcfdb7db0f0c453f82f48bee26fd0be6a4aa4b88096d93eadb6 b7c72cf194f886512f3c94c06ea9db35878079d3a38aa7f26395202ea3edd9d2 # quire#815
-pwa/.github/workflows/android.yml fbaefc18fb6cb86feef4cf49711057d77740bf28d4d6a45af1085ad33e306a2a 2efbc878b3eabcea958df4340a9c28512b2e2a41eb957f6faf1db056b7914fa2 # pwa#319 and pwa#406 and pwa#428
 pwa/.github/workflows/check.yml 9036f3e67bbf4c63c02ac8c09bb82ba9ddb738bd75dee16c1c593a1919d247fd ee407f04b7f71a22c8f0bf340b7f5e6570d8f3b946f6c39dbf6776fa1de26058 # pwa#144 and pwa#406
 pwa/.github/workflows/hunt-check.yml 1790bc38f99460206569c63bd3ac3e33586f3f9cb557df7d6ac4485a59111f5c # pwa#235
 pwa/.github/workflows/hunt.yml 3ce16cf4af595f34aedaaa0cb9c34d7e788f04bd6fea7bacf2ff60b0b5f1f6f5 # pwa#235
