@@ -3559,6 +3559,109 @@ in _judge_run(dir, _check_options("relock-scratch", "planted/relock-scratch.git"
      "::error title=pin audit::relock-scratch: .github/workflows/check.yml: not canonical",
      "0 passed by an allowlisted hash, 0 passed by a template, 1 not canonical", "", "pass, equal") end
 
+(* ============================================================
+   A listed file whose pins moved (bats-lang/repository-prototype#1284, keyword: pin-audit blanked pins)
+   ============================================================ *)
+
+(* A case with one changed file, own.yml, that has a pinned action, a pinned reusable
+   workflow and a pinned action whose comment has a comma, a # and parentheses. Each pinned
+   line ends in the text given. The allowlist lists the file with each pin blanked: the commit as 40
+   zeros, the comment as one 0. *)
+fn _plant_listed_pins {dir_len,first_len,second_len,third_len,script_len:nat | dir_len < 200; first_len < 1000; second_len < 1000; third_len < 1000; script_len < 1000}
+  (dir: string dir_len, first: string first_len, second: string second_len, third: string third_len, script: string script_len): void = let
+  val () = _fresh(dir)
+  val () = _plant(dir, "bespoke")
+  var text : $B.sized_rope = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(text, "name: own\non: push\njobs:\n  one:\n    steps:\n      - uses: actions/checkout@")
+  val () = $B.sized_rope_bput(text, first)
+  val () = $B.sized_rope_bput(text, "\n      - name: Set up\n        uses: bats-lang/bats/.github/actions/setup@")
+  val () = $B.sized_rope_bput(text, third)
+  val () = $B.sized_rope_bput(text, "\n      - run: ")
+  val () = $B.sized_rope_bput(text, script)
+  val () = $B.sized_rope_bput(text, "\n  two:\n    uses: bats-lang/pwa/.github/workflows/hunt.yml@")
+  val () = $B.sized_rope_bput(text, second)
+  val () = $B.sized_rope_bput(text, "\n")
+  val () = _put_rope(dir, "bespoke", ".github/workflows/", "own.yml", text)
+  val () = _changes(dir, ".github/workflows/own.yml\n")
+in
+  _allow(dir, "bespoke/.github/workflows/own.yml", "name: own\non: push\njobs:\n  one:\n    steps:\n      - uses: actions/checkout@0000000000000000000000000000000000000000 # 0\n      - name: Set up\n        uses: bats-lang/bats/.github/actions/setup@0000000000000000000000000000000000000000 # 0\n      - run: true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d\n  two:\n    uses: bats-lang/pwa/.github/workflows/hunt.yml@0000000000000000000000000000000000000000 # 0\n", "", "bespoke#1")
+end
+
+(* The listed file with one set of pins passes by its hash *)
+fn test_check_listed_file_with_pins_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567 # v7.0.1", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # bats main, PR #287 (bats has no version tags)", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 0,
+     "own.yml: pass, its sha256 is the current hash of tools/pin-audit/allowlist.txt line 1", "1 passed by an allowlisted hash", "", "::error") end
+
+(* ... and, by the same allowlist line, with every commit and comment moved, as a relock moves them *)
+fn test_check_listed_file_with_moved_pins_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-moved"
+  val () = _plant_listed_pins(dir, "89abcdef0123456789abcdef0123456789abcdef # v8.1.0", "fedcba9876543210fedcba9876543210fedcba98 # pwa main fedcba9", "1e31de5234b9f8995739874a8ce0492dc87873e2 # bats main 1e31de5", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 0,
+     "own.yml: pass, its sha256 is the current hash of tools/pin-audit/allowlist.txt line 1", "1 passed by an allowlisted hash", "", "::error") end
+
+(* The weekly audit judges a listed file by the same rule as the check *)
+fn test_listed_file_with_moved_pins_passes_the_audit (): bool = let
+  val dir = "build/pin-audit-tests/listed-pins-moved"
+  val () = _plant_listed_pins(dir, "89abcdef0123456789abcdef0123456789abcdef # v8.1.0", "fedcba9876543210fedcba9876543210fedcba98 # pwa main fedcba9", "1e31de5234b9f8995739874a8ce0492dc87873e2 # bats main 1e31de5", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+  val () = _commit(dir, "bespoke")
+  val () = _names(dir, "bespoke\n")
+in _judge(dir, 0, "own.yml: pass, its sha256 is the current hash of tools/pin-audit/allowlist.txt line 1", "1 passed by an allowlisted hash", "", "::error") end
+
+(* A listed file whose pins did not move but with another byte changed is refused *)
+fn test_check_listed_file_with_pins_other_byte_changed_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-byte"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567 # v7.0.1", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "trud 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "0 passed by an allowlisted hash, 0 passed by a template, 1 not canonical", "", "pass, its") end
+
+(* A commit that is not in a pinned `uses:` line is compared: it is no pin of this rule *)
+fn test_check_listed_file_with_other_commit_changed_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-other-commit"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567 # v7.0.1", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "true 778ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "1 not canonical", "", "pass, its") end
+
+(* A pin that became a tag is refused: only 40 lowercase hexadecimal digits are blanked *)
+fn test_check_listed_file_with_a_tag_for_a_pin_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-tag"
+  val () = _plant_listed_pins(dir, "v7.0.1 # v7.0.1", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "1 not canonical", "", "pass, its") end
+
+(* So is a commit one digit too long *)
+fn test_check_listed_file_with_a_longer_commit_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-longer"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567 # v7.0.1", "0123456789abcdef0123456789abcdef012345678 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "1 not canonical", "", "pass, its") end
+
+(* A comment with a character a shell reads ($) is compared, not blanked: the line may stand in a script *)
+fn test_check_listed_file_with_a_shell_comment_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-shell"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567 # $(id)", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "1 not canonical", "", "pass, its") end
+
+(* A pin whose comment went is refused, since bats check-pins wants one: with and without are two lines *)
+fn test_check_listed_file_with_a_comment_dropped_is_refused (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-no-comment"
+  val () = _plant_listed_pins(dir, "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567 # pwa main 0123456", "0123456789abcdef0123456789abcdef01234567 # v1", "true 678ecb32ccab6a10bff3061dc7a6c6468d2b323d")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 1,
+     "bespoke: .github/workflows/own.yml: not canonical: its sha256 ", "1 not canonical", "", "pass, its") end
+
+(* A listed file whose pin has no comment passes with another commit, and when the pinned line is the last one and has no newline *)
+fn test_check_listed_file_with_a_moved_pin_without_comment_passes (): bool = let
+  val dir = "build/pin-audit-tests/check-listed-pins-bare"
+  val () = _fresh(dir)
+  val () = _plant(dir, "bespoke")
+  val () = _workflow(dir, "bespoke", "own.yml", "name: own\njobs:\n  one:\n    uses: bats-lang/pwa/.github/workflows/hunt.yml@fedcba9876543210fedcba9876543210fedcba98")
+  val () = _changes(dir, ".github/workflows/own.yml\n")
+  val () = _allow(dir, "bespoke/.github/workflows/own.yml", "name: own\njobs:\n  one:\n    uses: bats-lang/pwa/.github/workflows/hunt.yml@0000000000000000000000000000000000000000", "", "bespoke#1")
+in _judge_run(dir, _check_options("bespoke", "planted/bespoke.git"), "GH_TOKEN=", 0,
+     "own.yml: pass, its sha256 is the current hash of tools/pin-audit/allowlist.txt line 1", "1 passed by an allowlisted hash", "", "::error") end
+
 (* ... the same file with one byte changed is refused *)
 fn test_check_template_one_byte_changed_is_refused (): bool = let
   val dir = "build/pin-audit-tests/check-template-changed"
